@@ -48,7 +48,7 @@ CONTRACT.md §3.5a 冻结 v2「盒式壳体拆件」；几何核心由 `server/p
 - Blender 连接器对 parts.json/exploded.json 的 v2 三平面与三维 offset 支持由 connector 侧
   （task-11）适配；step4 默认仍用内置确定性渲染，`render_engine=blender` 时覆盖 `views/*.png`。
 
-### 0.1 装配体口径（v4 单平面壳板 + 交错梳齿，最终版）
+### 0.1 装配体口径（v5 六面壳板 + 单平面件 + 交错梳齿，最终版）
 
 - decompose 方向：每个面类把表面格按法向坐标压成 1–3 个带、每带一块平坦大面板
   （头身同一片）；**每件严格单平面**（`single_plane=true`，`plane`↔`normal` 一致、法向
@@ -56,8 +56,16 @@ CONTRACT.md §3.5a 冻结 v2「盒式壳体拆件」；几何核心由 `server/p
   `teeth/slots/seam/slot_cells/direction/length`；`slot_cells` 为世界坐标，grid 中 -1 即槽）。
   `decomp.validation` 新增 `single_plane_ok / comb_ok / edge_lock_ok`，`decomp.comb=
   {pairs,teeth,slots}`；`parts[].teeth_total/slots_total/single_plane`。
-  件数（v4 实测）：薄 19 件（板10/锁2/H卡3/封边4）、深 30 件（板22/锁2/H卡2/封边4）；
+  v5 修正：**六面全生成（F/B/L/R/T/D 都有壳板）**，深模型不再跳过 L/D 面；
+  `decomp.face_cells/outer_face_cells/shell_cells/outer_shell_cells/shell_coverage_ratio/
+  outer_shell_coverage_ratio/dropped_cells`，`validation.version="v5"`，新增
+  `shell_coverage_ok/six_face_ok/left_right_ok/bottom_ok`。
+  件数（v5 实测，Lead 已拍板接受覆盖优先）：薄 25 件（板16/锁2/H卡3/封边4）、
+  深 60 件（板52/锁2/H卡2/封边4）；阈值 `max_parts` 薄 30/深 70、
+  `min_top3_share=0.30`、`min_largest_panel` 120/200、min_piece 2。
   H卡 ≥5 颗（连通性拆分件可 2 颗，decompose `note` 注明）、封边 ≥3 颗。
+  step1 只上传右视时 `model.modeling.inferred_views=["left_from_right"]`，
+  图纸页眉/侧栏标注「镜像推定：左侧按右视镜像推定」。
 - `run_step2` 新增产物 **`step2/assembled_model.json`**（v2 装配体，与 step1/model.json 同构）：
   优先采用 decompose 返回的 `assembled_model`，缺失时由全部件 world 格并集合成；
   并核对二者一致（不一致以件矩阵为准并 warning）。`parts.json` 顶层新增 `assembled`
@@ -92,9 +100,10 @@ CONTRACT.md §3.5a 冻结 v2「盒式壳体拆件」；几何核心由 `server/p
   snapped_beads / assemble_stats / structure / projection`，`checks` 增加
   `assembled_ok / front_projection_ok / side_projection_ok / right_deviation / top_deviation`；
   `legend.total = 件矩阵重算颗数 = decomp.shell_beads`（Lead 已同步更新 acceptance 口径）。
-- 版面实测（v4，默认 A3 请求）：薄 19 件 → step3 **A2**、格距 5.25mm；深 30 件 → step3 **A2**、
-  格距 5.25mm（均带升档 warning、单页 PDF）；step4 装配体 732 / 1043 颗，
-  爆炸图标签 18/19 与 18/30（主件优先），摆豆区 kind 分组 + 小件包。
+- 版面实测（v5，默认 A3 请求）：薄 25 件 → step3 **A2**、格距 6.27mm；深 60 件 → step3
+  **A2**、格距 4.57mm（均带升档 warning、单页 PDF）；step4 装配体 747 / 1350 颗，
+  爆炸图标签 18/25 与 18/60（主件优先），摆豆区 kind 分组 + 小件包；简单卡片标题带
+  「齿N/槽M」后缀，网格槽位画 □。
 - v4 图纸标注：标题「v4 单平面壳板 + 交错梳齿」；件卡片有「单平面件（法向 1 格）· 不可折面」行
   与「咬合 Pxx 梳齿 N/槽 M」行；槽位在网格中画 **□**（白底空心方框，区别于空格 ·）；
   装配条写「① 对齐梳齿 → ② 穿锁条 → ③ 压入封边条/H卡 → ④ 检查」；
