@@ -42,8 +42,10 @@ three.js 位于 `web/vendor/`（Lead 提供），`index.html` 用 importmap 映�
 - **主区**：
   - 步骤1：three.js 体素 3D（OrbitControls 旋转/缩放/平移、整数格方块、无平滑、地面格网、坐标轴），
     可切「格稿 PNG」；右侧模型统计 + 色号用量 + 提示；
-  - 步骤2：three.js 爆炸图（每零件一组 InstancedMesh，滑杆 0–1 乘 `exploded.parts[].offset` 只改显示位移），
-    件号标签、点选高亮（与零件清单联动）、装配顺序、前端守恒校验；
+  - 步骤2：three.js 爆炸图（每零件一组 InstancedMesh，滑杆 0–1 乘 `exploded.parts[].offset` 只改显示位移；
+    v2 offset 为三维向量 → 前后/左右/上下多方向分离），件号标签、点选高亮（与零件清单联动）、装配顺序、
+    前端校验；右侧统计展示 v2 `decomp`（壳层颗数/挖空中空/主板·锁条·卡子·封边·键数量/互锁连接），
+    零件清单带 kind 徽标（主板/锁条/卡子/封边/键，兼容旧 plate/pin）、尺寸、颗数、互锁数；
   - 步骤3：零件排版图 PNG 缩放查看（滚轮/拖拽/双击/工具栏），layout.json 信息面板，下载 PNG/PDF/layout；
   - 步骤4：标准总图 PNG 缩放查看，legend.json 校验状态 + 颜色用量表，后端 `view_files` 三视图缩略图
     （正视/右视/俯视/等轴/爆炸，点击下载），下载 PDF/PNG/legend。
@@ -87,6 +89,14 @@ three.js 位于 `web/vendor/`（Lead 提供），`index.html` 用 importmap 映�
   「深度由右视图/俯视图决定；「深度层数」与「浮雕强度」仅用于单图浮雕模式」。
 - 方向提示（与 CONTRACT §3.2a 一致）：正面 左→右 = -X→+X；右视 左=前脸·右=后脑；
   俯视 上=后脑·下=前脸；方向相反时用 `right_flip`/`top_flip` 兜底（仅步骤1 生效，需重跑）。
+- 步骤2 拆件 v2（CONTRACT §3.5a）：`parts[].kind`（panel/tie/clip/edge/key）与中文标签在 `core.js`
+  统一映射，`interlocks[]`（with/type/seam/teeth）、`insert_dir` 透传；`parts.decomp` 提供
+  `shell_beads/hollow_removed/panels/ties/clips/edges/keys/interlock_edges`，前端在统计栏展示，
+  并提示「内部中空已挖掉，不留豆」。v1 数据（无 kind/decomp/interlocks）自动降级：kind 回退
+  plate/pin、隐藏空洞统计、显示「旧版拆件数据」。前端自检用 `decomp.shell_beads` 作覆盖基准
+  （v1 用模型颗数），并用 `interlocks` 建图校验互锁连通性。
+- 爆炸方向：`exploded.parts[].offset` 为数据坐标三维向量，经 `dataOffsetToRender` 映射后
+  （`[dx, dy, dz] → [dx, dz, dy]`）乘滑杆系数；标签位置也同步偏移，几何不变。
 - 步骤1 颜色直接取 `model.palette[voxel[3]]`；步骤2 颜色需要解析零件调色板：
   真实后端（`server/pipeline/parts_build.py`）在 `localPalette[]` 中给出 `p`（全局调色板下标），
   **`grid` 存的是全局下标**，前端检测到 `p` 时按全局表映射；旧式/无 `p` 的实现按局部表启发式兼容并给出 warning。
@@ -107,7 +117,7 @@ node --check web/js/viewer3d.js
 node scripts/test_web.mjs
 ```
 
-`scripts/test_web.mjs` 覆盖 50 项：
+`scripts/test_web.mjs` 覆盖 60 项：
 - 静态资源/页面结构：`GET /`、关键 DOM id（含三视图三槽与方向提示）、importmap 指向本地 vendor、无外部 CDN、JS 语法；
 - `core.js` 纯逻辑：门禁（正面原图必填）、三视图来源归一化 `projectSources`、`sourceModeHint`
   （none/single/three_view/强制三视图缺失）、`modelingInfo`、色号表解析、体素→渲染坐标、
@@ -115,6 +125,9 @@ node scripts/test_web.mjs
   **9216 体素不爆栈回归**；
 - `api.js` × mock server：建项目→上传正面→设置/色号→四步运行→三视图上传/删除（role/sources/
   mode_hint/步骤清空）→`model.modeling` 模式 →model/parts/layout/legend→下载→run-all→404/门禁失败；
+- 步骤2 v2：mock 输出混合 plane（XY/YZ/YROD）+ 五种 kind + 三维 offset + decomp + interlocks，
+  断言 kind/label/互锁数、多方向爆炸（±X/±Y/±Z 至少各一条）、`dataOffsetToRender`、滑杆乘算、
+  `partVoxels` 的 YZ/XY 方向、`checkInterlockGraph` 连通/孤立/未知引用、v1 无 decomp 优雅降级；
 - mock 契约样本跑通前端渲染数据构建链路。
 
 浏览器视觉验收由 Lead 用无头浏览器完成（本仓库测试脚本**不启动浏览器**，避免用户机器弹窗）。
@@ -134,26 +147,28 @@ node scripts/test_web.mjs
 
 ## 7. 已知限制 / 需要后端配合
 
-0. **三视图建模依赖 pipeline**：上传区/参数/预览与 `sources`/`mode_hint`/`modeling` 展示已就绪；
-   实际三视图交集体素由 `server/pipeline/model_build.py` 实现（截至联调时该模块仍为单图逻辑且
-   未输出 `model.modeling`，前端已兼容旧产物并会在 pipeline 更新后自动展示实际模式与视图）。
-   前端无法从右/俯视生成体素，只负责收集与预览。
 1. **3D 需要 WebGL**：初始化失败时自动降级「格稿 PNG」并提示；无 front.png 时显示错误。
 2. **run-all 无流式进度**：契约是单个 POST；前端靠轮询项目 meta 展示每步状态。若服务端为
    单线程 `HTTPServer`，轮询会阻塞到步骤结束，进度退化为最终结果（不影响正确性）。
 3. **色号表只展示默认表色块**：契约未提供项目自定义色号表读取接口，抽屉里色块是
    `/api/palettes/mard291` 预览、色数取自项目 `palette_used`；自定义后需重跑步骤 1–4。
-4. **爆炸滑杆只改显示**：几何始终整数格；步骤2 前端校验（守恒/重复/越界）为只读自检，不改数据。
-5. **PDF 不在页面内嵌**：浏览器原生 PDF 在 iframe 内体验不一致，统一走下载；需 iframe 允许下载
+4. **爆炸滑杆只改显示**：几何始终整数格；步骤2 前端校验（壳层覆盖/重复/越界/互锁图）为只读自检，不改数据。
+5. **v2 拆件依赖后端**：`kind/interlocks/insert_dir/decomp` 与三维 `offset` 由 parts.json/exploded.json v2
+   提供，前端按契约渲染；v1 旧数据自动降级显示。封边（edge）的具体结构后续按用户参考图再细化，
+   接口不变（仍是 `kind="edge"` + interlocks）。
+6. **互锁图连通**：若 `interlocks` 缺失，前端显示「未找到互锁连接记录（interlocks 为空）」警告而不是伪造通过。
+7. **三视图建模**：实际交集体素由 `server/pipeline/model_build.py` 生成；前端只负责收集三视图、
+   展示 `model.modeling` 与参数（`views_mode`/`right_flip`/`top_flip`），pipeline 已完成三视图分支。
+8. **PDF 不在页面内嵌**：浏览器原生 PDF 在 iframe 内体验不一致，统一走下载；需 iframe 允许下载
    （DSH 宿主已正常）。
-6. **artifact 缓存戳**：图片 URL 附带 `?v=...`，需要静态/artifact 路由忽略 query（当前 server 已支持）；
+9. **artifact 缓存戳**：图片 URL 附带 `?v=...`，需要静态/artifact 路由忽略 query（当前 server 已支持）；
    若未来路由不支持，前端会自动退回无参数 URL。
-7. **step4 `view_files`**：按真实结构 `{front,right,top,iso,exploded}` 渲染缩略图与下载菜单项；
-   旧结构 `views` 为单一路径时跳过（避免目录/重复）。
-8. **项目列表 API 的 steps 是字符串状态**（`{"1":"done"}`），前端只用它做项目下拉概要；
-   步骤详情一律以 `GET /api/project/<id>` 为准。
-9. **可选接口未接**：`GET /download/all`（zip）契约中为可选，前端下载菜单逐个文件下载，不依赖该接口。
-10. **联调深链**：`http://127.0.0.1:8892/?project=<id>&step=2`（或 `#step=2`）可直接打开指定项目/步骤，
+10. **step4 `view_files`**：按真实结构 `{front,right,top,iso,exploded}` 渲染缩略图与下载菜单项；
+    旧结构 `views` 为单一路径时跳过（避免目录/重复）。
+11. **项目列表 API 的 steps 是字符串状态**（`{"1":"done"}`），前端只用它做项目下拉概要；
+    步骤详情一律以 `GET /api/project/<id>` 为准。
+12. **可选接口未接**：`GET /download/all`（zip）契约中为可选，前端下载菜单逐个文件下载，不依赖该接口。
+13. **联调深链**：`http://127.0.0.1:8892/?project=<id>&step=2`（或 `#step=2`）可直接打开指定项目/步骤，
     便于验收截图与 iframe 直达；不影响正常使用。
 
 ## 8. 后端配合点（联调清单）
@@ -164,6 +179,9 @@ node scripts/test_web.mjs
   `meta.sources.<role>.file` 拼 `/artifact/...`。
 - `settings.views_mode/right_flip/top_flip` 通过 `POST /settings` 合并；前端参数面板已接入。
 - `model.modeling = {mode, views, grid}` 由 step1 输出；前端读取并在步骤1 统计栏/原图卡片展示。
+- 步骤2 v2：`parts.json` 顶层 `decomp`、每件 `kind/interlocks/insert_dir`、`exploded.parts[].offset`
+  三维向量（步骤2 统计栏/零件清单/多方向爆炸依赖这些字段）；`decomp.shell_beads` 作为前端
+  壳层覆盖校验基准；v1 旧字段仍兼容。
 - artifact 路由需支持 `?v=...` 且禁止 `..`（前端已按段编码相对路径）。
 - `run-all` 返回 `{"ok":true,"steps":[{step,ok,duration_ms,error?}],"stopped_at"}`；失败步骤 error 文案直接展示。
 - 步骤 `artifacts` 的相对路径（`step1/model.json`、`step4/final-sheet.pdf`…）与 `CONTRACT.md` 一致即可；

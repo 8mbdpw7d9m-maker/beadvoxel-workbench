@@ -73,12 +73,26 @@ def _count_beads(parts) -> int:
 
 
 def _plan_layout(parts, palette, symbols, settings, requested_paper, warnings):
-    """在纸张序列里从大到小找「格距 + 装箱」都可行的方案。"""
+    """在纸张序列里从大到小找「格距 + 分组装箱」都可行的方案。
+
+    v2：件数多时按 kind 分组（主板/锁条/H卡/封边/键件），每组一行小标题；
+    >24 件自动用简化卡片（无卡片内符号表、字号 0.82 倍）以便尽量留在 A3/A2。
+    """
     dpi = int(settings.get("dpi") or 300)
     orientation = str(settings.get("paper_orientation") or "landscape")
     chain = sc.paper_chain(requested_paper)
     min_cell_px = max(1, sc.mm_to_px(MIN_CELL_MM, dpi))
     max_cell_px = max(min_cell_px, sc.mm_to_px(MAX_CELL_MM, dpi))
+    simple = len(parts) > 24
+    style = dict(CARD_STYLE_STEP3)
+    if simple:
+        for key in ("pad", "title_px", "meta_px", "orient_px", "legend_px", "gap"):
+            style[key] = max(2, int(round(style[key] * 0.82)))
+    group_title_font = sc.load_font(26, bold=True)
+    group_title_h = sc.text_line_h(group_title_font) + sc.mm_to_px(1.2, dpi)
+    group_gap = sc.mm_to_px(2, dpi)
+    groups = sc.group_parts_by_kind(parts)
+    ordered_parts = [part for group in groups for part in group["parts"]]
     last_error = None
     for paper in chain:
         page = sc.paper_geometry(paper, orientation, dpi, settings)
@@ -92,23 +106,41 @@ def _plan_layout(parts, palette, symbols, settings, requested_paper, warnings):
         if content_w <= 0 or content_h <= 0:
             last_error = f"纸张 {paper} 可用区域为负"
             continue
-        # 从大格距到 4mm 递减试排；格距是整数像素（绘图坐标取整）
         cell_px = max_cell_px
         found = None
         while cell_px >= min_cell_px:
-            layouts = [sc.PieceCardLayout(part, cell_px, palette, symbols, CARD_STYLE_STEP3)
-                       for part in parts]
-            rects = [(layout.width, layout.height) for layout in layouts]
-            packed = sc.pack_shelf(rects, content_w, content_h,
-                                   hgap=sc.mm_to_px(6, dpi), vgap=sc.mm_to_px(6, dpi))
+            layouts = [sc.PieceCardLayout(part, cell_px,
+                                          None if simple else palette, symbols, style,
+                                          detail=not simple)
+                       for part in ordered_parts]
+            offset = 0
+            group_specs = []
+            for group in groups:
+                n = len(group["parts"])
+                sub = layouts[offset:offset + n]
+                offset += n
+                group_specs.append({
+                    "key": group["key"], "label": group["label"],
+                    "rects": [(layout.width, layout.height) for layout in sub],
+                })
+            packed = sc.pack_grouped(group_specs, content_w, content_h,
+                                     hgap=sc.mm_to_px(6, dpi), vgap=sc.mm_to_px(6, dpi),
+                                     title_h=group_title_h, group_gap=group_gap)
             if packed is not None:
+                positions, groups_out, block_w, block_h = packed
                 found = {
                     "paper": page,
                     "cell_px": cell_px,
+                    "simple": simple,
                     "layouts": layouts,
-                    "positions": packed[0],
-                    "block_w": packed[1],
-                    "block_h": packed[2],
+                    "parts": ordered_parts,
+                    "positions": positions,
+                    "groups": groups_out,
+                    "group_title_h": group_title_h,
+                    "group_title_font": group_title_font,
+                    "group_gap": group_gap,
+                    "block_w": block_w,
+                    "block_h": block_h,
                     "content": {"x": content_x, "y": content_y, "w": content_w, "h": content_h},
                 }
                 break
@@ -121,11 +153,14 @@ def _plan_layout(parts, palette, symbols, settings, requested_paper, warnings):
                 f"设定纸幅 {requested_paper} 在格距 ≥{MIN_CELL_MM:g}mm 时放不下全部零件，"
                 f"已自动升档为 {paper}（单页），请按实际纸幅打印"
             )
+        if simple:
+            warnings.append("件数较多：零件卡片使用简化版式（无卡片内符号表），符号见总图/右侧色表")
         return found
     raise RuntimeError(last_error or "纸幅不足，无法排下全部零件（已试到 A1）")
 
 
-def _render_sheet(parts, palette, symbols, layout, settings, page, warnings, title, subtitle):
+def _render_sheet(parts, palette, symbols, layout, settings, page, warnings, title, subtitle,
+                  meta=None):
     img = Image.new("RGB", (page["w_px"], page["h_px"]), PAPER_BG)
     draw = ImageDraw.Draw(img)
     dpi = page["dpi"]
@@ -150,6 +185,20 @@ def _render_sheet(parts, palette, symbols, layout, settings, page, warnings, tit
     dy = content["y"] + (content["h"] - layout["block_h"]) // 2
     for card, (px, py) in zip(layout["layouts"], layout["positions"]):
         card.draw(draw, dx + px, dy + py, palette)
+    # kind 分组小标题（主板/锁条/H卡/封边/键件）
+    title_font = layout.get("group_title_font")
+    if title_font:
+        for group in layout.get("groups") or []:
+            ty = dy + int(group["title_y"])
+            gx = dx + (layout["block_w"] - int(group["block_w"])) // 2
+            color = sc.KIND_COLORS.get(group.get("key"), (110, 96, 80))
+            draw.rounded_rectangle([gx, ty + 2, gx + 10, ty + int(layout["group_title_h"]) - 6],
+                                   radius=3, fill=color)
+            draw.text((gx + 16, ty), f'{group.get("label")}（{group.get("count")} 件）',
+                      font=title_font, fill=(56, 44, 32))
+            line_y = ty + int(layout["group_title_h"]) - 4
+            draw.line([gx + 16, line_y, gx + int(group["block_w"]), line_y],
+                      fill=(214, 202, 186), width=1)
 
     # ---------- 页脚 ----------
     footer_top = page["h_px"] - margin - sc.mm_to_px(FOOTER_MM - 3, dpi)
@@ -162,9 +211,23 @@ def _render_sheet(parts, palette, symbols, layout, settings, page, warnings, tit
     note_font = sc.load_font(21)
     note_x = margin + ruler["w"] + sc.mm_to_px(12, dpi)
     line1 = f"按 100% 打印（实际尺寸）· 1 格 = {bead_mm:g} mm · 每格 1 颗豆"
-    line2 = (f'共 {len(parts)} 件 · {_count_beads(parts)} 颗豆 · '
-             f'生成 {sc.now_stamp()} · BeVoxel v{sc.VERSION}（数字样稿，未实测）')
+    meta = meta or {}
+    kind_text = meta.get("kind_text") or ""
+    hollow = int(meta.get("hollow") or 0)
+    shell = int(meta.get("shell_beads") or _count_beads(parts))
+    model_beads = int(meta.get("model_beads") or shell)
+    if kind_text:
+        line2 = (f'共 {len(parts)} 件（{kind_text}）· 壳层 {shell} 颗 · '
+                 f'模型 {model_beads} 颗' + (f'（中空挖除 {hollow} 颗）' if hollow else "")
+                 + f' · 生成 {sc.now_stamp()} · BeVoxel v{sc.VERSION}（数字样稿，未实测）')
+    else:
+        line2 = (f'共 {len(parts)} 件 · {_count_beads(parts)} 颗豆 · '
+                 f'生成 {sc.now_stamp()} · BeVoxel v{sc.VERSION}（数字样稿，未实测）')
     draw.text((note_x, footer_top + sc.mm_to_px(4, dpi)), line1, font=sc.load_font(25, bold=True), fill=ACCENT)
+    comb = (meta or {}).get("comb") or {}
+    if comb:
+        line2 += (f' · 单平面不可折面 · 梳齿{comb.get("teeth", 0)}/槽{comb.get("slots", 0)}'
+                  f'（□=槽位）')
     draw.text((note_x, footer_top + sc.mm_to_px(12, dpi)), line2, font=note_font, fill=INK_SOFT)
     return img
 
@@ -195,6 +258,7 @@ def run_step3(project_dir, settings: dict = None) -> dict:
             return finish({"ok": False, "error": "需要先完成步骤2（缺少 step2/parts.json）",
                            "artifacts": {}, "stats": {}, "warnings": []})
         parts = [p for p in (parts_doc.get("parts") or []) if p.get("grid")]
+        parts = sc.order_parts_for_sheet(parts)
         if not parts:
             return finish({"ok": False, "error": "步骤2 parts.json 没有可排版的零件",
                            "artifacts": {}, "stats": {}, "warnings": []})
@@ -233,10 +297,32 @@ def run_step3(project_dir, settings: dict = None) -> dict:
 
         total_beads = _count_beads(parts)
         project = sc.project_name(project_dir)
-        title = "零件排版图 · 单页拼豆图纸"
-        subtitle = (f"{project} · 全部零件 {len(parts)} 件 · {total_beads} 颗豆 · "
-                    f"{len(entries)} 色 · 件号/尺寸/份数/↑朝上边/孔位○/空格· · 符号全局唯一")
-        img = _render_sheet(parts, palette, symbols, layout, settings, page, warnings, title, subtitle)
+        decomp = parts_doc.get("decomp") or {}
+        pstats = parts_doc.get("stats") or {}
+        kinds = pstats.get("kinds") or {}
+        kind_text = " + ".join(f"{sc.KIND_LABELS.get(k, k)}{v}"
+                               for k, v in sorted(kinds.items(),
+                                                  key=lambda kv: sc.KIND_ORDER.get(kv[0], 9)) if v)
+        shell_beads = int(decomp.get("shell_beads") or pstats.get("shell_beads") or total_beads)
+        model_beads = int(pstats.get("beads_model") or shell_beads)
+        hollow = int(decomp.get("hollow_removed") or pstats.get("hollow_removed") or 0)
+        planes = sorted({str(p.get("plane")) for p in parts})
+        title = "零件排版图 · v4 单平面壳板 + 交错梳齿（单页）"
+        hollow_txt = (f" · 挖空中空 {hollow} 颗" if hollow else "")
+        comb = pstats.get("comb") or {}
+        subtitle = (f"{project} · 全部零件 {len(parts)} 件（{kind_text}）· 壳层 {shell_beads} 颗"
+                    f"（模型 {model_beads} 颗{hollow_txt}）· {len(entries)} 色 · "
+                    f"平面 {'/'.join(planes)} · 单平面件（每片仅一个平面，不可折面） · "
+                    f"梳齿{comb.get('teeth', 0)}/槽{comb.get('slots', 0)}（□=槽位） · "
+                    f"件号/尺寸/份数/↑朝上边/孔位○/空格· · 符号全局唯一")
+        if not decomp:
+            subtitle = (f"{project} · 全部零件 {len(parts)} 件 · {total_beads} 颗豆 · "
+                        f"{len(entries)} 色 · 件号/尺寸/份数/↑朝上边/孔位○/空格· · 符号全局唯一")
+        layout_meta = {"kind_text": kind_text, "shell_beads": shell_beads,
+                       "model_beads": model_beads, "hollow": hollow, "decomp": decomp,
+                       "comb": comb}
+        img = _render_sheet(parts, palette, symbols, layout, settings, page, warnings, title,
+                            subtitle, layout_meta)
 
         png_path = step_dir / "parts-sheet.png"
         pdf_path = step_dir / "parts-sheet.pdf"
@@ -252,7 +338,8 @@ def run_step3(project_dir, settings: dict = None) -> dict:
             warnings.append(f"PDF 纸幅 {pdf_info['h_mm']}mm 与设定 {page['h_mm']}mm 不一致")
 
         pieces = []
-        for part, (px, py), card in zip(parts, layout["positions"], layout["layouts"]):
+        for part, (px, py), card in zip(layout.get("parts") or parts, layout["positions"],
+                                        layout["layouts"]):
             gx = content["x"] + (content["w"] - layout["block_w"]) // 2 + px
             gy = content["y"] + (content["h"] - layout["block_h"]) // 2 + py
             pieces.append({
@@ -268,6 +355,14 @@ def run_step3(project_dir, settings: dict = None) -> dict:
                 "rows": int(part.get("rows") or 0),
                 "qty": int(part.get("qty") or 1),
                 "beads": sc.part_bead_count(part),
+                "kind": sc.part_kind(part),
+                "normal": part.get("normal") or sc.PLANE_NORMAL.get(part.get("plane"), "Y"),
+                "insert_dir": part.get("insert_dir") or [0, 0, 0],
+                "interlocks": len(part.get("interlocks") or []),
+                "slots": len(sc.part_slot_cells(part)),
+                "teeth": int(sc.part_comb_stats(part).get("teeth") or 0),
+                "single_plane": bool(part.get("single_plane", True)),
+                "group": sc.group_parts_by_kind([part])[0]["label"] if part else "",
             })
         layout_doc = {
             "version": 1,
@@ -283,6 +378,14 @@ def run_step3(project_dir, settings: dict = None) -> dict:
             "cell_mm": cell_mm,
             "cell_px": cell_px,
             "pieces": pieces,
+            "groups": [
+                {"key": g.get("key"), "label": g.get("label"), "count": g.get("count"),
+                 "y_mm": sc.px_to_mm(content["y"] + (content["h"] - layout["block_h"]) // 2
+                                     + int(g["title_y"]), page["dpi"])}
+                for g in (layout.get("groups") or [])
+            ],
+            "cell_px": cell_px,
+            "simple_cards": bool(layout.get("simple")),
             "pages": 1,
             "pdf": {"pages": pdf_info.get("pages"), "w_mm": pdf_info.get("w_mm"),
                     "h_mm": pdf_info.get("h_mm")},
@@ -292,6 +395,17 @@ def run_step3(project_dir, settings: dict = None) -> dict:
                 "parts_total": len(parts),
                 "beads_total": total_beads,
                 "colors_used": len(entries),
+                "kinds": kinds,
+                "shell_beads": shell_beads,
+                "model_beads": model_beads,
+                "hollow_removed": hollow,
+                "interlock_edges": int(decomp.get("interlock_edges") or 0),
+                "deck": ("v4_single_plane_comb" if (parts_doc.get("stats") or {}).get("comb")
+                         else "v3_box_shell_flat" if decomp else "v1_layers"),
+                "single_plane_ok": bool((parts_doc.get("stats") or {}).get("single_plane_ok")),
+                "comb": (parts_doc.get("stats") or {}).get("comb") or {},
+                "v4_checks": {k: (parts_doc.get("decompose_validation") or {}).get(k)
+                              for k in ("single_plane_ok", "comb_ok", "edge_lock_ok")},
             },
             "placement_checks": placement_checks,
             "warnings": warnings,

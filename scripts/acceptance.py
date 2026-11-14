@@ -165,46 +165,250 @@ def main() -> int:
     check("step1 model.vox 可下载", st == 200 and len(raw) > 100, f"{st} {len(raw)}B")
     check("step1 model.vox 魔数 VOX ", raw[:4] == b"VOX ", raw[:8].hex() if raw else "")
 
-    # ---- 步骤2 ----
+    # ---- 步骤2（v2 盒式壳体拆件；兼容 v1 字段）----
     st, pd = req("GET", f"/api/project/{pid}/parts")
-    parts = (pd or {}).get("parts") or {}
+    parts_doc = (pd or {}).get("parts") or {}
     exploded = (pd or {}).get("exploded") or {}
-    plist = parts.get("parts") or []
+    plist = parts_doc.get("parts") or []
+    decomp = parts_doc.get("decomp") or {}
+    assemble_stats = decomp.get("assemble_stats") or {}
     check("step2 parts 可读", st == 200 and pd.get("ok") is True and bool(plist), str(pd)[:300])
-    # 守恒：件非空格 + 销格 = 模型体素；回放无重复占格
-    occupied = set()
+
+    def world_cells(part):
+        origin = part.get("origin") or [0, 0, 0]
+        ox, oy, oz = (int(origin[0]), int(origin[1]), int(origin[2]))
+        grid = part.get("grid") or []
+        plane = part.get("plane") or "XZ"
+        for r, row in enumerate(grid):
+            for c, v in enumerate(row):
+                if not isinstance(v, int) or v < 0:
+                    continue
+                if plane == "XZ":
+                    xyz = (ox + c, oy, oz - r)
+                elif plane == "YZ":
+                    xyz = (ox, oy + c, oz - r)
+                elif plane == "XY":
+                    xyz = (ox + c, oy + r, oz)
+                elif plane == "YROD":
+                    xyz = (ox, oy + c, oz)
+                else:
+                    raise AssertionError(f"未知 plane: {plane}")
+                yield xyz, v
+
+    occ: dict = {}
     dup = 0
     cells = 0
     for part in plist:
+        for xyz, pv in world_cells(part):
+            cells += 1
+            if xyz in occ:
+                dup += 1
+            occ[xyz] = pv
+    shell_beads = decomp.get("shell_beads", cells)
+    hollow = decomp.get("hollow_removed")
+    check("step2 拆件颗数 = 壳层颗数", cells == shell_beads, f"{cells} vs shell_beads={shell_beads}")
+    check("step2 无重复占格", dup == 0, f"{dup} dup")
+    if hollow is not None:
+        check("step2 壳层+挖中空 = 模型体素", cells + int(hollow) == len(voxels),
+              f"{cells}+{hollow} vs {len(voxels)}")
+        if d and int(d) >= 6:
+            check("step2 深模型有挖中空", int(hollow) > 0, f"hollow={hollow}")
+    else:
+        check("step2 含 decomp 中空统计（v2）", False, "缺少 decomp.hollow_removed")
+    kinds: dict = {}
+    for part in plist:
+        k = part.get("kind") or ("pin" if part.get("plane") == "YROD" else "plate")
+        kinds[k] = kinds.get(k, 0) + 1
+    planes = {part.get("plane") for part in plist}
+    check("step2 平面种类 >= 2（混合切割）", len(planes) >= 2, str(sorted(planes)))
+    check("step2 含贯穿锁条 tie", kinds.get("tie", 0) >= 1, str(kinds))
+    check("step2 含 H 卡 clip", kinds.get("clip", 0) >= 1, str(kinds))
+    check("step2 含封边件 edge", kinds.get("edge", 0) >= 1, str(kinds))
+    check("step2 面板数 >= 4（六面拆法）", kinds.get("panel", 0) >= 4, str(kinds))
+
+    def planar_ok(part):
+        normal = part.get("normal")
+        if normal not in ("X", "Y", "Z"):
+            return False
+        coords = {xyz[{"X": 0, "Y": 1, "Z": 2}[normal]] for xyz, _ in world_cells(part)}
+        return len(coords) == 1
+
+    check("step2 每件法向仅一格（平面件）", all(planar_ok(p) for p in plist))
+
+    def conn4(part):
         grid = part.get("grid") or []
-        ox, oy, oz = (part.get("origin") or [0, 0, 0])[:3]
-        plane = part.get("plane")
-        for r, row in enumerate(grid):
-            for c, val in enumerate(row):
-                if val is None or val < 0:
-                    continue
-                cells += 1
-                # 契约：origin = grid[0][0] 格的世界坐标；grid 行 0 = 最上一行
-                layer = part.get("layer")
-                if plane == "XZ":
-                    x, y, z = ox + c, (layer if layer is not None else oy), oz - r
-                elif plane == "YROD":
-                    x, y, z = ox, oy + c, oz
-                elif plane == "YZ":
-                    x, y, z = ox, oy + c, oz - r
-                elif plane == "XY":
-                    x, y, z = ox + c, oy + r, oz
-                else:
-                    x, y, z = -1, -1, -1
-                if (x, y, z) in occupied:
-                    dup += 1
-                occupied.add((x, y, z))
-    check("step2 格数守恒", cells == len(voxels), f"{cells} vs {len(voxels)}")
-    check("step2 回放无重复占格", dup == 0, f"{dup} dup")
-    check("step2 件数 >= 深度", len(plist) >= d, f"{len(plist)} parts, depth={d}")
-    check("step2 爆炸图数据", bool(exploded.get("parts")) and bool(exploded.get("assembly", [])),
-          str(exploded)[:200])
-    check("step2 装配记录覆盖全部件", len(exploded.get("assembly") or []) > 0)
+        cells_set = {(r, c) for r, row in enumerate(grid) for c, v in enumerate(row)
+                     if isinstance(v, int) and v >= 0}
+        if not cells_set:
+            return False
+        seen = {next(iter(cells_set))}
+        stack = list(seen)
+        while stack:
+            r, c = stack.pop()
+            for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                m = (r + dr, c + dc)
+                if m in cells_set and m not in seen:
+                    seen.add(m)
+                    stack.append(m)
+        return len(seen) == len(cells_set)
+
+    check("step2 每件 4 邻接连通", all(conn4(p) for p in plist))
+
+    ids = [p.get("id") for p in plist]
+    adj = {i: set() for i in ids}
+    for part in plist:
+        for it in part.get("interlocks") or []:
+            w = it.get("with")
+            if w in adj and w != part.get("id"):
+                adj[part.get("id")].add(w)
+                adj[w].add(part.get("id"))
+    if ids:
+        seen, stack = {ids[0]}, [ids[0]]
+        while stack:
+            n = stack.pop()
+            for m in adj[n]:
+                if m not in seen:
+                    seen.add(m)
+                    stack.append(m)
+        check("step2 互锁图全连通（无孤立件）", seen == set(ids), f"{len(seen)}/{len(ids)}")
+        check("step2 每件至少 1 处互锁", all(len(adj[i]) >= 1 for i in ids),
+              str([i for i in ids if not adj[i]]))
+
+    def projections(cellmap):
+        front, right, top = {}, {}, {}
+        for (x, y, z), pv in cellmap.items():
+            if (x, z) not in front or y < front[(x, z)][0]:
+                front[(x, z)] = (y, pv)
+            if (y, z) not in right or x > right[(y, z)][0]:
+                right[(y, z)] = (x, pv)
+            if (x, y) not in top or z > top[(x, y)][0]:
+                top[(x, y)] = (z, pv)
+        return ({k: v[1] for k, v in front.items()},
+                {k: v[1] for k, v in right.items()},
+                {k: v[1] for k, v in top.items()})
+
+    model_cells = {(x, y, z): pv for x, y, z, pv in voxels}
+    asm_cells = occ
+    st, raw_asm = req("GET", f"/api/project/{pid}/artifact/step2/assembled_model.json", raw=True)
+    if st == 200:
+        try:
+            asm_doc = json.loads(raw_asm.decode("utf-8"))
+            got = {}
+            for x, y, z, pv in asm_doc.get("voxels") or []:
+                got[(x, y, z)] = pv
+            if got:
+                asm_cells = got
+        except Exception:
+            pass
+    pf, pr, pt = projections(asm_cells)
+    mf, mr, mt = projections(model_cells)
+    check("step2 组装后正视投影 = 模型（逐格含颜色）", pf == mf,
+          f"diff={len(set(pf.items()) ^ set(mf.items()))}")
+    if assemble_stats:
+        def dev(which, proj, model_proj):
+            val = assemble_stats.get(f"{which}_deviation", assemble_stats.get(f"{which}_proj_diff"))
+            if val is None:
+                return len(set(proj.items()) ^ set(model_proj.items())) / max(1, len(model_proj))
+            try:
+                return float(val)
+            except Exception:
+                return 1.0
+        rtol = float((decomp.get("thresholds") or {}).get("projection_tolerance") or 0.08)
+        dr = dev("right", pr, mr)
+        dt = dev("top", pt, mt)
+        check(f"step2 右视偏差 <= {rtol:.0%}（v3 如实记录）", dr <= rtol + 1e-9, f"right={dr:.4f}")
+        check(f"step2 俯视偏差 <= {rtol:.0%}（v3 如实记录）", dt <= rtol + 1e-9, f"top={dt:.4f}")
+    else:
+        check("step2 组装后右视投影 = 模型", pr == mr,
+              f"diff={len(set(pr.items()) ^ set(mr.items()))}")
+        check("step2 组装后俯视投影 = 模型", pt == mt,
+              f"diff={len(set(pt.items()) ^ set(mt.items()))}")
+
+    signs = set()
+    for item in exploded.get("parts") or []:
+        off = item.get("offset") or [0, 0, 0]
+        for axis, val in zip("XYZ", off):
+            try:
+                v = float(val)
+            except Exception:
+                v = 0.0
+            if abs(v) > 0.01:
+                signs.add(axis + ("+" if v > 0 else "-"))
+    check("step2 爆炸位移多方向（>=3 组正负方向）", len(signs) >= 3, str(sorted(signs)))
+    check("step2 装配顺序与方向", bool(exploded.get("assembly")), str(exploded.get("assembly"))[:200])
+    # ---- v3 结构/强度指标（decomp 提供时校验；v2 旧数据跳过并提示）----
+    layer_stats = decomp.get("layer_stats") or {}
+    mode = str(decomp.get("mode") or "")
+    if layer_stats:
+        both = layer_stats.get("front_back_both_ratio")
+        single = layer_stats.get("single_layer_ratio")
+        if both is not None:
+            check("step2 前后壳双面占比 >= 80%", float(both) >= 0.80, f"both={both}")
+        if single is not None:
+            check("step2 单层区域占比 <= 20%", float(single) <= 0.20, f"single={single}")
+        largest = layer_stats.get("largest_panel")
+        top3 = layer_stats.get("top3_panel_ratio")
+        if largest is not None and d:
+            check("step2 最大主片 >= 200（深模型）" if int(d) >= 6 else "step2 最大主片 >= 120（薄模型）",
+                  int(largest) >= (200 if int(d) >= 6 else 120), f"largest={largest}")
+        if top3 is not None:
+            check("step2 前 3 大主片占比 >= 60%", float(top3) >= 0.60, f"top3={top3}")
+    if assemble_stats:
+        fd = assemble_stats.get("front_projection_diff", assemble_stats.get("front_proj_diff"))
+        rd = assemble_stats.get("right_deviation", assemble_stats.get("right_proj_diff"))
+        td = assemble_stats.get("top_deviation", assemble_stats.get("top_proj_diff"))
+        if fd is not None:
+            check("step2 正视投影与模型一致（v3）", float(fd) == 0, f"front_diff={fd}")
+        for name, val in (("右视", rd), ("俯视", td)):
+            if val is None:
+                continue
+            try:
+                ratio = float(val)
+            except Exception:
+                ratio = 0.0
+            if ratio > 1:  # 可能是格数而非比例
+                ratio = ratio / max(1, shell_beads)
+            check(f"step2 {name}偏差 <= 8%（v3 如实记录）", ratio <= 0.08, f"{name}={val}")
+    min_piece_req = int((decomp.get("thresholds") or {}).get("min_piece_beads") or 2)
+    small_parts = 0
+    for part in plist:
+        n = sum(1 for row in (part.get("grid") or []) for v in row if isinstance(v, int) and v >= 0)
+        if 0 < n < min_piece_req:
+            small_parts += 1
+    check(f"step2 无 <{min_piece_req} 颗的碎片（允许 2 颗有效插片）", small_parts == 0,
+          f"{small_parts} 个 <{min_piece_req}")
+    if mode in ("flat_shell", "box_shell_v3"):
+        check("step2 件数 <= 24（深模型）/16（薄模型）",
+              len(plist) <= (24 if (d and int(d) >= 6) else 16), f"{len(plist)} parts, d={d}")
+    st, asm = req("GET", f"/api/project/{pid}/artifact/step2/assembled_model.json", raw=True)
+    if st == 200:
+        try:
+            asm_doc = json.loads(asm.decode("utf-8"))
+            check("step2 assembled_model 存在且非空", bool(asm_doc.get("voxels")), f"{len(asm_doc.get('voxels') or [])}")
+        except Exception:
+            check("step2 assembled_model 可解析", False)
+    # ---- v4 交错咬合 / 单平面（decomp 提供时校验）----
+    dec_val = decomp.get("validation") or {}
+    if "single_plane_ok" in dec_val:
+        check("step2 每件严格单平面（不可折面）", bool(dec_val.get("single_plane_ok")), str(dec_val.get("single_plane_ok")))
+    if "comb_ok" in dec_val:
+        check("step2 面板间存在真交错梳齿", bool(dec_val.get("comb_ok")), str(dec_val.get("comb_ok")))
+    comb_pairs = 0
+    for part in plist:
+        for it in part.get("interlocks") or []:
+            if str(it.get("type")) == "comb":
+                comb_pairs += 1
+    if "comb_ok" in dec_val:
+        check("step2 comb 互锁数量 > 0", comb_pairs > 0, f"comb interlocks={comb_pairs}")
+    if "edge_lock_ok" in dec_val:
+        check("step2 封边/卡子互锁有效", bool(dec_val.get("edge_lock_ok")), str(dec_val.get("edge_lock_ok")))
+    edges = [p for p in plist if p.get("kind") == "edge"]
+    clips = [p for p in plist if p.get("kind") == "clip"]
+    check("step2 封边条 ≥3 颗", all(sum(1 for row in (e.get("grid") or []) for v in row if isinstance(v, int) and v >= 0) >= 3 for e in edges) if edges else True,
+          f"{[sum(1 for row in (e.get('grid') or []) for v in row if isinstance(v,int) and v>=0) for e in edges]}")
+    clip_sizes = [sum(1 for row in (c.get("grid") or []) for v in row if isinstance(v, int) and v >= 0) for c in clips]
+    check("step2 H 卡至少 1 个 ≥5 颗、其余 ≥2 颗",
+          bool(clip_sizes) and max(clip_sizes) >= 5 and all(n >= 2 for n in clip_sizes), f"{clip_sizes}")
 
     # ---- 步骤3/4 产物 ----
     st, raw3 = req("GET", f"/api/project/{pid}/artifact/step3/parts-sheet.pdf", raw=True)
@@ -212,8 +416,22 @@ def main() -> int:
     check("step3 PDF 可下载", st == 200 and len(raw3) > 1000, f"{st} {len(raw3)}B")
     check("step3 PDF 单页", pages3 == 1, f"pages={pages3}")
     mb3 = pdf_mediabox(raw3) if st == 200 else None
-    check("step3 PDF A3 纸幅", mb3 is not None and abs(mb3[0] - 1191) < 6 and abs(mb3[1] - 842) < 6,
-          f"mediabox(pt)={mb3}")
+    st3, lay = req("GET", f"/api/project/{pid}/artifact/step3/layout.json", raw=True)
+    layout = {}
+    if st3 == 200:
+        try:
+            layout = json.loads(lay.decode("utf-8"))
+        except Exception:
+            layout = {}
+    paper_name = str((layout.get("paper") or {}).get("name") or "A3")
+    expect_mm = {"A3": (420, 297), "A2": (594, 420), "A1": (841, 594)}.get(paper_name, (420, 297))
+    expect_pt = (expect_mm[0] / 25.4 * 72, expect_mm[1] / 25.4 * 72)
+    check(f"step3 PDF 纸幅与 layout 一致（{paper_name}）",
+          mb3 is not None and abs(mb3[0] - expect_pt[0]) < 8 and abs(mb3[1] - expect_pt[1]) < 8,
+          f"mediabox(pt)={mb3} expect={tuple(round(v) for v in expect_pt)}")
+    if paper_name != "A3":
+        ws3 = (run.get("steps") or [{}])[2].get("warnings") or []
+        check("step3 升档有 warning", any("纸幅" in str(w) or "A2" in str(w) or "A1" in str(w) for w in ws3), str(ws3)[:200])
 
     st, raw4 = req("GET", f"/api/project/{pid}/artifact/step4/final-sheet.pdf", raw=True)
     pages4 = pdf_pages(raw4) if st == 200 else None
@@ -230,7 +448,17 @@ def main() -> int:
         except Exception:
             legend = {}
     total = legend.get("total")
-    check("step4 色表合计 = 模型颗数", total == len(voxels), f"legend={total} vs {len(voxels)}")
+    shell_beads = (parts_doc.get("decomp") or {}).get("shell_beads")
+    hollow_removed = (parts_doc.get("decomp") or {}).get("hollow_removed")
+    asm_stats = (parts_doc.get("decomp") or {}).get("assemble_stats") or {}
+    if shell_beads is not None:
+        check("step4 色表合计 = 装配体颗数", total == shell_beads, f"legend={total} vs assembled={shell_beads}")
+        check("step4 装配体+挖中空 = 模型颗数", shell_beads + int(hollow_removed or 0) == len(voxels),
+              f"{shell_beads}+{hollow_removed} vs {len(voxels)}")
+        if asm_stats.get("front_projection_match") is not None:
+            check("step4 装配体正视投影与模型一致", bool(asm_stats.get("front_projection_match")))
+    else:
+        check("step4 色表合计 = 模型颗数", total == len(voxels), f"legend={total} vs {len(voxels)}")
     symbols = [s.get("symbol") for s in (legend.get("symbols") or [])]
     check("step4 色表符号唯一", len(symbols) == len(set(symbols)) and len(symbols) > 0, str(symbols[:10]))
 

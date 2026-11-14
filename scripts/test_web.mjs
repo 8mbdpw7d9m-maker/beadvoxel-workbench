@@ -319,6 +319,258 @@ function makeSampleParts(model, pinX, pinZ) {
   };
 }
 
+/** v2 盒式壳体 mock：混合 plane（XZ/YZ/XY/YROD）+ kind + 3D offset + decomp + interlocks。 */
+function makeSamplePartsV2(model) {
+  const { w: W, h: H, d: D } = model.size;
+  const palette = model.palette;
+  const voxelAt = new Map();
+  for (const v of model.voxels) voxelAt.set(`${v[0]},${v[1]},${v[2]}`, v);
+  const symbols = palette.map((_, idx) => String.fromCharCode(65 + idx));
+
+  /** 按 plane 的契约映射生成 grid；selector 决定格是否属于该件。 */
+  function buildPart({ id, name, kind, plane, origin, cols, rows, selector, interlocks = [], insert_dir = null, assembleOrder = 0, note = '' }) {
+    const grid = [];
+    const counts = palette.map(() => 0);
+    for (let r = 0; r < rows; r += 1) {
+      const row = [];
+      for (let c = 0; c < cols; c += 1) {
+        let x;
+        let y;
+        let z;
+        if (plane === 'XZ') {
+          x = origin[0] + c;
+          y = origin[1];
+          z = origin[2] - r;
+        } else if (plane === 'YZ') {
+          x = origin[0];
+          y = origin[1] + c;
+          z = origin[2] - r;
+        } else if (plane === 'XY') {
+          x = origin[0] + c;
+          y = origin[1] + r;
+          z = origin[2];
+        } else {
+          x = origin[0];
+          y = origin[1] + c;
+          z = origin[2];
+        }
+        const voxel = voxelAt.get(`${x},${y},${z}`);
+        const value = voxel && selector(x, y, z) ? voxel[3] : -1;
+        if (value >= 0) counts[value] += 1;
+        row.push(value);
+      }
+      grid.push(row);
+    }
+    const localPalette = palette.map((color, idx) => ({
+      code: color.code,
+      hex: color.hex,
+      symbol: symbols[idx],
+      count: counts[idx],
+    }));
+    return {
+      id,
+      name,
+      kind,
+      plane,
+      normal: plane === 'XZ' ? 'Y' : plane === 'YZ' ? 'X' : plane === 'XY' ? 'Z' : 'Y',
+      layer: plane === 'XZ' ? origin[1] : null,
+      qty: 1,
+      cols,
+      rows,
+      grid,
+      localPalette,
+      origin,
+      assembleOrder,
+      insert_dir: insert_dir || undefined,
+      interlocks,
+      holes: [],
+      fragile: [],
+      note,
+    };
+  }
+
+  const clipX = 2;
+  const clipY = 0;
+  const clipZ = H - 1;
+  const pinX = 2;
+  const pinZ = 1;
+  const parts = [
+    buildPart({
+      id: 'P01',
+      name: '顶板（XY）',
+      kind: 'panel',
+      plane: 'XY',
+      origin: [0, 0, H - 1],
+      cols: W,
+      rows: D,
+      assembleOrder: 5,
+      insert_dir: [0, 0, 1],
+      selector: (x, y, z) => z === H - 1 && !(x === clipX && y === clipY),
+      interlocks: [
+        { with: 'P03', type: 'comb', seam: 5, teeth: 3 },
+        { with: 'P04', type: 'comb', seam: 4, teeth: 2 },
+        { with: 'P05', type: 'clip', seam: 3, teeth: 2 },
+        { with: 'P06', type: 'key', seam: 2, teeth: 1 },
+      ],
+    }),
+    buildPart({
+      id: 'P02',
+      name: '底板（XY）',
+      kind: 'panel',
+      plane: 'XY',
+      origin: [0, 0, 0],
+      cols: W,
+      rows: D,
+      assembleOrder: 1,
+      insert_dir: [0, 0, -1],
+      selector: (x, y, z) => z === 0 && x > 0,
+      interlocks: [
+        { with: 'P04', type: 'comb', seam: 4, teeth: 2 },
+        { with: 'P03', type: 'comb', seam: 2, teeth: 1 },
+      ],
+    }),
+    buildPart({
+      id: 'P03',
+      name: '左封边（YZ）',
+      kind: 'edge',
+      plane: 'YZ',
+      origin: [0, 0, H - 1],
+      cols: D,
+      rows: H,
+      assembleOrder: 6,
+      insert_dir: [-1, 0, 0],
+      selector: (x, y, z) => x === 0 && z < H - 1,
+      interlocks: [{ with: 'P01', type: 'comb', seam: 5, teeth: 3 }],
+    }),
+    buildPart({
+      id: 'P04',
+      name: '右锁条（YZ）',
+      kind: 'tie',
+      plane: 'YZ',
+      origin: [W - 1, 0, H - 1],
+      cols: D,
+      rows: H,
+      assembleOrder: 4,
+      insert_dir: [1, 0, 0],
+      selector: (x, y, z) => x === W - 1 && z > 0 && z < H - 1,
+      interlocks: [
+        { with: 'P01', type: 'comb', seam: 4, teeth: 2 },
+        { with: 'P02', type: 'comb', seam: 4, teeth: 2 },
+      ],
+    }),
+    buildPart({
+      id: 'P05',
+      name: 'H 型卡子（XY）',
+      kind: 'clip',
+      plane: 'XY',
+      origin: [0, 0, H - 1],
+      cols: W,
+      rows: D,
+      assembleOrder: 7,
+      insert_dir: [0, 0, 1],
+      selector: (x, y, z) => x === clipX && y === clipY && z === clipZ,
+      interlocks: [{ with: 'P01', type: 'clip', seam: 3, teeth: 2 }],
+    }),
+    buildPart({
+      id: 'P06',
+      name: '键（YROD）',
+      kind: 'key',
+      plane: 'YROD',
+      origin: [pinX, 0, pinZ],
+      cols: D,
+      rows: 1,
+      assembleOrder: 3,
+      insert_dir: [0, -1, 0],
+      selector: (x, y, z) => x === pinX && z === pinZ,
+      interlocks: [
+        { with: 'P01', type: 'key', seam: 2, teeth: 1 },
+        { with: 'P02', type: 'key', seam: 2, teeth: 1 },
+      ],
+    }),
+  ];
+
+  const counts = new Map();
+  let beads = 0;
+  const kindCounts = { panel: 0, tie: 0, clip: 0, edge: 0, key: 0 };
+  for (const part of parts) {
+    kindCounts[part.kind] += 1;
+    for (const row of part.grid) {
+      for (const value of row) {
+        if (value < 0) continue;
+        beads += 1;
+        counts.set(value, (counts.get(value) || 0) + 1);
+      }
+    }
+  }
+  const byColor = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([p, count]) => ({ code: palette[p].code, hex: palette[p].hex, count }));
+
+  const interlockEdges = new Set();
+  for (const part of parts) {
+    for (const link of part.interlocks) {
+      interlockEdges.add([part.id, link.with].sort().join('|'));
+    }
+  }
+
+  const explodedParts = [
+    { id: 'P02', kind: 'panel', offset: [0, -2, -7], order: 1, insert_dir: [0, 0, -1] },
+    { id: 'P06', kind: 'key', offset: [0, -6, 0], order: 3, insert_dir: [0, -1, 0] },
+    { id: 'P04', kind: 'tie', offset: [8, 0, 2], order: 4, insert_dir: [1, 0, 0] },
+    { id: 'P01', kind: 'panel', offset: [0, 2, 9], order: 5, insert_dir: [0, 0, 1] },
+    { id: 'P03', kind: 'edge', offset: [-9, 0, 0], order: 6, insert_dir: [-1, 0, 0] },
+    { id: 'P05', kind: 'clip', offset: [4, 3, 10], order: 7, insert_dir: [0, 0, 1] },
+  ];
+
+  return {
+    parts: {
+      version: 2,
+      size: { ...model.size },
+      mode: 'box_shell',
+      decomp: {
+        mode: 'box_shell',
+        hollow_removed: 0,
+        shell_beads: beads,
+        panels: kindCounts.panel,
+        ties: kindCounts.tie,
+        clips: kindCounts.clip,
+        edges: kindCounts.edge,
+        keys: kindCounts.key,
+        interlock_edges: interlockEdges.size,
+      },
+      parts,
+      pins: [],
+      stats: {
+        parts_total: parts.length,
+        plates_total: kindCounts.panel,
+        pins_total: 0,
+        beads_total: beads,
+        panels: kindCounts.panel,
+        ties: kindCounts.tie,
+        clips: kindCounts.clip,
+        edges: kindCounts.edge,
+        keys: kindCounts.key,
+        by_color: byColor,
+        fragile: [],
+      },
+      warnings: [],
+    },
+    exploded: {
+      version: 2,
+      units: 'grid',
+      gap: 2.5,
+      parts: explodedParts,
+      camera: { target: [W / 2, D / 2, H / 2], distance: 32 },
+      assembly: [
+        { step: 1, text: '先装入底板，锁条从右侧沿 X 向插入', parts: ['P02', 'P04'], dir: [1, 0, 0] },
+        { step: 2, text: '插入键件固定底板与顶板', parts: ['P06'], dir: [0, -1, 0] },
+        { step: 3, text: '盖上顶板并压入 H 型卡子，最后封左边缘', parts: ['P01', 'P05', 'P03'], dir: [0, 0, 1] },
+      ],
+      warnings: [],
+    },
+  };
+}
+
 function makeSampleLayout(partsDoc) {
   return {
     version: 1,
@@ -536,7 +788,7 @@ function createMockServer() {
     } else if (n === 2) {
       const { model } = makeSampleModel();
       project._model = project._model || model;
-      const built = makeSampleParts(project._model, 2, 1);
+      const built = makeSamplePartsV2(project._model);
       project._parts = built.parts;
       project._exploded = built.exploded;
       artifacts = {
@@ -545,7 +797,7 @@ function createMockServer() {
         preview: writeArtifact(project.id, 'step2/parts-preview.png', PNG_1X1),
       };
       stats = built.parts.stats;
-      warnings = ['测试样本：2 层板片 + 1 根贯穿销'];
+      warnings = ['测试样本：盒式壳体 v2（混合 plane + 3D 多方向爆炸）'];
     } else if (n === 3) {
       if (!project._parts) throw new Error('mock 内部状态缺失 parts');
       const layout = makeSampleLayout(project._parts);
@@ -990,6 +1242,11 @@ async function main() {
     assert.ok(viewerJs.includes("from 'three/addons/controls/OrbitControls.js'"));
     assert.ok(viewerJs.includes("from 'three'"));
     assert.ok(viewerJs.includes('InstancedMesh'));
+    // 3D 多方向爆炸：offset 经 dataOffsetToRender 映射后按滑杆系数乘算（含标签位置）
+    assert.ok(viewerJs.includes('dataOffsetToRender'));
+    assert.ok(viewerJs.includes('offsetRender[0] * explode') && viewerJs.includes('offsetRender[1] * explode') && viewerJs.includes('offsetRender[2] * explode'));
+    assert.ok(viewerJs.includes('part.offsetRender[0] * k') && viewerJs.includes('part.offsetRender[1] * k') && viewerJs.includes('part.offsetRender[2] * k'));
+    assert.ok(viewerJs.includes('baseLabel.x + part.offsetRender[0] * k'));
   });
 
   await test('JS 资源 200 且包含关键 API 路径', async () => {
@@ -1025,6 +1282,12 @@ async function main() {
     // model 未加载完成时不能直接报「旧版产物」，且加载完成后要重绘原图卡片
     assert.ok(app.text.includes('正在读取模型信息'));
     assert.ok(app.text.includes('三视图模式下深度由右视图/俯视图决定'));
+    // 步骤2 v2 拆件展示
+    for (const needle of ['decompInfo', 'countPartKinds', 'checkInterlockGraph', '内部中空已挖掉', '互锁图连通', '主板 / 锁条', '卡子 / 封边 / 键']) {
+      assert.ok(app.text.includes(needle), `app.js 缺少 v2 拆件逻辑 ${needle}`);
+    }
+    assert.ok(indexHtml.includes('锁条/卡子/封边/键'));
+    assert.ok(indexHtml.includes('各零件沿自身法向/轴向外移'));
     const loadModelStart = app.text.indexOf('async function loadModelData');
     const loadModelBlock = app.text.slice(loadModelStart, loadModelStart + 1600);
     assert.ok(loadModelBlock.includes('renderSourceCard()'), 'loadModelData 成功后应刷新原图卡片');
@@ -1335,6 +1598,235 @@ async function main() {
     assert.deepEqual(pin.offset, [0, -2, 0]);
     assert.equal(plate.order, 1);
     assert.equal(pin.order, 0);
+  });
+
+  await test('v2 零件 enum：PART_KIND_LABELS / normalizePartKind 兼容旧 plate/pin', async () => {
+    assert.equal(core.PART_KIND_LABELS.panel, '主板');
+    assert.equal(core.PART_KIND_LABELS.tie, '锁条');
+    assert.equal(core.PART_KIND_LABELS.clip, '卡子');
+    assert.equal(core.PART_KIND_LABELS.edge, '封边');
+    assert.equal(core.PART_KIND_LABELS.key, '键');
+    assert.equal(core.PART_KIND_LABELS.plate, '平板件');
+    assert.equal(core.PART_KIND_LABELS.pin, '贯穿销');
+    assert.equal(core.partKindLabel('panel'), '主板');
+    assert.equal(core.partKindLabel('unknown-kind'), 'unknown-kind');
+    assert.equal(core.normalizePartKind({ kind: 'tie', plane: 'YZ' }, null), 'tie');
+    assert.equal(core.normalizePartKind({ plane: 'YZ' }, { kind: 'clip' }), 'clip');
+    assert.equal(core.normalizePartKind({ plane: 'YROD' }, {}), 'pin'); // v1 兼容
+    assert.equal(core.normalizePartKind({ plane: 'XZ' }, {}), 'plate'); // v1 兼容
+    assert.equal(core.normalizePartKind({ kind: 'bogus', plane: 'XZ' }, null), 'plate');
+  });
+
+  await test('normalizeInterlocks / normalizeInsertDir 容错', async () => {
+    const links = core.normalizeInterlocks([
+      { with: 'P02', type: 'comb', seam: 4, teeth: 2 },
+      { with: 3 },
+      null,
+      'bad',
+    ]);
+    assert.equal(links.length, 2);
+    assert.equal(links[0].with, 'P02');
+    assert.equal(links[0].seam, 4);
+    assert.equal(links[1].with, '3');
+    assert.deepEqual(core.normalizeInterlocks(undefined), []);
+    assert.deepEqual(core.normalizeInsertDir([0, -1, 0]), [0, -1, 0]);
+    assert.equal(core.normalizeInsertDir([0, 0, 0]), null);
+    assert.equal(core.normalizeInsertDir('bad'), null);
+  });
+
+  await test('decompInfo：v2 解析 / v1 缺失返回 null / 部分字段容错', async () => {
+    const decomp = core.decompInfo({
+      decomp: {
+        mode: 'box_shell',
+        hollow_removed: 45,
+        shell_beads: 601,
+        panels: 6,
+        ties: 2,
+        clips: 3,
+        edges: 4,
+        keys: 1,
+        interlock_edges: 14,
+      },
+    });
+    assert.ok(decomp);
+    assert.equal(decomp.mode, 'box_shell');
+    assert.equal(decomp.hollow_removed, 45);
+    assert.equal(decomp.shell_beads, 601);
+    assert.equal(decomp.total_parts, 16);
+    assert.equal(decomp.interlock_edges, 14);
+    assert.equal(core.decompInfo({ parts: [] }), null); // v1
+    assert.equal(core.decompInfo({ decomp: {} }), null);
+    const partial = core.decompInfo({ decomp: { shell_beads: '12', hollow_removed: 'x' } });
+    assert.equal(partial.shell_beads, 12);
+    assert.equal(partial.hollow_removed, null);
+    assert.equal(partial.mode, 'box_shell');
+  });
+
+  await test('buildExplodeParts v2：kind 透传 / interlocks / insert_dir / 3D offset', async () => {
+    const v2parts = {
+      version: 2,
+      decomp: { mode: 'box_shell', hollow_removed: 0, shell_beads: 5, panels: 1, ties: 1, clips: 1, edges: 0, keys: 0, interlock_edges: 2 },
+      parts: [
+        {
+          id: 'P01',
+          name: '顶板（XY）',
+          kind: 'panel',
+          plane: 'XY',
+          origin: [0, 0, 1],
+          cols: 2,
+          rows: 1,
+          grid: [[0, 1]],
+          localPalette: [{ code: 'A1', hex: '#FFF4AC', count: 1 }, { code: 'E12', hex: '#D5C0C5', count: 1 }],
+          insert_dir: [0, 0, 1],
+          interlocks: [{ with: 'P02', type: 'comb', seam: 2, teeth: 1 }],
+        },
+        {
+          id: 'P02',
+          name: '右锁条（YZ）',
+          kind: 'tie',
+          plane: 'YZ',
+          origin: [1, 0, 1],
+          cols: 1,
+          rows: 2,
+          grid: [[0], [1]],
+          localPalette: [{ code: 'A1', hex: '#FFF4AC', count: 1 }, { code: 'E12', hex: '#D5C0C5', count: 1 }],
+          insert_dir: [0, 1, 0],
+          interlocks: [{ with: 'P01', type: 'comb', seam: 2, teeth: 1 }, { with: 'P03', type: 'clip', seam: 1, teeth: 1 }],
+        },
+        {
+          id: 'P03',
+          name: '卡子',
+          kind: 'clip',
+          plane: 'XZ',
+          origin: [0, 0, 1],
+          cols: 1,
+          rows: 1,
+          grid: [[0]],
+          localPalette: [{ code: 'A1', hex: '#FFF4AC', count: 1 }],
+          insert_dir: [1, 0, 0],
+          interlocks: [{ with: 'P02', type: 'clip', seam: 1, teeth: 1 }],
+        },
+      ],
+    };
+    const v2exploded = {
+      version: 2,
+      gap: 2.5,
+      parts: [
+        { id: 'P01', kind: 'panel', offset: [0, -4, 2], order: 1 },
+        { id: 'P02', kind: 'tie', offset: [6, 0, 0], order: 2 },
+        { id: 'P03', kind: 'clip', offset: [0, 0, -5], order: 3 },
+      ],
+    };
+    const built = core.buildExplodeParts(v2parts, v2exploded, null);
+    assert.equal(built.length, 3);
+    assert.deepEqual(built.map((p) => p.kind), ['panel', 'tie', 'clip']);
+    assert.deepEqual(built.map((p) => p.kindLabel), ['主板', '锁条', '卡子']);
+    assert.equal(built[0].interlockCount, 1);
+    assert.equal(built[1].interlockCount, 2);
+    assert.deepEqual(built[0].insertDir, [0, 0, 1]);
+    assert.deepEqual(built[1].offset, [6, 0, 0]);
+    assert.deepEqual(core.dataOffsetToRender(built[1].offset), [6, 0, 0]);
+    assert.deepEqual(core.dataOffsetToRender([0, -4, 2]), [0, 2, -4]);
+    const graph = core.checkInterlockGraph(built);
+    assert.equal(graph.connected, true);
+    assert.equal(graph.edges, 2);
+  });
+
+  await test('partVoxels：YZ 方向（x 层 / col→y / row→z 递减）', async () => {
+    const voxels = core.partVoxels({
+      plane: 'YZ',
+      origin: [3, 1, 5],
+      cols: 2,
+      rows: 2,
+      grid: [
+        [7, 8],
+        [9, -1],
+      ],
+    });
+    const cells = voxels.map((v) => [v.x, v.y, v.z, v.idx]);
+    assert.deepEqual(cells, [
+      [3, 1, 5, 7],
+      [3, 2, 5, 8],
+      [3, 1, 4, 9],
+    ]);
+  });
+
+  await test('partVoxels：XY 方向（z 层 / row 0 = 最前 y_min）', async () => {
+    const voxels = core.partVoxels({
+      plane: 'XY',
+      origin: [2, 1, 7],
+      cols: 2,
+      rows: 2,
+      grid: [
+        [0, 1],
+        [2, -1],
+      ],
+    });
+    const cells = voxels.map((v) => [v.x, v.y, v.z, v.idx]);
+    assert.deepEqual(cells, [
+      [2, 1, 7, 0],
+      [3, 1, 7, 1],
+      [2, 2, 7, 2],
+    ]);
+  });
+
+  await test('checkInterlockGraph：连通 / 孤立 / 未知引用', async () => {
+    const connected = core.checkInterlockGraph([
+      { id: 'A', interlocks: [{ with: 'B' }] },
+      { id: 'B', interlocks: [{ with: 'A' }, { with: 'C' }] },
+      { id: 'C', interlocks: [{ with: 'B' }] },
+    ]);
+    assert.equal(connected.parts, 3);
+    assert.equal(connected.edges, 2);
+    assert.equal(connected.connected, true);
+    const isolated = core.checkInterlockGraph([
+      { id: 'A', interlocks: [{ with: 'B' }] },
+      { id: 'B', interlocks: [{ with: 'A' }] },
+      { id: 'D', interlocks: [] },
+    ]);
+    assert.equal(isolated.connected, false);
+    assert.deepEqual(isolated.isolated, ['D']);
+    const missing = core.checkInterlockGraph([
+      { id: 'A', interlocks: [{ with: 'X' }] },
+      { id: 'B', interlocks: [] },
+    ]);
+    assert.deepEqual(missing.missingRefs, ['X']);
+  });
+
+  await test('checkPartsAssembly：v2 用 decomp.shell_beads；v1 用模型颗数', async () => {
+    const v2doc = {
+      decomp: { mode: 'box_shell', hollow_removed: 5, shell_beads: 4 },
+      parts: [
+        { plane: 'XZ', origin: [0, 0, 1], grid: [[0, 1], [2, 1]] },
+      ],
+    };
+    const model = { size: { w: 3, h: 2, d: 2 }, stats: { beads_total: 9 }, voxels: [] };
+    const v2check = core.checkPartsAssembly(v2doc, model);
+    assert.equal(v2check.beads, 4);
+    assert.equal(v2check.expected, 4);
+    assert.equal(v2check.expectedSource, 'shell');
+    assert.equal(v2check.hollowRemoved, 5);
+    assert.equal(v2check.matches, true);
+    const v1check = core.checkPartsAssembly(
+      { parts: [{ plane: 'XZ', origin: [0, 0, 1], grid: [[0, 1], [2, 1]] }] },
+      model,
+    );
+    assert.equal(v1check.expected, 9);
+    assert.equal(v1check.expectedSource, 'model');
+    assert.equal(v1check.matches, false);
+  });
+
+  await test('v1 旧数据优雅降级：无 kind/decomp/interlocks 也可渲染', async () => {
+    const v1 = makeSampleParts(makeSampleModel().model, 2, 1);
+    assert.equal(core.decompInfo(v1.parts), null);
+    const built = core.buildExplodeParts(v1.parts, v1.exploded, makeSampleModel().model);
+    assert.ok(built.length > 0);
+    assert.ok(built.every((part) => part.kind === 'plate' || part.kind === 'pin'));
+    assert.ok(built.every((part) => part.kindLabel));
+    assert.ok(built.every((part) => part.interlockCount === 0));
+    const graph = core.checkInterlockGraph(built);
+    assert.equal(graph.edges, 0);
+    assert.equal(graph.connected, false); // v1 无互锁数据，前端显示「未找到互锁连接记录」警告
   });
 
   await test('explodeShift：滑杆系数只缩放显示位移', async () => {
@@ -1733,20 +2225,50 @@ async function main() {
     assert.equal(model.modeling.mode, 'three_view');
   });
 
-  await test('运行步骤 2 → parts/exploded 数据可用且守恒', async () => {
+  await test('运行步骤 2 → v2 parts（kind/interlocks/decomp/3D offset）可读且守恒', async () => {
     const res = await api.runStep(projectId, 2);
     assert.equal(res.ok, true);
     const { parts, exploded } = await api.getParts(projectId);
     assert.ok(parts.parts.length >= 2);
     assert.ok(exploded.parts.length === parts.parts.length);
+    // v2 顶层 decomp
+    const decomp = core.decompInfo(parts);
+    assert.ok(decomp, '应返回 decomp');
+    assert.equal(decomp.mode, 'box_shell');
+    assert.ok(decomp.shell_beads > 0);
+    assert.equal(decomp.panels + decomp.ties + decomp.clips + decomp.edges + decomp.keys, parts.parts.length);
+    assert.ok(decomp.interlock_edges >= 1);
+    // 每件 v2 字段
+    for (const part of parts.parts) {
+      assert.ok(typeof part.kind === 'string' && part.kind.length > 0, `${part.id} 缺 kind`);
+      assert.ok(Array.isArray(part.interlocks), `${part.id} 缺 interlocks`);
+      assert.equal(part.insert_dir.length, 3);
+    }
     const model = (await api.getModel(projectId)).model;
     const check = core.checkPartsAssembly(parts, model);
     assert.equal(check.matches, true);
+    assert.equal(check.expectedSource, 'shell');
+    assert.equal(check.expected, decomp.shell_beads);
     assert.equal(check.duplicates.length, 0);
     assert.equal(check.outside.length, 0);
     const built = core.buildExplodeParts(parts, exploded, model);
-    assert.equal(built.reduce((sum, p) => sum + p.beads, 0), model.stats.beads_total);
+    assert.equal(built.reduce((sum, p) => sum + p.beads, 0), decomp.shell_beads);
     assert.ok(built.every((p) => p.offset.length === 3));
+    // 混合 plane + kind 覆盖
+    const planes = new Set(built.map((p) => p.plane));
+    assert.ok(planes.has('XYZ') === false);
+    for (const plane of ['XY', 'YZ']) assert.ok(planes.has(plane), `缺少 ${plane} 平面件`);
+    const kinds = new Set(built.map((p) => p.kind));
+    for (const kind of ['panel', 'tie', 'clip', 'edge', 'key']) assert.ok(kinds.has(kind), `缺少 kind=${kind}`);
+    assert.ok(built.every((p) => p.kindLabel && p.kindLabel.length > 0));
+    // 3D 多方向爆炸：至少各有一个 ±X / ±Y / ±Z 位移
+    assert.ok(built.some((p) => p.offset[0] > 0) && built.some((p) => p.offset[0] < 0), '缺少左右方向爆炸');
+    assert.ok(built.some((p) => p.offset[1] > 0) && built.some((p) => p.offset[1] < 0), '缺少前后方向爆炸');
+    assert.ok(built.some((p) => p.offset[2] > 0), '缺少上下方向爆炸');
+    // 互锁图连通
+    const graph = core.checkInterlockGraph(built);
+    assert.equal(graph.connected, true);
+    assert.ok(graph.edges >= 1);
   });
 
   await test('运行步骤 3 / 4 → layout.json、legend.json、PNG/PDF 产物', async () => {
@@ -1855,35 +2377,38 @@ async function main() {
     }
   });
 
-  await test('前端渲染数据：体素 InstancedMesh 数据与零件分组一致', async () => {
+  await test('前端渲染数据：v2 混合件（XY/YZ/YROD）+ 3D 爆炸滑杆', async () => {
     const voxelScene = core.buildVoxelScene(realModel);
     assert.equal(voxelScene.voxels.length, realModel.stats.beads_total);
     assert.ok(voxelScene.bounds.min.every((v, i) => v <= voxelScene.bounds.max[i]));
 
     const built = core.buildExplodeParts(realParts, realExploded, realModel);
     assert.equal(built.length, realParts.parts.length);
-    const totalBeads = built.reduce((sum, part) => sum + part.beads, 0);
-    assert.equal(totalBeads, realModel.stats.beads_total);
+    assert.equal(built.reduce((sum, part) => sum + part.beads, 0), core.decompInfo(realParts).shell_beads);
     for (const part of built) {
       assert.ok(['local', 'global', 'fallback'].includes(part.paletteMode));
       assert.ok(part.voxels.length === part.beads);
+      assert.ok(core.PART_KIND_LABELS[part.kind], `${part.id} kind 不在契约枚举内`);
+      assert.equal(part.kindLabel, core.PART_KIND_LABELS[part.kind]);
       if (part.paletteMode === 'local') {
         assert.ok(part.palette.length >= Math.max(...part.voxels.map((v) => v.idx)) + 1);
       }
     }
-    const pin = built.find((part) => part.kind === 'pin');
-    assert.ok(pin, '应有贯穿销零件');
-    assert.equal(pin.beads, realModel.size.d);
-    // 爆炸滑杆 0 时各件偏移归零
+    const kinds = new Set(built.map((part) => part.kind));
+    for (const kind of ['panel', 'tie', 'clip', 'edge', 'key']) assert.ok(kinds.has(kind), `应有 kind=${kind}`);
+    const key = built.find((part) => part.kind === 'key');
+    assert.equal(key.beads, realModel.size.d);
+    // 爆炸滑杆只乘原 offset（含三维方向）
     for (const part of built) {
       assert.deepEqual(core.explodeShift(realExploded, part.id, 0), [0, 0, 0]);
-      const half = core.explodeShift(realExploded, part.id, 0.5);
       const full = core.explodeShift(realExploded, part.id, 1);
-      assert.deepEqual(
-        half.map((v, i) => (full[i] === 0 ? 0 : v)),
-        full.map((v) => v / 2),
-      );
+      const half = core.explodeShift(realExploded, part.id, 0.5);
+      assert.deepEqual(half, full.map((v) => v / 2));
+      // 数据偏移 → 渲染坐标（x→x, y深度→z, z上→y）
+      assert.deepEqual(core.dataOffsetToRender(full), [full[0], full[2], full[1]]);
     }
+    const graph = core.checkInterlockGraph(built);
+    assert.equal(graph.connected, true);
   });
 
   await test('mock 样本的下载菜单包含四步产物且不含目录项', async () => {

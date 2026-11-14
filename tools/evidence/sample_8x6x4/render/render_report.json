@@ -8,28 +8,28 @@
    "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/front.png",
    "width": 331,
    "height": 259,
-   "ms": 3266,
+   "ms": 3364,
    "voxels": 72
   },
   "right": {
    "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/right.png",
    "width": 187,
    "height": 259,
-   "ms": 60,
+   "ms": 61,
    "voxels": 72
   },
   "top": {
    "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/top.png",
    "width": 331,
    "height": 187,
-   "ms": 40,
+   "ms": 45,
    "voxels": 72
   },
   "iso": {
    "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/iso.png",
    "width": 298,
    "height": 321,
-   "ms": 42,
+   "ms": 47,
    "voxels": 72
   },
   "exploded": {
@@ -44,13 +44,54 @@
  "errors": [],
  "parts_color_mapping": {
   "grid_value_semantics": "model.palette index (globally, -1=empty)",
+  "cells_total": 72,
   "fallback_parts_localpalette": [],
   "out_of_range_cells": [],
-  "cells_total": 72,
+  "unsupported_planes": [],
   "vs_model_color_mismatch": {},
   "model_palette_colors": 3
  },
+ "parts_planes": {
+  "XZ": 4,
+  "YROD": 1
+ },
+ "supported_planes": [
+  "XZ",
+  "YZ",
+  "XY",
+  "YROD"
+ ],
+ "exploded_offsets": {
+  "P01": [
+   0.0,
+   -6.0,
+   0.0
+  ],
+  "P02": [
+   0.0,
+   -4.0,
+   0.0
+  ],
+  "P03": [
+   0.0,
+   -2.0,
+   0.0
+  ],
+  "P04": [
+   0.0,
+   -0.0,
+   0.0
+  ],
+  "N1": [
+   0.0,
+   0.0,
+   0.0
+  ]
+ },
+ "exploded_offset_axes": [
+  "y"
+ ],
  "faces": 176,
  "voxels": 72,
- "duration_ms": 3559
+ "duration_ms": 3667
 }

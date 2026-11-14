@@ -1,0 +1,128 @@
+{
+ "version": 1,
+ "units": "grid",
+ "gap": 3.0,
+ "parts": [
+  {
+   "id": "P01",
+   "kind": "panel",
+   "offset": [
+    0.0,
+    -9.0,
+    0.0
+   ],
+   "order": 1
+  },
+  {
+   "id": "P02",
+   "kind": "panel",
+   "offset": [
+    0.0,
+    9.0,
+    0.0
+   ],
+   "order": 1
+  },
+  {
+   "id": "P03",
+   "kind": "panel",
+   "offset": [
+    -9.0,
+    0.0,
+    0.0
+   ],
+   "order": 1
+  },
+  {
+   "id": "P04",
+   "kind": "panel",
+   "offset": [
+    9.0,
+    0.0,
+    0.0
+   ],
+   "order": 1
+  },
+  {
+   "id": "P05",
+   "kind": "panel",
+   "offset": [
+    0.0,
+    0.0,
+    9.0
+   ],
+   "order": 1
+  },
+  {
+   "id": "P06",
+   "kind": "panel",
+   "offset": [
+    0.0,
+    0.0,
+    -9.0
+   ],
+   "order": 1
+  },
+  {
+   "id": "T1",
+   "kind": "tie",
+   "offset": [
+    0.0,
+    -16.0,
+    0.0
+   ],
+   "order": 0
+  }
+ ],
+ "camera": {
+  "target": [
+   5.0,
+   3.0,
+   4.0
+  ],
+  "distance": 100
+ },
+ "assembly": [
+  {
+   "step": 1,
+   "text": "先把沿 Y 的贯穿锁条 T1 穿入",
+   "parts": [
+    "T1"
+   ],
+   "dir": [
+    0,
+    1,
+    0
+   ]
+  },
+  {
+   "step": 2,
+   "text": "扣上正面/背面主板",
+   "parts": [
+    "P01",
+    "P02"
+   ],
+   "dir": [
+    0,
+    1,
+    0
+   ]
+  },
+  {
+   "step": 3,
+   "text": "左右侧板与顶底板收边",
+   "parts": [
+    "P03",
+    "P04",
+    "P05",
+    "P06"
+   ],
+   "dir": [
+    1,
+    0,
+    0
+   ]
+  }
+ ],
+ "warnings": []
+}

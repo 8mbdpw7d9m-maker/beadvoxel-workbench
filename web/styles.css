@@ -986,6 +986,64 @@ code {
   flex: none;
 }
 
+.rail-note {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  background: #12161d;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.part-kind {
+  font-size: 11px;
+  line-height: 1.65;
+  border-radius: 999px;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  flex: none;
+}
+.part-kind.kind-panel {
+  color: var(--info);
+  border-color: rgba(90, 169, 255, 0.4);
+  background: rgba(90, 169, 255, 0.08);
+}
+.part-kind.kind-tie {
+  color: var(--accent-strong);
+  border-color: rgba(255, 138, 42, 0.45);
+  background: rgba(255, 138, 42, 0.08);
+}
+.part-kind.kind-clip {
+  color: var(--ok);
+  border-color: rgba(62, 207, 142, 0.4);
+  background: rgba(62, 207, 142, 0.08);
+}
+.part-kind.kind-edge {
+  color: var(--warn);
+  border-color: rgba(242, 201, 76, 0.4);
+  background: rgba(242, 201, 76, 0.07);
+}
+.part-kind.kind-key {
+  color: #c9a4ff;
+  border-color: rgba(201, 164, 255, 0.4);
+  background: rgba(201, 164, 255, 0.08);
+}
+.part-kind.kind-pin,
+.part-kind.kind-plate {
+  color: var(--text-muted);
+}
+.part-lock {
+  font-size: 11px;
+  line-height: 1.65;
+  border-radius: 4px;
+  padding: 0 4px;
+  border: 1px solid rgba(90, 169, 255, 0.35);
+  color: var(--info);
+  flex: none;
+}
+
 .assembly-list {
   margin: 0;
   padding-left: 18px;

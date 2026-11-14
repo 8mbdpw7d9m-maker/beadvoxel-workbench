@@ -1,5 +1,5 @@
 {
- "generated_at": "2026-11-14T20:04:06+0800",
+ "generated_at": "2026-11-14T22:36:06+0800",
  "root": "/Users/bytedance/Documents/deepseek-harness/hobby",
  "out_dir": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4",
  "fixture": {
@@ -92,7 +92,7 @@
     "script_mechanism": "--script <file.lua>（volume:setVoxel / node:palette），无输入时默认 64³ 体积，脚本内 resize 到精确尺寸"
    },
    "error": null,
-   "probe_ms": 80
+   "probe_ms": 96
   },
   "savable_formats": [
    "3zh",
@@ -319,7 +319,7 @@
    "version": "4.5.9 LTS",
    "render_script": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/blender/render_views.py",
    "error": null,
-   "probe_ms": 132
+   "probe_ms": 151
   },
   "render": {
    "ok": true,
@@ -330,7 +330,7 @@
     "iso": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/iso.png",
     "exploded": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/exploded.png"
    },
-   "duration_ms": 4057,
+   "duration_ms": 4245,
    "engine_requested": "EEVEE",
    "engine_used": "BLENDER_EEVEE_NEXT",
    "blender_version": "4.5.9 LTS",
@@ -343,13 +343,13 @@
     "Fra:1 Mem:42.42M (Peak 42.42M) | Time:00:00.00 | Rendering 16 / 16 samples",
     "Saved: '/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/iso.png'",
     "Time: 00:00.04 (Saving: 00:00.00)",
-    "VIEW_OK iso /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/iso.png 298x321 42ms",
+    "VIEW_OK iso /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/iso.png 298x321 47ms",
     "Fra:1 Mem:43.36M (Peak 43.36M) | Time:00:00.00 | Rendering 1 / 16 samples",
     "Fra:1 Mem:43.36M (Peak 43.36M) | Time:00:00.00 | Rendering 16 / 16 samples",
     "Saved: '/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/exploded.png'",
     "Time: 00:00.04 (Saving: 00:00.00)",
     "VIEW_OK exploded /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/exploded.png 453x334 45ms",
-    "RENDER_DONE {\"ok\": true, \"blender_version\": \"4.5.9 LTS\", \"engine_requested\": \"EEVEE\", \"engine_used\": \"BLENDER_EEVEE_NEXT\", \"views\": {\"front\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/front.png\", \"width\": 331, \"height\": 259, \"ms\": 3266, \"voxels\": 72}, \"right\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/right.png\", \"width\": 187, \"height\": 259, \"ms\": 60, \"voxels\": 72}, \"top\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/top.png\", \"width\": 331, \"height\": 187, \"ms\": 40, \"voxels\": 72}, \"iso\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/iso.png\", \"width\": 298, \"height\": 321, \"ms\": 42, \"voxels\": 72}, \"exploded\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/exploded.png\", \"width\": 453, \"height\": 334, \"ms\": 45, \"voxels\": 72}}, \"warnings\": [], \"errors\": [], \"parts_color_mapping\": {\"grid_value_semantics\": \"model.palette index (globally, -1=empty)\", \"fallback_parts_localpalette\": [], \"out_of_range_cells\": [], \"cells_total\": 72, \"vs_model_color_mismatch\": {}, \"model_palette_colors\": 3}, \"faces\": 176, \"voxels\": 72, \"duration_ms\": 3559}",
+    "RENDER_DONE {\"ok\": true, \"blender_version\": \"4.5.9 LTS\", \"engine_requested\": \"EEVEE\", \"engine_used\": \"BLENDER_EEVEE_NEXT\", \"views\": {\"front\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/front.png\", \"width\": 331, \"height\": 259, \"ms\": 3364, \"voxels\": 72}, \"right\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/right.png\", \"width\": 187, \"height\": 259, \"ms\": 61, \"voxels\": 72}, \"top\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/top.png\", \"width\": 331, \"height\": 187, \"ms\": 45, \"voxels\": 72}, \"iso\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/iso.png\", \"width\": 298, \"height\": 321, \"ms\": 47, \"voxels\": 72}, \"exploded\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/exploded.png\", \"width\": 453, \"height\": 334, \"ms\": 45, \"voxels\": 72}}, \"warnings\": [], \"errors\": [], \"parts_color_mapping\": {\"grid_value_semantics\": \"model.palette index (globally, -1=empty)\", \"cells_total\": 72, \"fallback_parts_localpalette\": [], \"out_of_range_cells\": [], \"unsupported_planes\": [], \"vs_model_color_mismatch\": {}, \"model_palette_colors\": 3}, \"parts_planes\": {\"XZ\": 4, \"YROD\": 1}, \"supported_planes\": [\"XZ\", \"YZ\", \"XY\", \"YROD\"], \"exploded_offsets\": {\"P01\": [0.0, -6.0, 0.0], \"P02\": [0.0, -4.0, 0.0], \"P03\": [0.0, -2.0, 0.0], \"P04\": [0.0, -0.0, 0.0], \"N1\": [0.0, 0.0, 0.0]}, \"exploded_offset_axes\": [\"y\"], \"faces\": 176, \"voxels\": 72, \"duration_ms\": 3667}",
     "Blender quit"
    ]
   },
@@ -381,7 +381,7 @@
     "front": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render_workbench/front.png",
     "iso": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render_workbench/iso.png"
    },
-   "duration_ms": 2070,
+   "duration_ms": 2055,
    "engine_requested": "WORKBENCH",
    "engine_used": "BLENDER_WORKBENCH",
    "blender_version": "4.5.9 LTS",
@@ -395,7 +395,7 @@
    "outputs": {
     "front": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render_cycles/front.png"
    },
-   "duration_ms": 682,
+   "duration_ms": 720,
    "engine_requested": "CYCLES",
    "engine_used": "CYCLES",
    "blender_version": "4.5.9 LTS",
@@ -407,13 +407,206 @@
   "bad_engine": {
    "ok": false,
    "outputs": {},
-   "duration_ms": 710,
+   "duration_ms": 703,
    "engine_requested": "BOGUS",
    "error": "ValueError: 不支持的 engine: BOGUS（可选 EEVEE/WORKBENCH/CYCLES）",
    "warnings": []
   }
  },
- "duration_ms": 7932,
+ "v2_fixture": {
+  "style": "v2 box_shell fixture（渲染连接器自测用，非 step2 产物）",
+  "size": {
+   "w": 10,
+   "h": 8,
+   "d": 6
+  },
+  "model_voxels": 292,
+  "palette": [
+   "F20",
+   "G17",
+   "F10",
+   "G9",
+   "H7",
+   "A20"
+  ],
+  "parts_total": 7,
+  "planes": [
+   "XY",
+   "XZ",
+   "YROD",
+   "YZ"
+  ],
+  "kinds": [
+   "panel",
+   "tie"
+  ],
+  "offsets": {
+   "P01": [
+    0.0,
+    -9.0,
+    0.0
+   ],
+   "P02": [
+    0.0,
+    9.0,
+    0.0
+   ],
+   "P03": [
+    -9.0,
+    0.0,
+    0.0
+   ],
+   "P04": [
+    9.0,
+    0.0,
+    0.0
+   ],
+   "P05": [
+    0.0,
+    0.0,
+    9.0
+   ],
+   "P06": [
+    0.0,
+    0.0,
+    -9.0
+   ],
+   "T1": [
+    0.0,
+    -16.0,
+    0.0
+   ]
+  },
+  "offset_axes": [
+   "x",
+   "y",
+   "z"
+  ],
+  "tie_column": {
+   "x": 5,
+   "z": 3,
+   "length": 6
+  },
+  "expect": {
+   "cells_total": 292,
+   "render_views": [
+    "front",
+    "right",
+    "top",
+    "iso",
+    "exploded"
+   ],
+   "no_magenta": true,
+   "exploded_offset_axes": [
+    "x",
+    "y",
+    "z"
+   ]
+  }
+ },
+ "v2_render": {
+  "render_dir": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render",
+  "engine": "EEVEE",
+  "ok": true,
+  "duration_ms": 4279,
+  "engine_used": "BLENDER_EEVEE_NEXT",
+  "outputs": {
+   "front": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/front.png",
+   "right": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/right.png",
+   "top": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/top.png",
+   "iso": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/iso.png",
+   "exploded": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/exploded.png"
+  },
+  "warnings": [],
+  "png_sizes": {
+   "front": [
+    403,
+    331
+   ],
+   "right": [
+    259,
+    331
+   ],
+   "top": [
+    403,
+    259
+   ],
+   "iso": [
+    450,
+    505
+   ],
+   "exploded": [
+    1159,
+    1022
+   ]
+  },
+  "png_stats": {
+   "front": {
+    "w": 403,
+    "h": 331,
+    "opaque": 105624,
+    "transparent": 27769,
+    "magenta": 0,
+    "distinct_colors": 62
+   },
+   "right": {
+    "w": 259,
+    "h": 331,
+    "opaque": 63720,
+    "transparent": 22009,
+    "magenta": 0,
+    "distinct_colors": 52
+   },
+   "top": {
+    "w": 403,
+    "h": 259,
+    "opaque": 79489,
+    "transparent": 24888,
+    "magenta": 0,
+    "distinct_colors": 134
+   },
+   "iso": {
+    "w": 450,
+    "h": 505,
+    "opaque": 142245,
+    "transparent": 85005,
+    "magenta": 0,
+    "distinct_colors": 762
+   },
+   "exploded": {
+    "w": 1159,
+    "h": 1022,
+    "opaque": 235683,
+    "transparent": 948815,
+    "magenta": 0,
+    "distinct_colors": 192
+   }
+  },
+  "report": {
+   "ok": true,
+   "parts_color_mapping": {
+    "grid_value_semantics": "model.palette index (globally, -1=empty)",
+    "cells_total": 292,
+    "fallback_parts_localpalette": [],
+    "out_of_range_cells": [],
+    "unsupported_planes": [],
+    "vs_model_color_mismatch": {},
+    "model_palette_colors": 6
+   },
+   "parts_planes": {
+    "XZ": 2,
+    "YZ": 2,
+    "XY": 2,
+    "YROD": 1
+   },
+   "exploded_offset_axes": [
+    "x",
+    "y",
+    "z"
+   ]
+  }
+ },
+ "duration_ms": 12914,
  "checks": [
   {
    "name": "fixtures.8x6x4",
@@ -502,7 +695,7 @@
   {
    "name": "blender.render_views",
    "ok": true,
-   "detail": "engine_used=BLENDER_EEVEE_NEXT duration_ms=4057 outputs=['front', 'right', 'top', 'iso', 'exploded'] png={'front': (331, 259), 'right': (187, 259), 'top': (331, 187), 'iso': (298, 321), 'exploded': (453, 334)} error=None",
+   "detail": "engine_used=BLENDER_EEVEE_NEXT duration_ms=4245 outputs=['front', 'right', 'top', 'iso', 'exploded'] png={'front': (331, 259), 'right': (187, 259), 'top': (331, 187), 'iso': (298, 321), 'exploded': (453, 334)} error=None",
    "critical": true
   },
   {
@@ -527,6 +720,60 @@
    "name": "blender.missing_model_returns_error",
    "ok": true,
    "detail": "不存在的 model.json -> ok=False",
+   "critical": true
+  },
+  {
+   "name": "v2.plane_mapping",
+   "ok": true,
+   "detail": "XZ(ox+col,oy,oz-row) YZ(ox,oy+col,oz-row) XY(ox+col,oy+row,oz) YROD(ox,oy+col,oz) 逐条断言",
+   "critical": true
+  },
+  {
+   "name": "v2.fixture_partition",
+   "ok": true,
+   "detail": "model=292 part_cells=292 dups=0 missing=0 extra=0 color_mismatch=0",
+   "critical": true
+  },
+  {
+   "name": "v2.color_mapping",
+   "ok": true,
+   "detail": "cells_total=292 planes={'XZ': 2, 'YZ': 2, 'XY': 2, 'YROD': 1} out_of_range=[] fallback=[] mismatch=[]",
+   "critical": true
+  },
+  {
+   "name": "v2.exploded_offsets_3d",
+   "ok": true,
+   "detail": "axes=['x', 'y', 'z'] offsets_parts=7 cells=292 extent=x: (0, 9)->(-9.0, 18.0) y: (0, 5)->(-16.0, 14.0) z: (0, 7)->(-9.0, 16.0)",
+   "critical": true
+  },
+  {
+   "name": "v2.fallback_offsets",
+   "ok": true,
+   "detail": "axes=['x', 'y', 'z'] tie_y=9.0 panel_max=6.0 ",
+   "critical": true
+  },
+  {
+   "name": "v2.unknown_plane_error",
+   "ok": true,
+   "detail": "未知 plane（XROD/ZROD）显式 ValueError，不静默渲染错位；支持: XZ,YZ,XY,YROD",
+   "critical": true
+  },
+  {
+   "name": "v2.render_views",
+   "ok": true,
+   "detail": "ok=True engine=BLENDER_EEVEE_NEXT duration_ms=4279 views=['exploded', 'front', 'iso', 'right', 'top'] png={'front': (403, 331), 'right': (259, 331), 'top': (403, 259), 'iso': (450, 505), 'exploded': (1159, 1022)} warnings=[]",
+   "critical": true
+  },
+  {
+   "name": "v2.render_no_magenta",
+   "ok": true,
+   "detail": "洋红兜底像素=0 且视图非空: front(opaque=105624,magenta=0), right(opaque=63720,magenta=0), top(opaque=79489,magenta=0), iso(opaque=142245,magenta=0), exploded(opaque=235683,magenta=0)",
+   "critical": true
+  },
+  {
+   "name": "v2.render_report",
+   "ok": true,
+   "detail": "cells_total=292 planes={'XZ': 2, 'YZ': 2, 'XY': 2, 'YROD': 1} offset_axes=['x', 'y', 'z'] out_of_range=[] mismatch=[]",
    "critical": true
   }
  ],

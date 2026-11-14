@@ -1,0 +1,707 @@
+{
+ "version": 1,
+ "size": {
+  "w": 10,
+  "h": 8,
+  "d": 6
+ },
+ "decomp": {
+  "mode": "box_shell",
+  "hollow_removed": 188,
+  "shell_beads": 292,
+  "panels": 6,
+  "ties": 1,
+  "clips": 0,
+  "edges": 0,
+  "keys": 0,
+  "interlock_edges": 0
+ },
+ "parts": [
+  {
+   "id": "P01",
+   "name": "正面主板(y=0)",
+   "plane": "XZ",
+   "normal": "Y",
+   "layer": 0,
+   "kind": "panel",
+   "qty": 1,
+   "cols": 10,
+   "rows": 8,
+   "grid": [
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     -1,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ]
+   ],
+   "origin": [
+    0,
+    0,
+    7
+   ],
+   "insert_dir": [
+    0,
+    -1,
+    0
+   ],
+   "assembleOrder": 1,
+   "holes": [],
+   "fragile": [],
+   "interlocks": [],
+   "note": "F(-Y) 面，XZ 平面",
+   "localPalette": [
+    {
+     "code": "F20",
+     "hex": "#CD9391",
+     "symbol": "A",
+     "count": 79,
+     "p": 0
+    }
+   ]
+  },
+  {
+   "id": "P02",
+   "name": "背面主板(y=d-1)",
+   "plane": "XZ",
+   "normal": "Y",
+   "layer": 5,
+   "kind": "panel",
+   "qty": 1,
+   "cols": 10,
+   "rows": 8,
+   "grid": [
+    [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    [
+     1,
+     1,
+     1,
+     1,
+     1,
+     -1,
+     1,
+     1,
+     1,
+     1
+    ],
+    [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1
+    ]
+   ],
+   "origin": [
+    0,
+    5,
+    7
+   ],
+   "insert_dir": [
+    0,
+    1,
+    0
+   ],
+   "assembleOrder": 2,
+   "holes": [],
+   "fragile": [],
+   "interlocks": [],
+   "note": "B(+Y) 面，XZ 平面",
+   "localPalette": [
+    {
+     "code": "G17",
+     "hex": "#78524B",
+     "symbol": "A",
+     "count": 79,
+     "p": 1
+    }
+   ]
+  },
+  {
+   "id": "P03",
+   "name": "左侧板(x=0)",
+   "plane": "YZ",
+   "normal": "X",
+   "layer": 0,
+   "kind": "panel",
+   "qty": 1,
+   "cols": 4,
+   "rows": 8,
+   "grid": [
+    [
+     2,
+     2,
+     2,
+     2
+    ],
+    [
+     2,
+     2,
+     2,
+     2
+    ],
+    [
+     2,
+     2,
+     2,
+     2
+    ],
+    [
+     2,
+     2,
+     2,
+     2
+    ],
+    [
+     2,
+     2,
+     2,
+     2
+    ],
+    [
+     2,
+     2,
+     2,
+     2
+    ],
+    [
+     2,
+     2,
+     2,
+     2
+    ],
+    [
+     2,
+     2,
+     2,
+     2
+    ]
+   ],
+   "origin": [
+    0,
+    1,
+    7
+   ],
+   "insert_dir": [
+    -1,
+    0,
+    0
+   ],
+   "assembleOrder": 3,
+   "holes": [],
+   "fragile": [],
+   "interlocks": [],
+   "note": "L(-X) 面，YZ 平面",
+   "localPalette": [
+    {
+     "code": "F10",
+     "hex": "#8A4526",
+     "symbol": "A",
+     "count": 32,
+     "p": 2
+    }
+   ]
+  },
+  {
+   "id": "P04",
+   "name": "右侧板(x=w-1)",
+   "plane": "YZ",
+   "normal": "X",
+   "layer": 9,
+   "kind": "panel",
+   "qty": 1,
+   "cols": 4,
+   "rows": 8,
+   "grid": [
+    [
+     3,
+     3,
+     3,
+     3
+    ],
+    [
+     3,
+     3,
+     3,
+     3
+    ],
+    [
+     3,
+     3,
+     3,
+     3
+    ],
+    [
+     3,
+     3,
+     3,
+     3
+    ],
+    [
+     3,
+     3,
+     3,
+     3
+    ],
+    [
+     3,
+     3,
+     3,
+     3
+    ],
+    [
+     3,
+     3,
+     3,
+     3
+    ],
+    [
+     3,
+     3,
+     3,
+     3
+    ]
+   ],
+   "origin": [
+    9,
+    1,
+    7
+   ],
+   "insert_dir": [
+    1,
+    0,
+    0
+   ],
+   "assembleOrder": 3,
+   "holes": [],
+   "fragile": [],
+   "interlocks": [],
+   "note": "R(+X) 面，YZ 平面",
+   "localPalette": [
+    {
+     "code": "G9",
+     "hex": "#E6B483",
+     "symbol": "A",
+     "count": 32,
+     "p": 3
+    }
+   ]
+  },
+  {
+   "id": "P05",
+   "name": "顶板(z=h-1)",
+   "plane": "XY",
+   "normal": "Z",
+   "layer": 7,
+   "kind": "panel",
+   "qty": 1,
+   "cols": 8,
+   "rows": 4,
+   "grid": [
+    [
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5
+    ],
+    [
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5
+    ],
+    [
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5
+    ],
+    [
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5,
+     5
+    ]
+   ],
+   "origin": [
+    1,
+    1,
+    7
+   ],
+   "insert_dir": [
+    0,
+    0,
+    1
+   ],
+   "assembleOrder": 4,
+   "holes": [],
+   "fragile": [],
+   "interlocks": [],
+   "note": "T(+Z) 面，XY 平面（上=前脸）",
+   "localPalette": [
+    {
+     "code": "A20",
+     "hex": "#FFD568",
+     "symbol": "A",
+     "count": 32,
+     "p": 5
+    }
+   ]
+  },
+  {
+   "id": "P06",
+   "name": "底板(z=0)",
+   "plane": "XY",
+   "normal": "Z",
+   "layer": 0,
+   "kind": "panel",
+   "qty": 1,
+   "cols": 8,
+   "rows": 4,
+   "grid": [
+    [
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2
+    ],
+    [
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2
+    ],
+    [
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2
+    ],
+    [
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2,
+     2
+    ]
+   ],
+   "origin": [
+    1,
+    1,
+    0
+   ],
+   "insert_dir": [
+    0,
+    0,
+    -1
+   ],
+   "assembleOrder": 4,
+   "holes": [],
+   "fragile": [],
+   "interlocks": [],
+   "note": "D(-Z) 面，XY 平面（上=前脸）",
+   "localPalette": [
+    {
+     "code": "F10",
+     "hex": "#8A4526",
+     "symbol": "A",
+     "count": 32,
+     "p": 2
+    }
+   ]
+  },
+  {
+   "id": "T1",
+   "name": "贯穿锁条（沿 Y）",
+   "plane": "YROD",
+   "normal": "Y",
+   "layer": null,
+   "kind": "tie",
+   "qty": 1,
+   "cols": 6,
+   "rows": 1,
+   "grid": [
+    [
+     4,
+     4,
+     4,
+     4,
+     4,
+     4
+    ]
+   ],
+   "origin": [
+    5,
+    0,
+    3
+   ],
+   "insert_dir": [
+    0,
+    -1,
+    0
+   ],
+   "assembleOrder": 0,
+   "holes": [],
+   "fragile": [],
+   "interlocks": [],
+   "note": "先穿入",
+   "localPalette": [
+    {
+     "code": "H7",
+     "hex": "#000000",
+     "symbol": "A",
+     "count": 6,
+     "p": 4
+    }
+   ]
+  }
+ ],
+ "pins": [
+  {
+   "id": "T1",
+   "cells": [
+    [
+     5,
+     3
+    ]
+   ],
+   "length": 6
+  }
+ ],
+ "stats": {
+  "parts_total": 7,
+  "plates_total": 6,
+  "beads_total": 292,
+  "by_color": [
+   {
+    "code": "F20",
+    "hex": "#CD9391",
+    "count": 79
+   },
+   {
+    "code": "G17",
+    "hex": "#78524B",
+    "count": 79
+   },
+   {
+    "code": "F10",
+    "hex": "#8A4526",
+    "count": 64
+   },
+   {
+    "code": "G9",
+    "hex": "#E6B483",
+    "count": 32
+   },
+   {
+    "code": "A20",
+    "hex": "#FFD568",
+    "count": 32
+   },
+   {
+    "code": "H7",
+    "hex": "#000000",
+    "count": 6
+   }
+  ],
+  "fragile": []
+ },
+ "warnings": []
+}

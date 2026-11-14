@@ -21,6 +21,13 @@
                # 兼容旧式「localPalette 下标」数据：仅当 p 超出 model palette 范围时回退，
                # 并在 render_report.json 的 parts_color_mapping 里记警告。
 
+    v2（CONTRACT §3.5a，盒式壳体拆件）支持全部四种 plane（XZ/YZ/XY/YROD，含 v2 贯穿锁条
+    用 XZ/YZ/XY 平面表达的窄条件）与 **三维 exploded offset**；坐标映射/爆炸位移逻辑在
+    tools/blender/part_geometry.py（纯标准库，可被普通 Python 单测）：
+        XZ  world=(ox+col, oy,     oz-row)      YZ  world=(ox,     oy+col, oz-row)
+        XY  world=(ox+col, oy+row, oz)          YROD world=(ox,    oy+col, oz)
+    爆炸 offset 的 x/y/z 三轴全部应用（只改显示位移，几何不变）。
+
     exploded.json（可选，与 parts.json 同目录）: {"parts":[{"id","offset":[dx,dy,dz]}]}
 
 渲染约定：
@@ -48,6 +55,21 @@ import traceback
 
 import bpy
 from mathutils import Vector
+
+# 纯几何逻辑（parts→world / 爆炸位移 / 颜色解析）抽到 part_geometry.py，可被普通 Python 单测。
+# Blender 用 --python 执行本文件时不会自动把脚本目录加进 sys.path，这里显式加一次。
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+from part_geometry import (  # noqa: E402
+    SUPPORTED_PLANES,
+    exploded_voxels,
+    model_voxels,
+    offset_axes,
+    part_offsets,
+    plane_coverage,
+    resolve_part_colors,
+)
 
 VIEW_DIRECTIONS = {
     # 相机相对模型中心的方向（单位向量，指向相机）
@@ -111,134 +133,6 @@ def hex_to_linear(hex_value):
 def load_json(path):
     with open(path, "r", encoding="utf-8") as handle:
         return json.load(handle)
-
-
-def model_voxels(model):
-    """契约 model -> [(x,y,z,hex)]，忽略尺寸外的体素（不应存在）。"""
-    palette = model.get("palette") or []
-    size = model.get("size") or {}
-    width, height, depth = int(size.get("w", 0)), int(size.get("h", 0)), int(size.get("d", 0))
-    out = []
-    for item in model.get("voxels") or []:
-        x, y, z, p = (int(item[0]), int(item[1]), int(item[2]), int(item[3]))
-        if not (0 <= x < max(width, 1) and 0 <= y < max(depth, 1) and 0 <= z < max(height, 1)):
-            continue
-        color = palette[p]["hex"] if 0 <= p < len(palette) else "#FF00FF"
-        out.append((x, y, z, color))
-    return out
-
-
-def part_plane_axes(plane):
-    """返回 (col_axis, row_axis) 世界增量；行从「最上一行」向下 = -Z（YROD 例外）。"""
-    if plane == "XZ":
-        return (1, 0, 0), (0, 0, -1)
-    if plane == "YZ":
-        return (0, 1, 0), (0, 0, -1)
-    if plane == "XY":
-        return (1, 0, 0), (0, 1, 0)
-    if plane == "YROD":
-        return (0, 1, 0), (0, 0, 0)  # 1×D 棒：沿 +Y 排列
-    raise ValueError(f"未知 plane: {plane}")
-
-
-def cell_world(part, row_i, col_i):
-    """部件内 (row,col) -> 世界整数格。与 server/pipeline/sheet_common.grid_cells_world 一致：
-    YROD -> (ox, oy+col, oz)；其余平面 -> (ox+col, oy, oz-row)。"""
-    origin = [float(v) for v in (part.get("origin") or [0, 0, 0])[:3]]
-    while len(origin) < 3:
-        origin.append(0.0)
-    col_axis, row_axis = part_plane_axes(part.get("plane", "XZ"))
-    x = origin[0] + col_axis[0] * col_i + row_axis[0] * row_i
-    y = origin[1] + col_axis[1] * col_i + row_axis[1] * row_i
-    z = origin[2] + col_axis[2] * col_i + row_axis[2] * row_i
-    return int(round(x)), int(round(y)), int(round(z))
-
-
-def resolve_part_colors(parts_doc, model):
-    """把 parts.json 逐格解析成 [(x,y,z,hex)]，并对照 model.json 校验颜色。
-
-    - grid 值 p 优先按 model.palette[p] 取色（工作台 pipeline 的实际约定，见 CONTRACT §3.5
-      与 server/pipeline/parts_build.attach_palette / sheet_common.grid_cells_world）；
-    - p 超出 model palette 范围时回退 localPalette[p]（兼容 localPalette 下标式的旧数据），
-      仍越界记 out_of_range；
-    - 用 model.json 的装配态逐格对照，颜色不一致计数（pin 件因挖孔换色允许差异），写进报告。
-    返回 (resolved, diagnostics)；resolved = [(part, [(x,y,z,hex)...]), ...]。
-    """
-    model_palette = [str(entry.get("hex") or "#000000") for entry in (model.get("palette") or [])]
-    model_colors = {(x, y, z): color for x, y, z, color in model_voxels(model)}
-    diagnostics = {
-        "grid_value_semantics": "model.palette index (globally, -1=empty)",
-        "fallback_parts_localpalette": [],
-        "out_of_range_cells": [],
-        "cells_total": 0,
-        "vs_model_color_mismatch": {},
-        "model_palette_colors": len(model_palette),
-    }
-    resolved = []
-    for part in parts_doc.get("parts") or []:
-        local_palette = part.get("localPalette") or []
-        pid = part.get("id")
-        cells = []
-        fallback = 0
-        out_of_range = 0
-        mismatch = 0
-        for row_i, row in enumerate(part.get("grid") or []):
-            for col_i, value in enumerate(row):
-                if value is None or int(value) < 0:
-                    continue
-                p = int(value)
-                if 0 <= p < len(model_palette):
-                    color = model_palette[p]
-                elif 0 <= p < len(local_palette):
-                    color = str(local_palette[p].get("hex") or "#FF00FF")
-                    fallback += 1
-                else:
-                    color = "#FF00FF"  # 兜底：肉眼可见的洋红，同时记警告
-                    out_of_range += 1
-                world = cell_world(part, row_i, col_i)
-                cells.append((world[0], world[1], world[2], color))
-                expected = model_colors.get(world)
-                if expected is not None and expected.lower() != color.lower():
-                    mismatch += 1
-        diagnostics["cells_total"] += len(cells)
-        if fallback:
-            diagnostics["fallback_parts_localpalette"].append({"id": pid, "cells": fallback})
-        if out_of_range:
-            diagnostics["out_of_range_cells"].append({"id": pid, "cells": out_of_range})
-        if mismatch:
-            diagnostics["vs_model_color_mismatch"][pid] = {
-                "mismatch": mismatch,
-                "cells": len(cells),
-                "plane": part.get("plane"),
-                "note": "YROD 销件颜色来自被挖孔层主色，允许与 model 对应格不同",
-            }
-        resolved.append((part, cells))
-    return resolved, diagnostics
-
-
-def exploded_voxels(parts_doc, exploded_doc, gap, resolved=None):
-    """零件 + 爆炸位移 -> [(x,y,z,hex)]（坐标可为浮点）。display 位移只加在渲染坐标上。"""
-    offsets = {}
-    if exploded_doc:
-        for item in exploded_doc.get("parts") or []:
-            offsets[item.get("id")] = item.get("offset") or [0.0, 0.0, 0.0]
-    if resolved is None:
-        resolved = [(p, []) for p in (parts_doc.get("parts") or [])]
-    parts = [p for p, _ in resolved]
-    plates = [p for p in parts if p.get("plane") == "XZ" and p.get("layer") is not None]
-    max_layer = max((int(p["layer"]) for p in plates), default=0)
-    out = []
-    for part, cells in resolved:
-        pid = part.get("id")
-        if pid in offsets:
-            offset = offsets[pid]
-        elif part.get("plane") == "XZ" and part.get("layer") is not None:
-            offset = [0.0, -gap * (max_layer - int(part["layer"])), 0.0]
-        else:
-            offset = [0.0, 0.0, 0.0]
-        for x, y, z, color in cells:
-            out.append((x + float(offset[0]), y + float(offset[1]), z + float(offset[2]), color))
-    return out
 
 
 # --------------------------------------------------------------------- 场景
@@ -457,10 +351,19 @@ def main():
             result["warnings"].append(
                 "parts.grid 按 model.palette 越界、已回退 localPalette 下标: "
                 + str(color_diagnostics["fallback_parts_localpalette"]))
-        pin_mismatch = {pid: info for pid, info in color_diagnostics["vs_model_color_mismatch"].items()
-                        if info.get("plane") != "YROD"}
-        if pin_mismatch:
-            result["warnings"].append(f"非销件颜色与 model.json 不一致（请核对 parts.json）: {pin_mismatch}")
+        result["parts_planes"] = plane_coverage(parts_doc)
+        result["supported_planes"] = list(SUPPORTED_PLANES)
+        # v2 换色件（YROD 销 / tie 锁条）允许与 model 对应格颜色不同，其它件不一致才告警
+        changed_color_parts = {pid: info for pid, info in color_diagnostics["vs_model_color_mismatch"].items()
+                               if info.get("plane") != "YROD" and str(info.get("kind") or "") != "tie"}
+        if changed_color_parts:
+            result["warnings"].append(f"非换色件颜色与 model.json 不一致（请核对 parts.json）: {changed_color_parts}")
+        offsets = part_offsets(parts_doc, exploded_doc, args.gap)
+        result["exploded_offsets"] = {pid: [round(v, 3) for v in vec] for pid, vec in offsets.items()}
+        result["exploded_offset_axes"] = offset_axes(offsets)
+        if not exploded_doc:
+            result["warnings"].append(
+                "未找到 step2/exploded.json，exploaded 视图使用按平面法向的回退位移（建议流水线提供 exploded.json）")
 
     # 干净场景
     bpy.ops.wm.read_factory_settings(use_empty=True)

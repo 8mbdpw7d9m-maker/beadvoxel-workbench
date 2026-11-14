@@ -8,7 +8,8 @@
     python3 tools/smoke_connectors.py --out /tmp/smoke   # 换输出目录
     python3 tools/smoke_connectors.py --json             # 只打印 JSON 能力矩阵
 
-产物默认写到 ``tools/evidence/sample_8x6x4/``：
+产物默认写到 ``tools/evidence/sample_8x6x4/``（另有 ``tools/evidence/sample_v2_box_shell/``
+为 v2 盒式壳体拆件 fixture，覆盖 XZ/YZ/XY/YROD plane + 三维爆炸位移）：
 - model.json / parts.json / exploded.json    自造 8×6×4 测试件（W=8 H=6 D=4，72 体素）
 - vengi/model_lua.vox                         vengi Lua 脚本生成（主路径）
 - vengi/model_py.vox                          Python 标准库生成（交叉对手）
@@ -35,6 +36,7 @@ sys.path.insert(0, str(TOOLS_DIR / "tests"))
 
 from connectors import blender, vengi  # noqa: E402
 from make_test_fixtures import write_fixtures  # noqa: E402
+import v2_checks  # noqa: E402  (v2 盒式壳体拆件支持检查)
 
 RUN_LOGS = []
 JSON_MODE = False  # --json 时人读日志改走 stderr，stdout 只输出纯 JSON 能力矩阵
@@ -228,7 +230,21 @@ def main(argv=None) -> int:
     else:
         matrix["blender"]["render"] = {"skipped": True, "reason": "probe 未找到 Blender 或 --skip-render"}
 
-    # ---------------------------------------------------------------- 3. 报告
+    # ---------------------------------------------------------------- 3. v2 盒式壳体拆件（CONTRACT §3.5a）
+    v2_fixtures = v2_checks.write_fixtures()
+    matrix["v2_fixture"] = v2_fixtures["info"]
+    for item in v2_checks.geometry_checks(v2_fixtures):
+        checker.add(item["name"], item["ok"], item["detail"])
+    if not args.skip_render and blender_probe["found"]:
+        v2_render_checks, v2_render_meta = v2_checks.render_checks(v2_fixtures)
+        matrix["v2_render"] = v2_render_meta
+        for item in v2_render_checks:
+            checker.add(item["name"], item["ok"], item["detail"])
+    else:
+        checker.add("v2.render_views", False,
+                    "跳过 v2 渲染检查（Blender 未安装或 --skip-render）", critical=False)
+
+    # ---------------------------------------------------------------- 4. 报告
     duration_ms = int((time.time() - started) * 1000)
     matrix["duration_ms"] = duration_ms
     matrix["checks"] = checker.checks
@@ -248,6 +264,10 @@ def main(argv=None) -> int:
             f"script_support={vengi_probe['script_support']} formats={len(vengi_probe['formats'])}")
         log(f"blender : found={blender_probe['found']} version={blender_probe['version']} "
             f"render={matrix['blender'].get('render', {}).get('ok') if isinstance(matrix['blender'].get('render'), dict) else None}")
+        v2_meta = matrix.get("v2_render") or {}
+        log(f"v2      : planes={matrix['v2_fixture'].get('planes')} "
+            f"offset_axes={matrix['v2_fixture'].get('offset_axes')} "
+            f"render_ok={v2_meta.get('ok')} duration_ms={v2_meta.get('duration_ms')}")
         passed = sum(1 for c in checker.checks if c["ok"])
         log(f"checks  : {passed}/{len(checker.checks)} pass, duration={duration_ms}ms, ok={matrix['ok']}")
         if matrix["failures"]:

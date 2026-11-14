@@ -1,20 +1,29 @@
-[20:04:06] fixtures: /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/model.json 8x6x4 72 voxels, palette=3
-[20:04:06] PASS fixtures.8x6x4: 72 voxels / size {'w': 8, 'h': 6, 'd': 4} / 5 parts
-[20:04:06] PASS vengi.probe.found: version=0.6.0.0 path=/Users/bytedance/Documents/deepseek-harness/hobby/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/MacOS/vengi-voxconvert
-[20:04:06] PASS vengi.probe.script_support: Lua --script 实测生成: --script <file.lua>（volume:setVoxel / node:palette），无输入时默认 64³ 体积，脚本内 resize 到精确尺寸
-[20:04:06] PASS vengi.probe.formats: 44 个可导扩展名；含 vox=True obj=True gltf=True
-[20:04:06] PASS vengi.generate.lua: method=lua voxels=72 warnings=[]
-[20:04:06] PASS vengi.generate.python: method=python-stdlib voxels=72
-[20:04:06] PASS vengi.lua_equals_python: Lua/Python 两路生成逐格一致=True（72 voxels, size=[8, 6, 4]）
-[20:04:06] PASS vengi.validate_vox: size=[8, 6, 4] voxels=72 backend=python-stdlib+voxconvert-readback voxconvert_readback=True
-[20:04:06] PASS vengi.readback: voxconvert --json all -> size=[8, 6, 4] voxels=72 mesh={'vertices': 284, 'indices': 426}
-[20:04:06] PASS vengi.black_palette_count: 纯黑 #000000 计为有效色号: palette_colors=2 (期望 2), method=lua, ok=True
-[20:04:06] PASS vengi.convert_roundtrip: obj=True(24709B) gltf=True(76258B, meshes=1) back_vox=72
-[20:04:06] PASS vengi.validate_missing_file: 不存在的 .vox -> ok=False
-[20:04:06] PASS vengi.convert_missing_input: 不存在的输入 -> ok=False
-[20:04:06] PASS blender.probe.found: version=4.5.9 LTS path=/Users/bytedance/Documents/deepseek-harness/hobby/tools/blender/Blender.app/Contents/MacOS/Blender
-[20:04:11] PASS blender.render_views: engine_used=BLENDER_EEVEE_NEXT duration_ms=4057 outputs=['front', 'right', 'top', 'iso', 'exploded'] png={'front': (331, 259), 'right': (187, 259), 'top': (331, 187), 'iso': (298, 321), 'exploded': (453, 334)} error=None
-[20:04:13] PASS blender.render_workbench: engine_used=BLENDER_WORKBENCH error=None
-[20:04:13] PASS blender.render_cycles: engine_used=CYCLES error=None
-[20:04:14] PASS blender.bad_engine_returns_error: 未知 engine -> ok=False error=ValueError: 不支持的 engine: BOGUS（可选 EEVEE/WORKBENCH/CYCLES）
-[20:04:14] PASS blender.missing_model_returns_error: 不存在的 model.json -> ok=False
+[22:36:06] fixtures: /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/model.json 8x6x4 72 voxels, palette=3
+[22:36:06] PASS fixtures.8x6x4: 72 voxels / size {'w': 8, 'h': 6, 'd': 4} / 5 parts
+[22:36:06] PASS vengi.probe.found: version=0.6.0.0 path=/Users/bytedance/Documents/deepseek-harness/hobby/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/MacOS/vengi-voxconvert
+[22:36:06] PASS vengi.probe.script_support: Lua --script 实测生成: --script <file.lua>（volume:setVoxel / node:palette），无输入时默认 64³ 体积，脚本内 resize 到精确尺寸
+[22:36:06] PASS vengi.probe.formats: 44 个可导扩展名；含 vox=True obj=True gltf=True
+[22:36:06] PASS vengi.generate.lua: method=lua voxels=72 warnings=[]
+[22:36:06] PASS vengi.generate.python: method=python-stdlib voxels=72
+[22:36:06] PASS vengi.lua_equals_python: Lua/Python 两路生成逐格一致=True（72 voxels, size=[8, 6, 4]）
+[22:36:06] PASS vengi.validate_vox: size=[8, 6, 4] voxels=72 backend=python-stdlib+voxconvert-readback voxconvert_readback=True
+[22:36:06] PASS vengi.readback: voxconvert --json all -> size=[8, 6, 4] voxels=72 mesh={'vertices': 284, 'indices': 426}
+[22:36:06] PASS vengi.black_palette_count: 纯黑 #000000 计为有效色号: palette_colors=2 (期望 2), method=lua, ok=True
+[22:36:06] PASS vengi.convert_roundtrip: obj=True(24709B) gltf=True(76258B, meshes=1) back_vox=72
+[22:36:06] PASS vengi.validate_missing_file: 不存在的 .vox -> ok=False
+[22:36:06] PASS vengi.convert_missing_input: 不存在的输入 -> ok=False
+[22:36:06] PASS blender.probe.found: version=4.5.9 LTS path=/Users/bytedance/Documents/deepseek-harness/hobby/tools/blender/Blender.app/Contents/MacOS/Blender
+[22:36:11] PASS blender.render_views: engine_used=BLENDER_EEVEE_NEXT duration_ms=4245 outputs=['front', 'right', 'top', 'iso', 'exploded'] png={'front': (331, 259), 'right': (187, 259), 'top': (331, 187), 'iso': (298, 321), 'exploded': (453, 334)} error=None
+[22:36:13] PASS blender.render_workbench: engine_used=BLENDER_WORKBENCH error=None
+[22:36:13] PASS blender.render_cycles: engine_used=CYCLES error=None
+[22:36:14] PASS blender.bad_engine_returns_error: 未知 engine -> ok=False error=ValueError: 不支持的 engine: BOGUS（可选 EEVEE/WORKBENCH/CYCLES）
+[22:36:14] PASS blender.missing_model_returns_error: 不存在的 model.json -> ok=False
+[22:36:14] PASS v2.plane_mapping: XZ(ox+col,oy,oz-row) YZ(ox,oy+col,oz-row) XY(ox+col,oy+row,oz) YROD(ox,oy+col,oz) 逐条断言
+[22:36:14] PASS v2.fixture_partition: model=292 part_cells=292 dups=0 missing=0 extra=0 color_mismatch=0
+[22:36:14] PASS v2.color_mapping: cells_total=292 planes={'XZ': 2, 'YZ': 2, 'XY': 2, 'YROD': 1} out_of_range=[] fallback=[] mismatch=[]
+[22:36:14] PASS v2.exploded_offsets_3d: axes=['x', 'y', 'z'] offsets_parts=7 cells=292 extent=x: (0, 9)->(-9.0, 18.0) y: (0, 5)->(-16.0, 14.0) z: (0, 7)->(-9.0, 16.0)
+[22:36:14] PASS v2.fallback_offsets: axes=['x', 'y', 'z'] tie_y=9.0 panel_max=6.0 
+[22:36:14] PASS v2.unknown_plane_error: 未知 plane（XROD/ZROD）显式 ValueError，不静默渲染错位；支持: XZ,YZ,XY,YROD
+[22:36:19] PASS v2.render_views: ok=True engine=BLENDER_EEVEE_NEXT duration_ms=4279 views=['exploded', 'front', 'iso', 'right', 'top'] png={'front': (403, 331), 'right': (259, 331), 'top': (403, 259), 'iso': (450, 505), 'exploded': (1159, 1022)} warnings=[]
+[22:36:19] PASS v2.render_no_magenta: 洋红兜底像素=0 且视图非空: front(opaque=105624,magenta=0), right(opaque=63720,magenta=0), top(opaque=79489,magenta=0), iso(opaque=142245,magenta=0), exploded(opaque=235683,magenta=0)
+[22:36:19] PASS v2.render_report: cells_total=292 planes={'XZ': 2, 'YZ': 2, 'XY': 2, 'YROD': 1} offset_axes=['x', 'y', 'z'] out_of_range=[] mismatch=[]

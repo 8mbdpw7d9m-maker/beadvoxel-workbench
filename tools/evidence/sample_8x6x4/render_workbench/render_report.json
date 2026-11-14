@@ -8,7 +8,7 @@
    "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render_workbench/front.png",
    "width": 331,
    "height": 259,
-   "ms": 1351,
+   "ms": 1356,
    "voxels": 72
   },
   "iso": {
@@ -23,13 +23,54 @@
  "errors": [],
  "parts_color_mapping": {
   "grid_value_semantics": "model.palette index (globally, -1=empty)",
+  "cells_total": 72,
   "fallback_parts_localpalette": [],
   "out_of_range_cells": [],
-  "cells_total": 72,
+  "unsupported_planes": [],
   "vs_model_color_mismatch": {},
   "model_palette_colors": 3
  },
+ "parts_planes": {
+  "XZ": 4,
+  "YROD": 1
+ },
+ "supported_planes": [
+  "XZ",
+  "YZ",
+  "XY",
+  "YROD"
+ ],
+ "exploded_offsets": {
+  "P01": [
+   0.0,
+   -6.0,
+   0.0
+  ],
+  "P02": [
+   0.0,
+   -4.0,
+   0.0
+  ],
+  "P03": [
+   0.0,
+   -2.0,
+   0.0
+  ],
+  "P04": [
+   0.0,
+   -0.0,
+   0.0
+  ],
+  "N1": [
+   0.0,
+   0.0,
+   0.0
+  ]
+ },
+ "exploded_offset_axes": [
+  "y"
+ ],
  "faces": 176,
  "voxels": 72,
- "duration_ms": 1465
+ "duration_ms": 1480
 }

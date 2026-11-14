@@ -6,6 +6,104 @@
 
 ---
 
+## 0. v2（盒式壳体拆件）集成摘要（2026-11-14）
+
+用户对 v1 逐层切片提出硬反馈（太机械/中空没挖/无互锁卡子/无封边/应六面拆），
+CONTRACT.md §3.5a 冻结 v2「盒式壳体拆件」；几何核心由 `server/pipeline/decompose.py`
+（voxel-builder）实现，本文档描述**步骤2 集成 + 出图适配**。
+
+- 步骤2 不再调用 v1 逐层切片：`run_step2` → `decompose.build_box_parts(model, settings)`
+  → 补 `localPalette`/全局符号 → 重算 stats → **独立复核**（覆盖壳层/颜色/平面/连通/
+  互锁图/三向投影/装入路径）→ `parts.json` v2（顶层 `decomp`，每件 `kind/insert_dir/interlocks`）
+  → `exploded.json`（三维 offset + assembly dir）→ 分组预览 → `step2.log`。
+- 守恒口径（v2，物理意义）：**所有件非空格 = 壳层豆（含锁条/卡子占用的内部支撑格）**，
+  且 `件豆数 + decomp.hollow_removed = 模型体素数`；被挖掉的内部格不得暴露在表面。
+  因此 step4 色表 `legend.total = 壳层颗数 = decomp.shell_beads`，另存
+  `model_total`（模型体素数）与 `hollow_removed`；不再等于 v1 的模型颗数。
+- 三平面坐标映射（CONTRACT §3.5a，全项目唯一）：
+
+  | plane | 法向 | world 映射 | origin | 图纸方向标注 |
+  |---|---|---|---|---|
+  | XZ | Y | `(ox+col, oy, oz-row)` | `(x_min, y_layer, z_max)` | 上=头顶 / 左=画面左 |
+  | YZ | X | `(ox, oy+col, oz-row)` | `(x_layer, y_min, z_max)` | 上=头顶 / 左=前脸 |
+  | XY | Z | `(ox+col, oy+row, oz)` | `(x_min, y_min, z_layer)` | 上=前脸 / 左=画面左 |
+  | YROD | Y | `(ox, oy+col, oz)` | 兼容旧 v1 销 | 左=前脸/右=后脑 |
+
+  `grid[row][col]` 值 = `model.palette` 全局下标（`-1` = 空格/槽）。`grid_cells_world` /
+  `part_holes_local` 已支持四种平面（洞位二元组按平面解释：XZ=[x,z]、YZ=[y,z]、
+  XY=[x,y]、YROD=[y,z]）。
+- kind 枚举 → 中文徽标：`panel` 主板、`tie` 锁条、`clip` H卡、`edge` 封边、`key` 键件/小件
+  （旧 `plate/pin` 兼容）。卡片上画 kind 徽标，元信息随平面显示 `上=头顶/左=前脸` 等方向标注。
+- 出图分组：步骤2 预览 / 步骤3 排版 / 步骤4 摆豆区都按
+  主板 → 锁条 → H卡 → 封边 → 键件/小件 分组，每组带彩色小标题；step3 `layout.json`
+  新增 `groups`、`simple_cards`、pieces 的 `kind/normal/insert_dir/interlocks` 字段。
+- 步骤4 摆豆区两级策略：件数 ≤12 用完整卡片；>12 时主板/锁条用正常卡片、封边/H卡/键件
+  压到「小件包」区（紧凑卡片），主板格距优先放大；仍放不下再全紧凑（1.44mm 级）。
+- 步骤4 爆炸图件号**限量标注**：只标 panel/tie/clip/edge 中较大的 ≤18 件（kind 色点+白底
+  标签+简单避让），key/小件不标，图注注明「标注 N/M 件；键件见摆豆区」。
+- 装配顺序条**按阶段聚合**：① 锁条 → ② 主板 → ③ 封边/H卡 → ④ 键件，不逐件刷屏；
+  方向用 `+X/-X/+Y/-Y/+Z/-Z`（ASCII，避免字库缺字）。
+- `decompose` 未就绪/输出不合契约时：`ok:false` + 清晰错误（**不回退 v1 切片**、不崩服务）；
+  独立复核失败也返回 `ok:false` 并写原因。
+- Blender 连接器对 parts.json/exploded.json 的 v2 三平面与三维 offset 支持由 connector 侧
+  （task-11）适配；step4 默认仍用内置确定性渲染，`render_engine=blender` 时覆盖 `views/*.png`。
+
+### 0.1 装配体口径（v4 单平面壳板 + 交错梳齿，最终版）
+
+- decompose 方向：每个面类把表面格按法向坐标压成 1–3 个带、每带一块平坦大面板
+  （头身同一片）；**每件严格单平面**（`single_plane=true`，`plane`↔`normal` 一致、法向
+  坐标唯一，不可折面）。主板边缘生成**真梳齿/槽**（`interlocks[].type="comb"`，含
+  `teeth/slots/seam/slot_cells/direction/length`；`slot_cells` 为世界坐标，grid 中 -1 即槽）。
+  `decomp.validation` 新增 `single_plane_ok / comb_ok / edge_lock_ok`，`decomp.comb=
+  {pairs,teeth,slots}`；`parts[].teeth_total/slots_total/single_plane`。
+  件数（v4 实测）：薄 19 件（板10/锁2/H卡3/封边4）、深 30 件（板22/锁2/H卡2/封边4）；
+  H卡 ≥5 颗（连通性拆分件可 2 颗，decompose `note` 注明）、封边 ≥3 颗。
+- `run_step2` 新增产物 **`step2/assembled_model.json`**（v2 装配体，与 step1/model.json 同构）：
+  优先采用 decompose 返回的 `assembled_model`，缺失时由全部件 world 格并集合成；
+  并核对二者一致（不一致以件矩阵为准并 warning）。`parts.json` 顶层新增 `assembled`
+  摘要（file/source/beads/model_beads/hollow_removed/assembled_added/snapped_beads/
+  assemble_stats），`decomp` 整 dict 透传（含 `bridged_beads`/`snapped_beads`/`layer_stats`/
+  `assemble_stats`/`thresholds` 等新字段）。
+- **步骤4 成品视图改用装配体**：正视/右视/俯视/等轴图由 `assembled_model` 渲染
+  （不再直接投影 step1/model.json）；爆炸图仍用 parts + 三维 offset。这样「图上成品 =
+  摆豆件拼出来的样子」。
+- 校验口径（v3 装配体，最终版）：
+  * 装配体 = 全部件 world 格并集（不重不漏）；件颗数 = 装配体颗数 = `decomp.shell_beads`；
+  * 装配体正视投影与模型**严格逐格一致（位置+颜色，独立验证）**；右视/俯视以
+    decompose 自报 `assemble_stats.right_deviation/top_deviation` 为门禁，阈值
+    `decomp.thresholds.projection_tolerance`（v3 = 0.08，即 ≤8%）；独立投影口径只记录
+    在日志/ note（两套测量口径不同，不双重判红）；
+  * 守恒：`parts 豆数 = decomp.shell_beads = assemble_stats.assembled_beads`；
+    `source_beads + extra_beads - hollow_removed = assembled_beads`（source = 模型体素数）；
+    `dropped_beads ⊆ hollow_removed`（允许 ≤0.5% 统计差，warning）；
+  * 结构断言（阈值全部读 `decomp.thresholds`，不写死）：`max_parts`（薄 20/深 45）、
+    `min_piece_beads`（v4 = 2）、`min_largest_panel`（薄 120/深 200 颗）、
+    `min_top3_share`（0.55）、`min_front_back_ratio`（0.8）、`tie/clip/edge_range`；
+    前后壳层用 `decomp.layer_stats`；
+  * 装入路径 v3 直接采用 `decomp.validation.insertion_ok`（独立整数扫掠只写 note）；
+    decompose 漏给的件会由 `apply_assembly` 按 `insert_dir` 追加装配步骤兜底；
+  * v4 校验（`decompose_validation.version` 或三项 v4 位全 true 时强制）：
+    `single_plane_ok / comb_ok / edge_lock_ok=true`、`decomp.comb.teeth/slots>0`、
+    每件 `plane↔normal` 一致、齿/槽坐标可映射件内 grid、H卡规则（至少 1 个 ≥5 颗、其余 ≥2 颗）、
+    封边 ≥3 颗；`part_validation` 中“单平面件/梳齿咬合/边缘锁定”三项均绿。
+  * 非基准小模型（如 20×18×4、8×8×8 立方体）：decompose 返回 `ok:false` + 明确原因，
+    step2 原样透出（不崩服务、不回退 v1 切片）。
+- step4 `legend.json` 增加 `assembled_beads / hollow_removed / assembled_added /
+  snapped_beads / assemble_stats / structure / projection`，`checks` 增加
+  `assembled_ok / front_projection_ok / side_projection_ok / right_deviation / top_deviation`；
+  `legend.total = 件矩阵重算颗数 = decomp.shell_beads`（Lead 已同步更新 acceptance 口径）。
+- 版面实测（v4，默认 A3 请求）：薄 19 件 → step3 **A2**、格距 5.25mm；深 30 件 → step3 **A2**、
+  格距 5.25mm（均带升档 warning、单页 PDF）；step4 装配体 732 / 1043 颗，
+  爆炸图标签 18/19 与 18/30（主件优先），摆豆区 kind 分组 + 小件包。
+- v4 图纸标注：标题「v4 单平面壳板 + 交错梳齿」；件卡片有「单平面件（法向 1 格）· 不可折面」行
+  与「咬合 Pxx 梳齿 N/槽 M」行；槽位在网格中画 **□**（白底空心方框，区别于空格 ·）；
+  装配条写「① 对齐梳齿 → ② 穿锁条 → ③ 压入封边条/H卡 → ④ 检查」；
+  页脚校验栏含「单平面件 √ · 交错梳齿 N 对/齿 M/槽 K √ · 封边锁定 √」。
+- 前端/验收注意：`legend.total = 装配体颗数 = decomp.shell_beads`；正视与模型逐格一致，
+  右/俯视偏差如实写 `checks.right_deviation/top_deviation`（≤8%）。
+
+---
+
 ## 1. 模块与调用
 
 | 模块 | 入口 | 产物（相对项目目录） |
@@ -237,7 +335,7 @@ $PY scripts/test_steps234.py --blender  # 额外用 render_engine=blender 跑一
 
 ---
 
-## 7. 已知限制
+## 7. 已知限制（v2 增补）
 
 1. **销位**：只从「全深度列」里选；浮雕模型若没有 3×3 实心的全深度内列，会放宽到
    `r=0` 的最优候选并写 warning（需人工复核孔位是否落在可见面上）。
@@ -251,8 +349,18 @@ $PY scripts/test_steps234.py --blender  # 额外用 render_engine=blender 跑一
    如实标注「未实测（数字样稿）」。
 7. **字体**：优先 `Hiragino Sans GB`（W3/W6），回退 `STHeiti`；都不可用时回退 PIL 默认字体
    并写 warning（中文可能显示为方块）。`✓/✗` 等字体缺字字符在图纸里改用 `√/×`。
-8. **grid 语义**：`grid` 值 = `model.palette` 全局下标（`-1`=空/孔）；外部渲染器/前端
+8. **grid 语义**：`grid` 值 = `model.palette` 全局下标（`-1`=空/槽）；外部渲染器/前端
    必须按此解析（不要当 `localPalette` 下标用）。
+9. **v2 件数**：分带压平后目标为深模型 ≤24、单图 ≤16（decompose 校验
+   `part_count_ok/connector_count_ok/key_count_ok`）；若模型拓扑极端仍超额，
+   排版分组/小件包/限量标签保证件数多时仍可读，纸幅自动升档。
+10. **v2 守恒口径**：`decomp.shell_beads + decomp.hollow_removed = 模型体素数`；
+    `legend.total = 装配体颗数 = 件矩阵重算值`（不是模型颗数）。
+    成品三视图/等轴图由 `step2/assembled_model.json` 渲染；正视严格一致、右/俯视 ≤3% 偏差。
+11. **锁条/卡子强度**：tie 端部齿、clip H 形、edge 封边均为 1 格厚几何互锁，未做力学/公差
+    实测；薄模型无长缝时 decompose 会降级切出（warning「简化模式」）。
+12. **爆炸图标签限量**：为防止件多时标签重叠，只标注主板/锁条/H卡/封边中的主要件；
+    键件/小件件号以摆豆区格纸为准。
 
 ---
 

@@ -520,17 +520,33 @@ def model_voxel_map(model: dict) -> dict:
 
 
 def grid_cells_world(part: dict):
-    """遍历件的非空格，返回 (row, col, p, world_xyz)。"""
+    """遍历件的非空格，返回 (row, col, p, world_xyz)。
+
+    坐标映射（CONTRACT §3.5a，全项目唯一）：
+    - XZ  : world=(ox+col, oy,      oz-row)
+    - YZ  : world=(ox,      oy+col, oz-row)
+    - XY  : world=(ox+col, oy+row, oz)
+    - YROD: world=(ox,      oy+col, oz)
+    """
     origin = part.get("origin") or [0, 0, 0]
     ox, oy, oz = int(origin[0]), int(origin[1]), int(origin[2])
+    plane = str(part.get("plane") or "XZ").upper()
     grid = part.get("grid") or []
     for row, line in enumerate(grid):
         for col, p in enumerate(line):
-            if isinstance(p, int) and p >= 0:
-                if part.get("plane") == "YROD":
-                    yield row, col, p, (ox, oy + col, oz)
-                else:
-                    yield row, col, p, (ox + col, oy, oz - row)
+            if not (isinstance(p, int) and p >= 0):
+                continue
+            if plane == "XZ":
+                world = (ox + col, oy, oz - row)
+            elif plane == "YZ":
+                world = (ox, oy + col, oz - row)
+            elif plane == "XY":
+                world = (ox + col, oy + row, oz)
+            elif plane == "YROD":
+                world = (ox, oy + col, oz)
+            else:
+                raise ValueError(f"未知 plane: {plane}")
+            yield row, col, p, world
 
 
 def part_bead_count(part: dict) -> int:
@@ -542,15 +558,35 @@ def part_holes_world(part: dict) -> list:
 
 
 def part_holes_local(part: dict) -> set:
-    """把 holes 世界坐标转成件内 (row, col)（row 0=最上一行）。"""
+    """把 holes 世界坐标转成件内 (row, col)（row 0 = 最上一行）。
+
+    holes 二元组按件的平面解释：XZ=[x,z]；YZ=[y,z]；XY=[x,y]；
+    YROD=[y, z]（兼容旧 v1 数据）。v2 齿/槽一般直接写在 grid 的 -1 里，
+    holes 主要用于旧数据与销孔。
+    """
     origin = part.get("origin") or [0, 0, 0]
     ox, oy, oz = int(origin[0]), int(origin[1]), int(origin[2])
     cols = int(part.get("cols") or 0)
     rows = int(part.get("rows") or 0)
+    plane = str(part.get("plane") or "XZ").upper()
     out = set()
-    for hx, hz in part_holes_world(part):
-        col = hx - ox
-        row = oz - hz
+    for h in part.get("holes") or []:
+        if not isinstance(h, (list, tuple)) or len(h) < 2:
+            continue
+        try:
+            a, b = int(h[0]), int(h[1])
+        except (TypeError, ValueError):
+            continue
+        if plane == "XZ":
+            row, col = oz - b, a - ox
+        elif plane == "YZ":
+            row, col = oz - b, a - oy
+        elif plane == "XY":
+            row, col = a - oy, b - ox
+        elif plane == "YROD":
+            row, col = 0, a - ox
+        else:
+            continue
         if 0 <= row < rows and 0 <= col < cols:
             out.add((row, col))
     return out
@@ -562,6 +598,321 @@ def parts_color_counts(parts: list) -> dict:
         for _row, _col, p, _xyz in grid_cells_world(part):
             counts[p] = counts.get(p, 0) + 1
     return counts
+
+
+# ---------------------------------------------------------------------------
+# 平面 / 类型 / 插入方向（v2 盒式拆件出图共用）
+# ---------------------------------------------------------------------------
+
+PLANE_HINTS = {
+    "XZ": "↑ 朝上边（第 0 行）· 上=头顶 · 左=画面左",
+    "YZ": "↑ 朝上边（第 0 行）· 上=头顶 · 左=前脸",
+    "XY": "↑ 朝上边（第 0 行）· 上=前脸 · 左=画面左",
+    "YROD": "← 前脸 y=0 · 后脑 y=D-1 →",
+}
+PLANE_NORMAL = {"XZ": "Y", "YZ": "X", "XY": "Z", "YROD": "Y"}
+KIND_LABELS = {
+    "panel": "主板", "tie": "锁条", "clip": "H卡", "edge": "封边", "key": "键",
+    "plate": "板片", "pin": "销",
+}
+KIND_ORDER = {"panel": 0, "plate": 0, "tie": 1, "clip": 2, "edge": 3, "key": 4, "pin": 5}
+KIND_COLORS = {
+    "panel": (47, 111, 159), "plate": (90, 107, 122), "tie": (181, 115, 42),
+    "clip": (122, 90, 168), "edge": (46, 139, 110), "key": (176, 72, 60),
+    "pin": (138, 109, 59),
+}
+AXIS_LABELS = {
+    (1, 0, 0): "+X（右）", (-1, 0, 0): "-X（左）",
+    (0, 1, 0): "+Y（后脑方向）", (0, -1, 0): "-Y（前脸方向）",
+    (0, 0, 1): "+Z（上）", (0, 0, -1): "-Z（下）",
+}
+
+
+def part_kind(part: dict) -> str:
+    kind = str(part.get("kind") or "").strip()
+    if kind:
+        return kind
+    return "pin" if str(part.get("plane") or "").upper() == "YROD" else "plate"
+
+
+def kind_label(part: dict) -> str:
+    kind = part_kind(part)
+    return KIND_LABELS.get(kind, kind)
+
+
+def plane_hint(part: dict) -> str:
+    return PLANE_HINTS.get(str(part.get("plane") or "XZ").upper(), "")
+
+
+def insert_dir_label(part: dict) -> str:
+    """把 insert_dir 三维整数方向转成中文标签。"""
+    raw = part.get("insert_dir") or [0, 0, 0]
+    try:
+        vec = tuple(int(round(float(v))) for v in list(raw)[:3])
+    except (TypeError, ValueError):
+        vec = (0, 0, 0)
+    if len(vec) < 3:
+        vec = (0, 0, 0)
+    if not any(vec):
+        return "就位"
+    if sum(1 for v in vec if v) == 1:
+        return AXIS_LABELS.get(vec, f"({vec[0]:+d},{vec[1]:+d},{vec[2]:+d})")
+    return f"({vec[0]:+d},{vec[1]:+d},{vec[2]:+d})"
+
+
+GROUP_ORDER = ["panel", "plate", "tie", "clip", "edge", "key", "pin"]
+GROUP_LABELS = {
+    "panel": "主板", "plate": "板片", "tie": "锁条", "clip": "H卡",
+    "edge": "封边", "key": "键件/小件", "pin": "销",
+}
+
+
+def group_parts_by_kind(parts: list) -> list:
+    """按 kind 分组（契约顺序 panel→tie→clip→edge→key），返回 [{key,label,parts}]。"""
+    buckets = {}
+    for part in parts or []:
+        buckets.setdefault(part_kind(part), []).append(part)
+    out = []
+    used = set()
+    for kind in GROUP_ORDER:
+        if kind in buckets:
+            out.append({"key": kind, "label": GROUP_LABELS.get(kind, KIND_LABELS.get(kind, kind)),
+                        "parts": buckets[kind]})
+            used.add(kind)
+    for kind, items in buckets.items():
+        if kind not in used:
+            out.append({"key": kind, "label": KIND_LABELS.get(kind, kind), "parts": items})
+    return out
+
+
+def pack_grouped(groups: list, content_w: int, content_h: int, hgap: int = 0, vgap: int = 0,
+                 title_h: int = 0, group_gap: int = 0):
+    """按组做货架装箱，再纵向叠放（每组前一行小标题 + 组间留白）。
+
+    groups: [{"key","label","rects":[(w,h),...]}]，rects 与该组件的顺序一致。
+    返回 (positions, groups_out, block_w, block_h) 或 None。
+    positions 按 groups 顺序展平，与输入件顺序一致。
+    """
+    specs = []
+    total_h = 0
+    block_w = 0
+    for group in groups:
+        rects = group.get("rects") or []
+        if not rects:
+            continue
+        packed = pack_shelf(rects, content_w, 10 ** 9, hgap=hgap, vgap=vgap)
+        if packed is None:
+            return None
+        positions, bw, bh = packed
+        specs.append({"key": group.get("key"), "label": group.get("label", ""),
+                      "positions": positions, "block_w": bw, "block_h": bh,
+                      "count": len(rects)})
+        total_h += bh + title_h + group_gap
+        block_w = max(block_w, bw)
+    if not specs:
+        return [], [], 0, 0
+    if total_h > content_h:
+        return None
+    y = 0
+    positions_out = []
+    groups_out = []
+    for spec in specs:
+        y += group_gap
+        title_y = y
+        y += title_h
+        shift = (block_w - spec["block_w"]) // 2
+        for (px, py) in spec["positions"]:
+            positions_out.append((px + shift, y + py))
+        groups_out.append({
+            "key": spec["key"], "label": spec["label"], "count": spec["count"],
+            "title_y": title_y, "y": y, "block_w": spec["block_w"], "block_h": spec["block_h"],
+        })
+        y += spec["block_h"]
+    return positions_out, groups_out, block_w, y
+
+
+PLANE_NORMAL_EXPECT = {"XZ": "Y", "YZ": "X", "XY": "Z", "YROD": "Y"}
+
+
+def check_single_plane(part: dict) -> tuple:
+    """校验「单平面件」：plane 与 normal 一致，且该件在法向只有 1 个坐标。
+
+    返回 (ok, detail)。v4 用户要求每片只在一个平面上，不可折面。
+    """
+    plane = str(part.get("plane") or "XZ").upper()
+    expected = PLANE_NORMAL_EXPECT.get(plane)
+    if expected is None:
+        return False, f"未知 plane {plane}"
+    normal = str(part.get("normal") or "").upper()
+    if normal and normal != expected:
+        return False, f"plane={plane} 但 normal={normal}（应为 {expected}）"
+    axis = {"X": 0, "Y": 1, "Z": 2}[expected]
+    origin = part.get("origin") or [0, 0, 0]
+    coords = set()
+    rows = part.get("grid") or []
+    for row, line in enumerate(rows):
+        for col, value in enumerate(line):
+            if not (isinstance(value, int) and value >= 0):
+                continue
+            if plane == "XZ":
+                coords.add(int(origin[1]))
+            elif plane == "YZ":
+                coords.add(int(origin[0]))
+            elif plane == "XY":
+                coords.add(int(origin[2]))
+            else:
+                coords.add(int(origin[1]))
+    if len(coords) > 1:
+        return False, f"法向坐标不唯一 {sorted(coords)[:4]}"
+    return True, "单平面"
+
+
+def _local_from_world(part: dict, xyz) -> tuple:
+    """世界格 -> 件内 (row, col)；不适用时返回 None。"""
+    try:
+        x, y, z = (int(xyz[0]), int(xyz[1]), int(xyz[2]))
+    except (TypeError, ValueError, IndexError):
+        return None
+    ox, oy, oz = (int(v) for v in (part.get("origin") or [0, 0, 0]))
+    plane = str(part.get("plane") or "XZ").upper()
+    rows = int(part.get("rows") or 0)
+    cols = int(part.get("cols") or 0)
+    if plane == "XZ":
+        row, col = oz - z, x - ox
+    elif plane == "YZ":
+        row, col = oz - z, y - oy
+    elif plane == "XY":
+        row, col = y - oy, x - ox
+    else:
+        row, col = 0, y - oy
+    if 0 <= row < rows and 0 <= col < cols:
+        return (row, col)
+    return None
+
+
+def part_slot_cells(part: dict) -> set:
+    """该件的「梳齿槽位」件内 (row, col) 集合（v4 真槽，用于图纸画 □）。
+
+    优先显式字段：part.slots_local / slotsLocal（件内 [[row,col]]）、
+    part.slot_cells / slots（世界坐标 [[x,y,z]] 或 [[x,z]]）；
+    其次 interlocks[].slot_cells / slots_cells（世界坐标）；
+    最后启发式：bbox 内 -1 且上下或左右两侧都有实格（槽通常在边缘内侧）。
+    """
+    out = set()
+    rows = int(part.get("rows") or 0)
+    cols = int(part.get("cols") or 0)
+    plane = str(part.get("plane") or "XZ").upper()
+
+    def add_local_2x2(cell):
+        try:
+            r, c = int(cell[0]), int(cell[1])
+        except (TypeError, ValueError, IndexError):
+            return
+        if 0 <= r < rows and 0 <= c < cols:
+            out.add((r, c))
+
+    for key in ("slots_local", "slotsLocal", "slot_cells_local"):
+        for cell in part.get(key) or []:
+            add_local_2x2(cell)
+    for key in ("slot_cells", "slots_cells", "slots"):
+        data = part.get(key)
+        if not isinstance(data, (list, tuple)):
+            continue
+        for cell in data:
+            if not isinstance(cell, (list, tuple)) or len(cell) < 2:
+                continue
+            if len(cell) >= 3:
+                local = _local_from_world(part, cell)
+                if local:
+                    out.add(local)
+            else:
+                # 2 元组可能是世界 [x,z]/[y,z]/[x,y] 或件内 [row,col]；先按世界映射，失败再按件内
+                if plane == "XZ":
+                    world = (int(cell[0]), int(part.get("origin", [0, 0, 0])[1]), int(cell[1]))
+                elif plane == "YZ":
+                    world = (int(part.get("origin", [0, 0, 0])[0]), int(cell[0]), int(cell[1]))
+                elif plane == "XY":
+                    world = (int(cell[0]), int(cell[1]), int(part.get("origin", [0, 0, 0])[2]))
+                else:
+                    world = None
+                local = _local_from_world(part, world) if world else None
+                if local:
+                    out.add(local)
+                else:
+                    add_local_2x2(cell)
+    for item in part.get("interlocks") or []:
+        for key in ("slot_cells", "slots_cells", "slotCells"):
+            for cell in item.get(key) or []:
+                local = _local_from_world(part, cell) if isinstance(cell, (list, tuple)) and len(cell) >= 3 else None
+                if local:
+                    out.add(local)
+    if not out:
+        # 启发式：-1 且左&右 或 上&下 都有实格 → 视为槽
+        grid = part.get("grid") or []
+        for r in range(rows):
+            for c in range(cols):
+                value = grid[r][c] if r < len(grid) and c < len(grid[r]) else -1
+                if isinstance(value, int) and value >= 0:
+                    continue
+                def filled(rr, cc):
+                    return (0 <= rr < rows and 0 <= cc < cols and rr < len(grid)
+                            and cc < len(grid[rr]) and isinstance(grid[rr][cc], int)
+                            and grid[rr][cc] >= 0)
+                if (filled(r, c - 1) and filled(r, c + 1)) or (filled(r - 1, c) and filled(r + 1, c)):
+                    out.add((r, c))
+    return out
+
+
+def plane_is_rod(part: dict) -> bool:
+    return str(part.get("plane") or "").upper() == "YROD"
+
+
+COMB_TYPES = {"comb", "slot", "edge_lock", "teeth"}
+
+
+def part_comb_stats(part: dict) -> dict:
+    """梳齿/槽统计 + 咬合对象（v4 interlocks；兼容 type=comb/slot/edge_lock）。"""
+    teeth = 0
+    slots = 0
+    pairs = []
+    for item in part.get("interlocks") or []:
+        typ = str(item.get("type") or "comb").lower()
+        if typ not in COMB_TYPES:
+            continue
+        t = int(item.get("teeth") or 0)
+        sl = item.get("slots")
+        if isinstance(sl, (int, float)):
+            s_count = int(sl)
+        elif isinstance(sl, (list, tuple)):
+            s_count = len(sl)
+        else:
+            s_count = None
+        teeth += t
+        if s_count:
+            slots += s_count
+        if item.get("with"):
+            pairs.append({"with": str(item.get("with")), "teeth": t, "slots": s_count})
+    teeth = int(part.get("teeth_total") or teeth)
+    slots = int(part.get("slots_total") or slots)
+    return {"teeth": teeth, "slots": slots, "pairs": pairs,
+            "has_comb": teeth > 0 or slots > 0 or bool(pairs)}
+
+
+def part_has_comb(parts: list) -> bool:
+    return any(str(i.get("type") or "").lower() in COMB_TYPES
+               for part in (parts or []) for i in (part.get("interlocks") or []))
+
+
+def order_parts_for_sheet(parts: list) -> list:
+    """按 kind 分组 + 装配顺序排序（确定性，供排版/摆豆区使用）。"""
+    def key(part):
+        try:
+            order = int(part.get("assembleOrder") or 0)
+        except (TypeError, ValueError):
+            order = 0
+        return (KIND_ORDER.get(part_kind(part), 9), order, str(part.get("id") or ""))
+
+    return sorted(parts or [], key=key)
 
 
 # ---------------------------------------------------------------------------
@@ -732,6 +1083,8 @@ CARD_STYLE = {
     "grid_border": (96, 84, 70),
     "grid_line_empty": (214, 206, 194),
     "empty_dot": (176, 166, 152),
+    "slot_fill": (244, 240, 231),
+    "slot_mark": (120, 96, 72),
     "hole_fill": (247, 244, 237),
     "hole_ring": (120, 108, 94),
     "title_color": (36, 28, 20),
@@ -769,22 +1122,69 @@ def _legend_lines(draw, part, palette, symbols, font, max_w, max_lines=3):
     return lines
 
 
+def _interlock_lines(part, font, max_w, max_lines=1, detail=False):
+    """互锁说明行：默认只列互锁件号（v2 件多时控制卡片宽度/高度）。
+
+    detail=True 时附类型/齿数/缝长（调试用）。
+    """
+    interlocks = part.get("interlocks") or []
+    if not interlocks:
+        return []
+    typ_labels = {"comb": "梳齿", "slot": "槽", "bridge": "桥接", "clip": "H卡",
+                  "edge": "封边", "tie": "锁条"}
+    items = []
+    for item in interlocks:
+        with_id = str(item.get("with") or "?")
+        typ = str(item.get("type") or "comb")
+        if detail:
+            label = f"{with_id}({typ_labels.get(typ, typ)}"
+            teeth = item.get("teeth")
+            seam = item.get("seam") or []
+            if teeth:
+                label += f",齿{teeth}"
+            if seam:
+                label += f",缝{len(seam)}"
+            label += ")"
+        else:
+            label = with_id
+            if typ not in ("comb", "slot"):
+                label += f"[{typ_labels.get(typ, typ)}]"
+        items.append(label)
+    text = "互锁 " + "·".join(items)
+    lines = wrap_text(ImageDraw.Draw(Image.new("RGB", (8, 8))), text, font, max_w)
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        lines[-1] = ellipsize(ImageDraw.Draw(Image.new("RGB", (8, 8))),
+                              lines[-1] + "…", font, max_w)
+    return lines
+
+
 def _part_meta_text(part) -> tuple:
-    plane = str(part.get("plane") or "XZ")
+    """卡片三行说明：类型/尺寸/份数、互锁/插入方向、朝向。"""
+    plane = str(part.get("plane") or "XZ").upper()
     cols = int(part.get("cols") or 0)
     rows = int(part.get("rows") or 0)
     qty = int(part.get("qty") or 1)
-    holes = len(part.get("holes") or [])
+    kind = part_kind(part)
+    kind_txt = KIND_LABELS.get(kind, kind)
     if plane == "YROD":
-        line1 = f"YROD 销 · 长 {cols} 格 · 份数 {qty}"
+        line1 = f"{kind_txt} · YROD 销 · 长 {cols} 格 · 份数 {qty}"
         line2 = "沿 Y 穿入 · 第 0 格 = 前脸"
-        orient = "← 前脸 y=0 · 后脑 y=D-1 →"
+        orient = PLANE_HINTS["YROD"]
+        return line1, line2, orient
+    layer = part.get("layer")
+    layer_txt = ""
+    if layer is not None:
+        axis = {"XZ": "y", "YZ": "x", "XY": "z"}.get(plane, "layer")
+        layer_txt = f" · {axis}={layer}"
+    line1 = f"{kind_txt} · {plane} · {cols}×{rows} 格 · 份数 {qty}{layer_txt}"
+    interlocks = part.get("interlocks") or []
+    if interlocks or part.get("insert_dir"):
+        line2 = f"互锁 {len(interlocks)} 处 · 插入 {insert_dir_label(part)} · 每格 1 颗豆"
     else:
-        layer = part.get("layer")
-        layer_txt = f" · y={layer}" if layer is not None else ""
-        line1 = f"{plane} · {cols}×{rows} 格 · 份数 {qty}{layer_txt}"
+        holes = len(part.get("holes") or [])
         line2 = f"孔位 ○×{holes} · 空格=· · 每格 1 颗豆"
-        orient = "↑ 朝上边（第 0 行）"
+    orient = PLANE_HINTS.get(plane, "↑ 朝上边（第 0 行）")
     return line1, line2, orient
 
 
@@ -795,8 +1195,11 @@ class PieceCardLayout:
     避免出现「估高与实际内容不一致 → 文字/网格溢出卡片」的问题。
     """
 
-    def __init__(self, part, cell_px, palette, symbols, style=None):
+    def __init__(self, part, cell_px, palette, symbols, style=None, compact: bool = False,
+                 detail: bool = True):
         self.part = part
+        self.compact = bool(compact)
+        self.detail = bool(detail)
         self.cell_px = max(4, int(cell_px))
         self.style = _style_for(style)
         st = self.style
@@ -810,6 +1213,7 @@ class PieceCardLayout:
         self.symbol_font = load_font(max(10, int(self.cell_px * 0.62)))
         self.empty_font = load_font(max(8, int(self.cell_px * 0.46)))
         self.hole_font = load_font(max(8, int(self.cell_px * 0.5)))
+        self.badge_font = load_font(max(12, int(st["title_px"] * 0.72)), bold=True)
         cols = int(part.get("cols") or 0)
         rows = int(part.get("rows") or 0)
         self.cols = cols
@@ -817,6 +1221,12 @@ class PieceCardLayout:
         self.grid_w = cols * self.cell_px
         self.grid_h = rows * self.cell_px
         self.hole_cells = part_holes_local(part)
+        self.kind = part_kind(part)
+        self.kind_text = KIND_LABELS.get(self.kind, self.kind)
+        self.kind_color = KIND_COLORS.get(self.kind, (100, 96, 88))
+        self.single_plane_ok, self.single_plane_detail = check_single_plane(part)
+        self.slot_cells = (set() if plane_is_rod(part) else part_slot_cells(part))
+        self.comb = part_comb_stats(part)
         self.title = f'{part.get("id", "?")} {part.get("name", "")}'.strip()
         meta1, meta2, orient = _part_meta_text(part)
         self.meta1 = meta1
@@ -834,28 +1244,90 @@ class PieceCardLayout:
                                               self.legend_font, max(160, self.grid_w))
             if len(self.legend_lines) > 3:
                 self.legend_lines = self.legend_lines[:3]
+        # v2：互锁说明（默认只列互锁件号，避免卡片过宽；detail=True 时带类型/齿数）
+        self.interlock_lines = (_interlock_lines(part, self.legend_font, max(160, self.grid_w),
+                                                 detail=False)
+                                if self.detail else [])
+        # v4：梳齿/槽咬合说明（每件最多 2 行，列出与谁咬合、齿数/槽数）
+        self.comb_lines = []
+        if self.detail and self.comb.get("has_comb"):
+            for pair in self.comb.get("pairs") or []:
+                if pair.get("slots") is None:
+                    self.comb_lines.append(f"咬合 {pair['with']} 齿{pair['teeth']}")
+                else:
+                    self.comb_lines.append(
+                        f"咬合 {pair['with']} 梳齿{pair['teeth']}/槽{pair['slots']}")
+            if not self.comb_lines:
+                self.comb_lines.append(f"梳齿{self.comb['teeth']}/槽{self.comb['slots']}")
+            self.comb_lines = self.comb_lines[:2]
+            if self.comb.get("slots"):
+                self.comb_lines[0] += " · □=槽位"
+        self.plane_note = ("" if plane_is_rod(part) else
+                           ("单平面件（法向 1 格）· 不可折面"
+                            if self.single_plane_ok else
+                            f"单平面件异常：{self.single_plane_detail}"))
+        if self.compact:
+            # 紧凑模式：只保留「件号 + 类型色点 + 网格」，用于件数很多时的摆豆区兜底
+            self.title_font = load_font(max(11, int(st["title_px"] * 0.72)), bold=True)
+            self.title_h = text_line_h(self.title_font)
+            self.title = str(part.get("id") or "?")
+            self.meta1 = self.meta2 = self.orient = ""
+            self.legend_lines = []
+            self.interlock_lines = []
+            self.badge_text = ""
+            self.badge_w = 8
+            self.badge_h = 8
+            self.kind = part_kind(part)
+            self.kind_color = KIND_COLORS.get(self.kind, (100, 96, 88))
+            title_w = text_size(dummy, self.title, self.title_font)[0]
+            self.inner_w = int(max(self.grid_w, title_w + 16))
+            self.rows = [
+                ["title_compact", self.title, self.title_font, self.title_h, 2, st["title_color"]],
+                ["grid", None, None, self.grid_h, 0, None],
+            ]
+            self.width = self.inner_w + self.pad * 2
+            self.height = self.pad * 2 + self.title_h + 2 + self.grid_h
+            self.symbols = symbols or {}
+            return
         inner_w = max(self.grid_w,
                       text_size(dummy, self.title, self.title_font)[0],
                       text_size(dummy, meta1, self.meta_font)[0],
                       text_size(dummy, meta2, self.meta_font)[0],
                       text_size(dummy, orient, self.orient_font)[0])
-        for line in self.legend_lines:
+        for line in self.legend_lines + self.interlock_lines + self.comb_lines:
             inner_w = max(inner_w, text_size(dummy, line, self.legend_font)[0])
+        if self.plane_note:
+            inner_w = max(inner_w, text_size(dummy, self.plane_note, self.meta_font)[0])
+        self.badge_text = self.kind_text
+        self.badge_w = text_size(dummy, self.badge_text, self.badge_font)[0] + max(12, self.title_h // 2)
+        self.badge_h = max(14, int(self.title_h * 0.82))
+        inner_w = max(inner_w, text_size(dummy, self.title, self.title_font)[0] + self.badge_w + 12)
         self.inner_w = int(inner_w)
         # 行块：[kind, text, font, 行高, 行后间距, 颜色]
         title_color = st["title_color"]
         meta_color = st["meta_color"]
+        extra_lines = list(self.interlock_lines) + list(self.comb_lines) + list(self.legend_lines)
         rows_blocks = [
-            ["text", self.title, self.title_font, self.title_h, self.gap, title_color],
+            ["title", self.title, self.title_font, self.title_h, self.gap, title_color],
             ["text", meta1, self.meta_font, self.meta_h, self.gap_half, meta_color],
-            ["text", meta2, self.meta_font, self.meta_h, self.gap, meta_color],
-            ["text", orient, self.orient_font, self.orient_h, self.gap, (58, 84, 120)],
-            ["grid", None, None, self.grid_h,
-             self.gap if self.legend_lines else 0, None],
+            ["text", meta2, self.meta_font, self.meta_h, self.gap_half, meta_color],
         ]
-        for idx, line in enumerate(self.legend_lines):
+        if self.plane_note:
+            rows_blocks.append(["text", self.plane_note, self.meta_font, self.meta_h,
+                                self.gap_half, (54, 110, 78) if self.single_plane_ok
+                                else (176, 60, 48)])
+        rows_blocks.append(["text", orient, self.orient_font, self.orient_h, self.gap,
+                            (58, 84, 120)])
+        rows_blocks.append(["grid", None, None, self.grid_h, self.gap if extra_lines else 0, None])
+        for idx, line in enumerate(extra_lines):
+            if idx < len(self.interlock_lines):
+                color = (150, 90, 60)
+            elif idx < len(self.interlock_lines) + len(self.comb_lines):
+                color = (120, 72, 40)
+            else:
+                color = meta_color
             rows_blocks.append(["text", line, self.legend_font, self.legend_h,
-                                0 if idx == len(self.legend_lines) - 1 else 0, meta_color])
+                                0 if idx == len(extra_lines) - 1 else 0, color])
         self.rows = rows_blocks
         self.width = self.inner_w + self.pad * 2
         self.height = self.pad * 2 + sum(r[3] + r[4] for r in self.rows)
@@ -874,7 +1346,23 @@ class PieceCardLayout:
         cy = y0 + self.pad
         gx = x0 + (w - self.grid_w) // 2
         for kind, text, font, line_h, gap_after, color in self.rows:
-            if kind == "text":
+            if kind == "title_compact":
+                draw.rectangle([x0 + self.pad, cy + 3, x0 + self.pad + 7, cy + 10],
+                               fill=self.kind_color)
+                draw_text(draw, (x0 + self.pad + 12, cy), text, font, color)
+                cy += line_h + gap_after
+                continue
+            if kind == "title":
+                draw_text(draw, (x0 + self.pad, cy), text, font, color)
+                # 类型徽标（主板/锁条/H卡/封边/键）右上角
+                bx1 = x0 + w - self.pad
+                bx0 = bx1 - self.badge_w
+                by0 = cy + max(0, (line_h - self.badge_h) // 2) - 1
+                draw.rounded_rectangle([bx0, by0, bx1, by0 + self.badge_h], radius=4,
+                                       fill=self.kind_color)
+                draw_text(draw, ((bx0 + bx1) // 2, (by0 + by0 + self.badge_h) // 2),
+                          self.badge_text, self.badge_font, (255, 255, 255), anchor="mm")
+            elif kind == "text":
                 draw_text(draw, (x0 + self.pad, cy), text, font, color)
             else:
                 self._draw_grid(draw, gx, cy, palette)
@@ -902,10 +1390,21 @@ class PieceCardLayout:
                                  width=max(2, cell // 12))
                     continue
                 if not isinstance(p, int) or p < 0:
-                    draw.rectangle([x, y, x + cell - 1, y + cell - 1], fill=st["card_bg"],
+                    is_slot = (row, col) in self.slot_cells
+                    draw.rectangle([x, y, x + cell - 1, y + cell - 1],
+                                   fill=st["slot_fill"] if is_slot else st["card_bg"],
                                    outline=st["grid_line_empty"], width=1)
-                    draw_text(draw, (x + cell // 2, y + cell // 2 + 1), "·", self.empty_font,
-                              st["empty_dot"], anchor="mm")
+                    if is_slot:
+                        # 真梳齿槽位：画空心方框 +
+                        pad = max(2, cell // 6)
+                        draw.rectangle([x + pad, y + pad, x + cell - 1 - pad, y + cell - 1 - pad],
+                                       outline=st["slot_mark"], width=max(2, cell // 10))
+                        if cell >= 18:
+                            draw_text(draw, (x + cell // 2, y + cell // 2 + 1), "□",
+                                      self.empty_font, st["slot_mark"], anchor="mm")
+                    else:
+                        draw_text(draw, (x + cell // 2, y + cell // 2 + 1), "·",
+                                  self.empty_font, st["empty_dot"], anchor="mm")
                     continue
                 entry = palette_entry(palette, p)
                 rgb = entry["rgb"]

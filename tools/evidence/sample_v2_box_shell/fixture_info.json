@@ -1,0 +1,91 @@
+{
+ "style": "v2 box_shell fixture（渲染连接器自测用，非 step2 产物）",
+ "size": {
+  "w": 10,
+  "h": 8,
+  "d": 6
+ },
+ "model_voxels": 292,
+ "palette": [
+  "F20",
+  "G17",
+  "F10",
+  "G9",
+  "H7",
+  "A20"
+ ],
+ "parts_total": 7,
+ "planes": [
+  "XY",
+  "XZ",
+  "YROD",
+  "YZ"
+ ],
+ "kinds": [
+  "panel",
+  "tie"
+ ],
+ "offsets": {
+  "P01": [
+   0.0,
+   -9.0,
+   0.0
+  ],
+  "P02": [
+   0.0,
+   9.0,
+   0.0
+  ],
+  "P03": [
+   -9.0,
+   0.0,
+   0.0
+  ],
+  "P04": [
+   9.0,
+   0.0,
+   0.0
+  ],
+  "P05": [
+   0.0,
+   0.0,
+   9.0
+  ],
+  "P06": [
+   0.0,
+   0.0,
+   -9.0
+  ],
+  "T1": [
+   0.0,
+   -16.0,
+   0.0
+  ]
+ },
+ "offset_axes": [
+  "x",
+  "y",
+  "z"
+ ],
+ "tie_column": {
+  "x": 5,
+  "z": 3,
+  "length": 6
+ },
+ "expect": {
+  "cells_total": 292,
+  "render_views": [
+   "front",
+   "right",
+   "top",
+   "iso",
+   "exploded"
+  ],
+  "no_magenta": true,
+  "exploded_offset_axes": [
+   "x",
+   "y",
+   "z"
+  ]
+ }
+}

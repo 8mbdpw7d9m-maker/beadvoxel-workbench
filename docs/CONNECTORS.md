@@ -16,7 +16,7 @@
 一键自检（约 10–13 秒，取决于机器负载）：
 
 ```bash
-python3 tools/smoke_connectors.py          # 19 项检查全部 PASS，退出码 0
+python3 tools/smoke_connectors.py          # 28 项检查全部 PASS，退出码 0（含 v2 拆件 9 项）
 cat tools/evidence/sample_8x6x4/smoke_report.json
 ```
 
@@ -199,7 +199,7 @@ vengi.convert(".../model_lua.vox", ".../model.obj")
 > 最终口径 = **体素实际用到的 colorIndex 去重数**（同时给出 `palette_slots_nonempty` 仅供参考）。
 > 实测：voxel-builder 三视图 fixture（`data/fixtures/step1-demo-threeview`，2924 体素 / 6 色含 H7=#000000）
 > `palette_colors=6`（修复前是 5）；vengi 生成的 3 色样例 `=3`；纯黑+纯白 2 色回归样例 `=2`。
-> smoke 新增 `vengi.black_palette_count` 回归项，当前 **19/19 全绿**。
+> smoke 新增 `vengi.black_palette_count` 回归项；当前 smoke **28/28 全绿**（含 v2 拆件支持检查）。
 
 ### 2.4 坐标系 / 调色板映射（实测推导）
 
@@ -253,7 +253,7 @@ colorIndex_vengi = p + 1            # 契约 palette 下标 p 从 0 起；vengi 
 - `tools/evidence/sample_8x6x4/vengi/roundtrip/roundtrip.obj|.mtl|.gltf|.bin|roundtrip_back.vox`
 - `tools/evidence/sample_8x6x4/vengi/formats/`（§2.3 转换矩阵全部产物 + from_qb.vox/from_gltf.vox）
 - `tools/evidence/cli/vengi_readback_model_lua.json`（voxconvert 读回原始 JSON）
-- `tools/evidence/sample_8x6x4/smoke_report.json`、`smoke.log`（19 项检查原始结果）
+- `tools/evidence/sample_8x6x4/smoke_report.json`、`smoke.log`（28 项检查原始结果）
 
 ### 2.6 Vengi 失败项 / 限制（如实记录）
 
@@ -300,7 +300,8 @@ colorIndex_vengi = p + 1            # 契约 palette 下标 p 从 0 起；vengi 
 
 ### 3.2 渲染脚本：`tools/blender/render_views.py`
 
-由 `tools/connectors/blender.py` 以后台方式调用（也可手动执行）：
+由 `tools/connectors/blender.py` 以后台方式调用（也可手动执行）。几何逻辑在同目录
+`tools/blender/part_geometry.py`（纯标准库，被渲染脚本与单测共用；v2 支持见 §3.4）：
 
 ```bash
 tools/blender/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 \
@@ -345,9 +346,14 @@ parts → 世界格 的映射（按 `CONTRACT.md` §2 实现，`grid[0][0]` 为 
 | `XY`（法向 Z） | +X | +Y | 顶/底片 |
 | `YROD`（沿 Y 的棒） | +Y | 1 行 | 销件，`origin` 为首格 |
 
-> ✅ `XZ` 与 `YROD` 已用**真实流水线 parts.json**（`data/projects/p20261114-193323-0def`，22×24×4 / 601 体素 /
-> 20 色 / 2 根 YROD 销）逐格对照 `model.json` 验证：601 格颜色一致（仅 2 根销各 1 格因「销色取被挖孔层主色」
-> 存在允许差异），见 §3.4。`YZ/XY` 仍是按契约文字实现的假设（流水线 B 目前只产 XZ+YROD，不影响使用）。
+> ✅ **四种 plane 全部已实现并按 CONTRACT §3.5a 公式自测**（`tools/tests/test_v2_part_geometry.py` 的
+> `v2.plane_mapping` 逐条断言）；`XZ`/`YROD` 另用真实流水线 parts.json 逐格对照 `model.json` 验证。
+> v2 盒式壳体拆件（XZ/YZ/XY 面板 + 贯穿锁条 + 三维爆炸位移）的专项支持见 §3.4。
+>
+> - **v2 锁条的表示**：CONTRACT §3.5a 只定义 4 种 plane，沿 X/Y/Z 的贯穿锁条用 XZ/YZ/XY 平面的 1 格厚窄条表达
+>   （不引入 XROD/ZROD）；若数据里出现未知 plane，连接器**显式报错**（不静默画错位）。
+> - **爆炸 offset 语义**：`exploded.json.parts[].offset` 是**三维向量**，渲染时 x/y/z 三轴全部应用到显示坐标
+>   （几何数据不变）；缺 `exploded.json` 时按各件平面法向生成确定性回退位移（成对面板朝外分离、tie 拉更远）。
 
 ### 3.3 实测渲染结果（8×6×4 样例，72 体素，176 个外表面）
 
@@ -379,7 +385,57 @@ parts → 世界格 的映射（按 `CONTRACT.md` §2 实现，`grid[0][0]` 为 
 | `WORKBENCH` | ✅ 2 视图 3,606–4,394 ms（flat + MATERIAL 颜色） | 更轻量，颜色同样按 palette |
 | `CYCLES` | ✅ 1 视图 682 ms（16 samples, CPU） | 本机可用但更慢，非默认 |
 
-### 3.4 真实项目联调实测（pipeline B 产物，22×24×4 / 601 体素 / 20 色）
+### 3.4 v2 盒式壳体拆件支持（XZ/YZ/XY 面板 + 三维爆炸位移，task-11）
+
+CONTRACT §3.5a 把步骤2改为「盒式壳体拆件」：件是 XZ/YZ/XY 平面面板 + 沿 X/Y/Z 的贯穿锁条（用平面窄条表达），
+`exploded.json` 的 offset 变成三维方向。Blender 连接器的适配（2026-11-14 22:31–22:35 实测）：
+
+**代码改动**
+
+1. 把 parts→world / 颜色解析 / 爆炸位移从 `render_views.py` 抽到 **`tools/blender/part_geometry.py`**
+   （纯标准库、不依赖 bpy）：Blender 子进程与普通 Python 单测共用**同一份坐标映射**，避免两套实现漂移。
+2. `render_views.py` 改为 import 该模块；`render_report.json` 新增 `parts_planes`、`exploded_offsets`
+   （每件三维 offset）、`exploded_offset_axes`（实际用到的轴）、`supported_planes`。
+3. 四种 plane 严格按契约：`XZ world=(ox+col,oy,oz-row)`、`YZ world=(ox,oy+col,oz-row)`、
+   `XY world=(ox+col,oy+row,oz)`、`YROD world=(ox,oy+col,oz)`；颜色仍按 `model.palette[grid值]` 全局下标解析。
+4. 爆炸 offset：**x/y/z 三轴全部应用**（原先实现其实已按三维相加，本次补上报告字段与断言，防止以后退化）；
+   缺 `exploded.json` 时按平面法向回退（面板朝外成对分离、`kind=="tie"` 拉得更远、`insert_dir` 可指定符号）。
+5. 未知 plane（如 `XROD/ZROD`）显式 `ValueError`，渲染失败会在 `RENDER_ERROR` 里说明——不静默画错位。
+
+**自测 fixture（v2 风格，非 step2 产物）**：`tools/tests/make_v2_fixture.py` 生成到
+`tools/evidence/sample_v2_box_shell/`——10×8×6（w×h×d）盒壳、**292 体素 / 6 色**（含纯黑 `#000000` 锁条），
+parts 为 **XZ×2 + YZ×2 + XY×2 面板 + 1 根 YROD 锁条**（含 v2 的 `kind/insert_dir/interlocks` 字段），
+`exploded.json` offset 覆盖 **x/y/z 三轴**（前后 ±Y、左右 ±X、上下 ±Z、锁条 -Y 拉 16 格）。
+fixture 自身保证 parts 覆盖 = model 体素（不重不漏、颜色一致）：`model=292, part_cells=292, dups=0,
+missing=0, extra=0, color_mismatch=0`。
+
+**自测命令与结果**
+
+```bash
+python3 tools/tests/test_v2_part_geometry.py            # 6 项纯几何断言（<0.3s，无需 Blender）
+python3 tools/tests/test_v2_part_geometry.py --render   # 追加 3 项 Blender 渲染断言（约 6s）
+python3 tools/smoke_connectors.py                       # 全量 28 项（含上述 v2 检查）
+```
+
+| 检查 | 结果 |
+|---|---|
+| `v2.plane_mapping` | ✅ 4 种 plane 公式逐条断言通过 |
+| `v2.fixture_partition` | ✅ 292/292 覆盖、0 重复/缺失/多余、颜色 0 差异 |
+| `v2.color_mapping` | ✅ `cells_total=292`、0 越界/0 回退/0 mismatch |
+| `v2.exploded_offsets_3d` | ✅ `axes=[x,y,z]`、每格平移=offset、三轴两侧都向外扩：x (0,9)→(-9,18)、y (0,5)→(-16,14)、z (0,7)→(-9,16) |
+| `v2.fallback_offsets` | ✅ 无 exploded.json 时仍三维分离、面板按法向、tie 拉更远（tie_y=9 > panel_max=6） |
+| `v2.unknown_plane_error` | ✅ 未知 plane 显式报错 |
+| `v2.render_views` | ✅ 5 视图严格命名（front 403×331 / right 259×331 / top 403×259 / iso 450×505 / exploded 1159×1022），EEVEE 4.6–4.9s |
+| `v2.render_no_magenta` | ✅ 5 张 PNG 洋红兜底像素全 0，视图非空（exploded 不透明像素 235,683） |
+| `v2.render_report` | ✅ `parts_planes={XZ:2,YZ:2,XY:2,YROD:1}`、`exploded_offset_axes=[x,y,z]`、颜色映射干净 |
+
+![v2 fixture 爆炸图（六面板 + 锁条沿 x/y/z 三维分离）](../tools/evidence/sample_v2_box_shell/render/exploded.png)
+
+**真实 v2 数据回归**：截至本文档更新时 sheet-builder 的 v2 `parts.json` 尚未产出（约 30 分钟后可用）；
+连接器已按契约实现并自测通过，真实数据到位后会用 `tools/tests/render_project_views.py --project <pid>`
+再回归一次并把结果补进本节。
+
+### 3.5 真实项目联调实测（pipeline B 产物，22×24×4 / 601 体素 / 20 色）
 
 用 `data/projects/p20261114-193323-0def` 的真实 `step1/model.json` + `step2/parts.json` + `step2/exploded.json`
 （已复制到 `tools/evidence/real_project_22x24x4/input/`，便于脱离运行期数据复现）跑连接器：
@@ -432,7 +488,7 @@ python3 tools/tests/render_project_views.py \
 - → **版本判定方法**：`step4/views/render_report.json` 是否含 `parts_color_mapping` 字段；或 `exploded.png`
   是否出现 `#FF00FF` 洋红兜底像素（新版应无）。
 
-### 3.5 连接器 API：`tools/connectors/blender.py`
+### 3.6 连接器 API：`tools/connectors/blender.py`
 
 纯标准库；`render_views` 失败**不抛异常**，返回 `ok=False + error + log_tail`，供工作台降级到内置 Pillow 渲染器。
 
@@ -453,7 +509,7 @@ blender.render_views("tools/evidence/sample_8x6x4/model.json",
 #  "engine_used": "BLENDER_EEVEE_NEXT", "voxels": 72, "faces": 176, "warnings": []}
 ```
 
-### 3.6 Blender 失败项 / 限制（如实记录）
+### 3.7 Blender 失败项 / 限制（如实记录）
 
 1. **本机未遇到安装失败**：dmg sha256 与官方清单一致；`hdiutil attach` 的 `-mountpoint` 必须在工作区内
    （`.cache/blender-mnt`），否则沙箱可能拒绝；`ditto` 后需要 `xattr -dr com.apple.quarantine`（脚本已做）。
@@ -463,7 +519,7 @@ blender.render_views("tools/evidence/sample_8x6x4/model.json",
    工作台 step4 建议一次调用渲染所有视图（连接器就是一次性传 `--views` 列表）。
 4. **后台模式可用性依赖机器**：本机 macOS arm64（Metal）上 EEVEE/Workbench/Cycles 后台渲染均通过；
    无 GPU/无 Metal 环境是否可用未验证，工作台有 Pillow 内置渲染器兜底。
-5. **`render_views.py` 的 parts 映射**（§3.2 表）中 `XZ`/`YROD` 已用真实 `parts.json` 验证（§3.4），`YZ/XY` 待联调。
+5. **parts 映射**：四种 plane 已按 CONTRACT §3.5a 公式实现并自测（§3.4）；`XZ`/`YROD` 另有真实 v1 数据验证（§3.5）。真实 v2 数据回归待做。
 6. **未做动画/视频渲染**：只有静帧 PNG；任务不需要。
 7. **长驻进程的模块缓存**：`tools/connectors/blender.py` / `render_views.py` 更新后，已经 import 过连接器的
    长驻 server 进程**必须重启**才会用上新版本（Python `sys.modules` 缓存 + Blender 子进程读磁盘脚本）。
@@ -486,6 +542,7 @@ blender.render_views("tools/evidence/sample_8x6x4/model.json",
 | 格式转换 | ✅ vox/qb/qbt/vengi/obj/gltf/glb/ply/stl/fbx/...（37 种可存格式，44 可存扩展名） | — |
 | 渲染 | ⚠️ 可导出 mesh / 每层 png 切片，无等轴成品图 | ✅ 正交三视图 + 等轴 + 爆炸图（透明 PNG） |
 | 脚本能力 | ✅ Lua（`--script` + `volume:setVoxel`/`node:palette`） | ✅ Python（`--python render_views.py`） |
+| v2 盒式壳体拆件（XZ/YZ/XY + 三维爆炸） | —（不参与拆件渲染） | ✅ 四种 plane + x/y/z 三维 offset（§3.4，自测 9 项） |
 | 免费/登录 | MIT 开源，免费，无需登录 | GPL-2.0-or-later，免费，无需登录 |
 | 工作台用途 | 主建模后端 / `.vox` 生成与校验 / mesh 导出 | 可选渲染器（`settings.render_engine="blender"`），失败降级内置 |
 
@@ -591,12 +648,17 @@ tools/
 │   ├── vengi.py                     # probe/validate_vox/convert/generate_vox/write_vox/roundtrip
 │   └── blender.py                   # probe/render_views
 ├── blender/
-│   └── render_views.py              # Blender 后台渲染脚本（三视图/等轴/爆炸）
+│   ├── render_views.py              # Blender 后台渲染脚本（三视图/等轴/爆炸）
+│   └── part_geometry.py             # parts→world / 颜色解析 / 三维爆炸位移（纯标准库，单测共用）
 ├── install_vengi.sh                 # 官方 GitHub Release 下载 + 解压 + 验证
 ├── install_blender.sh               # 官方 dmg 挂载 + 复制 + 去 quarantine + 验证
-├── smoke_connectors.py              # 一键自检（19 项检查 + JSON 能力矩阵）
+├── smoke_connectors.py              # 一键自检（28 项检查 + JSON 能力矩阵）
 ├── tests/make_test_fixtures.py      # 自造 8×6×4 测试件（model/parts/exploded）
 ├── tests/render_project_views.py    # 渲染任意项目/文件的 5 视图（联调工具）
+├── tests/make_v2_fixture.py         # v2 盒式壳体拆件 fixture（XZ/YZ/XY + 三维 offset）
+├── tests/v2_checks.py               # v2 支持检查（几何 6 项 + 渲染 3 项，smoke 复用）
+├── tests/test_v2_part_geometry.py   # v2 自测 CLI（--render 追加 Blender 渲染）
+├── tests/png_utils.py               # 纯标准库 PNG 读取（洋红兜底/不透明像素断言用）
 ├── .gitignore                       # 大文件（vengi/Blender.app）忽略规则
 └── evidence/
     ├── sample_8x6x4/
@@ -607,7 +669,7 @@ tools/
     │   ├── vengi/roundtrip/             # vox↔obj/gltf 往返 + roundtrip_back.vox
     │   ├── vengi/formats/               # 格式转换矩阵产物（qb/qbt/vengi/obj/gltf/glb/ply/stl/fbx/png 切片/...）
     │   ├── render/ render_workbench/ render_cycles/   # Blender 三引擎渲染 PNG + render_report.json
-    │   ├── smoke_report.json            # 能力矩阵 + 19 项检查结果
+    │   ├── smoke_report.json            # 能力矩阵 + 28 项检查结果
     │   └── smoke.log                    # 完整运行日志
     ├── real_project_22x24x4/            # 真实流水线项目联调（22×24×4 / 601 体素 / 20 色）
     │   ├── input/model.json parts.json exploded.json   # 从 data/projects 复制的输入快照
@@ -615,6 +677,9 @@ tools/
     ├── real_project_27x29x5/            # 真实流水线项目联调 2（27×29×5 / 1113 体素 / 24 色 / 10 件）
     │   ├── input/model.json parts.json exploded.json
     │   └── views/                        # Blender 5 视图（front 与 pipeline 侧逐像素一致）
+    ├── sample_v2_box_shell/             # v2 盒式壳体拆件 fixture（非 step2 产物）
+    │   ├── model.json parts.json exploded.json fixture_info.json
+    │   └── render/                       # 5 视图（XZ/YZ/XY/YROD + 三维爆炸位移）+ render_report.json
     └── cli/
         ├── toolchain.json               # 版本/sha256/URL/架构/许可（机读）
         ├── vengi_version_help.txt       # --version / --help 原始输出
@@ -640,7 +705,11 @@ bash tools/install_blender.sh 4.5.9 macos-arm64
 # 2) 一键自检（生成 fixtures + vengi 往返 + Blender 5 视图 + 失败路径，约 10–13s）
 python3 tools/smoke_connectors.py
 
-# 3) 单独排查
+# 3) v2 盒式壳体拆件支持自测（几何 6 项；--render 追加 Blender 渲染 3 项）
+python3 tools/tests/test_v2_part_geometry.py
+python3 tools/tests/test_v2_part_geometry.py --render
+
+# 4) 单独排查
 python3 tools/connectors/vengi.py      # 打印 vengi probe JSON
 python3 tools/connectors/blender.py    # 打印 blender probe JSON
 ```
@@ -651,10 +720,13 @@ python3 tools/connectors/blender.py    # 打印 blender probe JSON
    会把源码 `tools/blender/render_views.py` 一起忽略；git 无法在被忽略的父目录里重新包含文件。
    建议改为 `tools/blender/Blender.app/`、`tools/vengi/voxconvert/` 两行（`tools/.gitignore` 已按此写好并注明）。
 2. **流水线 B 联调**：已用真实项目（22×24×4 / 601 体素 / 20 色）验证 `XZ` + `YROD` 映射、真实 `exploded.json`
-   offset、grid 颜色语义（见 §3.4），并修复了 grid 下标语义 bug。`YZ/XY` plane 仍是按契约文字的假设
+   offset、grid 颜色语义（见 §3.5），并修复了 grid 下标语义 bug。`YZ/XY` plane 仍是按契约文字的假设
    （流水线 B 目前只产 XZ+YROD，不影响使用；若以后新增需通知连接器）。建议在 `CONTRACT.md` §3.5 明确
    "grid 值为 model.palette 下标（-1=空）"。
-3. **vox → model.json 反向导入**未做（工作台不需要；MagicaVoxel 人工改形后回流需要另设计）。
+3. **真实 v2 数据回归待做**：v2 支持已按 CONTRACT §3.5a 实现并用自造 fixture 全项验证（§3.4）；
+   sheet-builder 的真实 v2 `parts.json` 产出后需用 `tools/tests/render_project_views.py --project <pid>`
+   再回归一次（重点：YZ/XY 面板颜色、三维 offset 分离、report `parts_planes`/`exploded_offset_axes`）。
+4. **vox → model.json 反向导入**未做（工作台不需要；MagicaVoxel 人工改形后回流需要另设计）。
 4. **`.vox` 调色板色号映射**：只写入近似 sRGB 色块，豆号不上文件（见 §6）；若以后要 MagicaVoxel 侧显示豆号，
    可把 class/name 写进 MAGICA 特定字段，但会偏离"豆号留在工作台数据里"的约定，未实现。
 5. **MagicaVoxel 本体**未在本机安装验证（GUI 软件，沙箱无 GUI/未下载）；`.vox` 格式正确性由 voxconvert 0.6.0

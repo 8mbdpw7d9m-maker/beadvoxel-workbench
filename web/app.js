@@ -18,7 +18,11 @@ import {
   artifactsForStep,
   artifactUrl,
   buildExplodeParts,
+  checkInterlockGraph,
   checkPartsAssembly,
+  countPartKinds,
+  decompInfo,
+  partKindLabel,
   doneDownstreamSteps,
   downloadEntries,
   firstIncompleteStep,
@@ -2235,19 +2239,52 @@ function renderStep2Rail(parts = null) {
   const project = state.project;
   const step = getStep(project, 2);
   const stats = (state.partsDoc && state.partsDoc.stats) || step.stats || {};
+  const decomp = decompInfo(state.partsDoc);
+  const kindCounts = countPartKinds(built);
   const statsBox = el('step2-stats');
   clear(statsBox);
-  const pins = built.filter((p) => p.kind === 'pin');
-  const plates = built.filter((p) => p.kind !== 'pin');
-  const totalBeads = built.reduce((sum, p) => sum + p.beads, 0);
-  statsBox.append(
-    statRow('零件总数', stats.parts_total != null ? formatNumber(stats.parts_total) : formatNumber(built.length)),
-    statRow('平面件 / 销', `${formatNumber(plates.length)} / ${formatNumber(pins.length)}`),
-    statRow('零件颗数合计', stats.beads_total != null ? formatNumber(stats.beads_total) : formatNumber(totalBeads)),
-    statRow('使用色数', Array.isArray(stats.by_color) ? `${formatNumber(stats.by_color.length)} 色` : '—'),
-  );
+  const totalBeads = built.reduce((sum, part) => sum + part.beads, 0);
+  const interlockSum = built.reduce((sum, part) => sum + (part.interlockCount || 0), 0);
+  const interlockEdges = decomp && decomp.interlock_edges != null ? decomp.interlock_edges : interlockSum;
 
-  // 零件清单
+  if (decomp) {
+    // v2 盒式壳体：decomp 优先，缺失的单项用实际零件数兜底
+    const kindCount = (key) => (decomp[key] != null ? decomp[key] : kindCounts[key] || 0);
+    statsBox.append(
+      statRow('零件总数', formatNumber(decomp.total_parts != null ? decomp.total_parts : built.length)),
+      statRow('壳层颗数', decomp.shell_beads != null ? formatNumber(decomp.shell_beads) : formatNumber(totalBeads)),
+      statRow('挖空中空', decomp.hollow_removed != null ? `${formatNumber(decomp.hollow_removed)} 颗` : '—'),
+      statRow('主板 / 锁条', `${formatNumber(kindCount('panels'))} / ${formatNumber(kindCount('ties'))}`),
+      statRow('卡子 / 封边 / 键', `${formatNumber(kindCount('clips'))} / ${formatNumber(kindCount('edges'))} / ${formatNumber(kindCount('keys'))}`),
+      statRow('互锁连接', `${formatNumber(interlockEdges)} 处`),
+      statRow('使用色数', Array.isArray(stats.by_color) ? `${formatNumber(stats.by_color.length)} 色` : '—'),
+    );
+    const hollow = decomp.hollow_removed || 0;
+    statsBox.appendChild(
+      h(
+        'div',
+        'rail-note',
+        escapeHtml(
+          hollow > 0
+            ? `内部中空已挖掉 ${formatNumber(hollow)} 颗（中空不留豆，仅按 shell 表面计颗数）。`
+            : '盒式壳体拆件：模型过薄时中空/互锁会自动降级，详见 warnings。',
+        ),
+      ),
+    );
+  } else {
+    // v1 旧数据优雅降级
+    const pins = built.filter((part) => part.kind === 'pin');
+    const plates = built.filter((part) => part.kind !== 'pin');
+    statsBox.append(
+      statRow('零件总数', stats.parts_total != null ? formatNumber(stats.parts_total) : formatNumber(built.length)),
+      statRow('平面件 / 销', `${formatNumber(plates.length)} / ${formatNumber(pins.length)}`),
+      statRow('零件颗数合计', stats.beads_total != null ? formatNumber(stats.beads_total) : formatNumber(totalBeads)),
+      statRow('使用色数', Array.isArray(stats.by_color) ? `${formatNumber(stats.by_color.length)} 色` : '—'),
+    );
+    statsBox.appendChild(h('div', 'rail-note', '旧版拆件数据（v1 逐层切片）；运行步骤 2 可升级为盒式壳体 v2。'));
+  }
+
+  // 零件清单：kind 徽标 / 尺寸 / 颗数 / 互锁数
   const list = el('parts-list');
   clear(list);
   el('parts-count').textContent = built.length ? `${built.length} 件` : '';
@@ -2255,25 +2292,42 @@ function renderStep2Rail(parts = null) {
     list.appendChild(h('div', 'rail-empty muted', '暂无零件'));
   } else {
     for (const part of built) {
+      const kind = part.kind || 'plate';
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'part-card';
       card.dataset.partId = part.id;
-      card.title = `${part.id} ${part.name} · ${part.plane} · ${part.cols}×${part.rows} · ${part.beads} 颗`;
+      const dirText = Array.isArray(part.insertDir) ? ` · 装入方向 [${part.insertDir.join(',')}]` : '';
+      const lockText = part.interlockCount ? ` · 互锁 ${part.interlockCount} 处` : '';
+      card.title = `${part.id} ${part.name} · ${part.kindLabel || partKindLabel(kind)} · ${part.plane} · ${part.cols}×${part.rows} · ${part.beads} 颗${lockText}${dirText}`;
+
       const name = h('span', 'part-meta');
       name.append(
         h('span', 'part-name', escapeHtml(part.name || part.id)),
-        h('span', 'part-dims', `${escapeHtml(part.plane)} · ${part.cols}×${part.rows}${part.layer != null ? ` · 层 ${part.layer}` : ''}${part.qty > 1 ? ` · ×${part.qty}` : ''}`),
+        h(
+          'span',
+          'part-dims',
+          `${escapeHtml(part.plane)} · ${part.cols}×${part.rows}${part.layer != null ? ` · 层 ${part.layer}` : ''}${part.qty > 1 ? ` · ×${part.qty}` : ''}`,
+        ),
       );
-      card.append(h('span', 'part-id', escapeHtml(part.id)), name);
-      if (part.kind === 'pin') card.appendChild(h('span', 'part-pin', '销'));
+      card.append(
+        h('span', 'part-id', escapeHtml(part.id)),
+        h('span', `part-kind kind-${escapeHtml(kind)}`, escapeHtml(part.kindLabel || partKindLabel(kind))),
+        name,
+      );
+      if (part.interlockCount > 0) {
+        const partners = (part.interlocks || []).map((link) => link.with).filter(Boolean);
+        const lockChip = h('span', 'part-lock', escapeHtml(`锁 ${part.interlockCount}`));
+        lockChip.title = partners.length ? `互锁：${partners.join('、')}` : `互锁 ${part.interlockCount} 处`;
+        card.appendChild(lockChip);
+      }
       card.appendChild(h('span', 'part-beads', formatNumber(part.beads)));
       card.addEventListener('click', () => selectPart(part.id, { toggle: true }));
       list.appendChild(card);
     }
   }
 
-  // 装配顺序
+  // 装配顺序（v2 assembly 可带 dir 方向）
   const assembly = el('assembly-list');
   clear(assembly);
   const assemblySteps = (state.explodedDoc && Array.isArray(state.explodedDoc.assembly) && state.explodedDoc.assembly) || [];
@@ -2284,6 +2338,9 @@ function renderStep2Rail(parts = null) {
       const li = h('li', null, escapeHtml(item.text || ''));
       const chips = h('span', 'assembly-parts');
       for (const pid of Array.isArray(item.parts) ? item.parts : []) chips.appendChild(h('span', 'assembly-chip', escapeHtml(pid)));
+      if (Array.isArray(item.dir) && item.dir.length === 3) {
+        chips.appendChild(h('span', 'assembly-chip', `方向 [${item.dir.join(',')}]`));
+      }
       li.appendChild(chips);
       assembly.appendChild(li);
     }
@@ -2296,24 +2353,51 @@ function renderStep2Rail(parts = null) {
     checksBox.appendChild(h('div', 'rail-empty muted', '暂无数据'));
   } else {
     const check = checkPartsAssembly(state.partsDoc, state.model);
-    checksBox.appendChild(
-      checkRow(
-        check.matches === true ? 'ok' : check.matches === false ? 'bad' : 'muted',
-        check.expected == null
-          ? `零件颗数 ${formatNumber(check.beads)}（模型颗数未知）`
-          : `颗数守恒：${formatNumber(check.beads)} / ${formatNumber(check.expected)}${check.matches ? ' ✓' : ' ✗'}`,
-      ),
-    );
+    if (check.expectedSource === 'shell') {
+      checksBox.appendChild(
+        checkRow(
+          check.matches === true ? 'ok' : check.matches === false ? 'bad' : 'muted',
+          `壳层覆盖：${formatNumber(check.beads)} / ${formatNumber(check.expected)}${check.matches ? ' ✓' : ' ✗'}`,
+        ),
+      );
+      if (check.hollowRemoved != null) {
+        checksBox.appendChild(checkRow('muted', `中空已挖掉 ${formatNumber(check.hollowRemoved)} 颗（不计入零件，不留豆）`));
+      }
+    } else {
+      checksBox.appendChild(
+        checkRow(
+          check.matches === true ? 'ok' : check.matches === false ? 'bad' : 'muted',
+          check.expected == null
+            ? `零件颗数 ${formatNumber(check.beads)}（模型颗数未知）`
+            : `颗数守恒：${formatNumber(check.beads)} / ${formatNumber(check.expected)}${check.matches ? ' ✓' : ' ✗'}`,
+        ),
+      );
+    }
     checksBox.appendChild(
       checkRow(check.duplicates.length ? 'bad' : 'ok', check.duplicates.length ? `发现 ${check.duplicates.length} 处重复占格` : '无重复占格'),
     );
     checksBox.appendChild(
       checkRow(check.outside.length ? 'bad' : 'ok', check.outside.length ? `发现 ${check.outside.length} 个越界格` : '所有零件都在模型尺寸内'),
     );
+    if (decomp && built.length > 1) {
+      const graph = checkInterlockGraph(built);
+      if (graph.edges > 0) {
+        checksBox.appendChild(
+          checkRow(
+            graph.connected ? 'ok' : 'bad',
+            graph.connected
+              ? `互锁图连通：${formatNumber(graph.parts)} 件 / ${formatNumber(graph.edges)} 条连接`
+              : `互锁图不连通：孤立件 ${graph.isolated.join('、')}`,
+          ),
+        );
+      } else {
+        checksBox.appendChild(checkRow('warn', '未找到互锁连接记录（interlocks 为空）'));
+      }
+    }
     if (Array.isArray(stats.fragile) && stats.fragile.length) {
       checksBox.appendChild(checkRow('warn', `易碎件提示：${stats.fragile.slice(0, 3).join('；')}`));
     }
-    const paletteWarnings = built.flatMap((p) => p.paletteWarnings || []);
+    const paletteWarnings = built.flatMap((part) => part.paletteWarnings || []);
     for (const warning of paletteWarnings.slice(0, 3)) checksBox.appendChild(checkRow('warn', warning));
     const warnings = dedupeStrings([
       ...((state.partsDoc && state.partsDoc.warnings) || []),

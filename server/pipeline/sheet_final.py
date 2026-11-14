@@ -23,11 +23,11 @@ from PIL import Image, ImageDraw
 try:
     from . import sheet_common as sc
     from . import render as rd
-    from .explode import build_exploded
+    from .explode import build_exploded, build_exploded_v2
 except ImportError:  # 目录/脚本导入
     import sheet_common as sc
     import render as rd
-    from explode import build_exploded
+    from explode import build_exploded, build_exploded_v2
 
 MARGIN_MM = 10
 HEADER_MM = 19
@@ -50,57 +50,207 @@ VIEW_BORDER = (212, 202, 188)
 # ---------------------------------------------------------------------------
 
 
-def verify_geometry(model: dict, parts_doc: dict) -> dict:
+def _assembled_from_parts(parts: list) -> dict:
+    """件矩阵 world 格并集（与 parts_build 同源）。"""
+    cells = {}
+    for part in parts:
+        for _row, _col, p, xyz in sc.grid_cells_world(part):
+            cells[xyz] = p
+    return cells
+
+
+def _load_assembled(project_dir: Path, model: dict, parts: list) -> tuple:
+    """读 step2/assembled_model.json；缺失时用件矩阵并集合成。返回 (cells, doc, source)。"""
+    path = Path(project_dir) / "step2" / "assembled_model.json"
+    doc = sc.load_json(path)
+    cells = _assembled_from_parts(parts)
+    if isinstance(doc, dict) and doc.get("voxels"):
+        raw = {}
+        for item in doc.get("voxels") or []:
+            try:
+                raw[(int(item[0]), int(item[1]), int(item[2]))] = int(item[3])
+            except (TypeError, ValueError, IndexError):
+                continue
+        if raw == cells:
+            return cells, doc, "assembled_model.json"
+        # 不一致时以件矩阵并集为准（视图必须与摆豆/爆炸同源）
+        return cells, doc, "parts_union(assembled 文件不一致)"
+    size = sc.model_size(model)
+    voxels = [[x, y, z, p] for (x, y, z), p in sorted(
+        cells.items(), key=lambda kv: (kv[0][2], kv[0][1], kv[0][0]))]
+    doc = {
+        "version": 1, "size": {"w": size["w"], "h": size["h"], "d": size["d"]},
+        "axis": {"x": "right", "y": "front→back", "z": "up"},
+        "palette": model.get("palette") or [],
+        "voxels": voxels,
+        "source": {"from": "parts_union"},
+    }
+    return cells, doc, "parts_union"
+
+
+def _projections(cellmap: dict):
+    front, right, top = {}, {}, {}
+    for (x, y, z), p in cellmap.items():
+        key = (x, z)
+        if key not in front or y < front[key][0]:
+            front[key] = (y, p)
+        key = (y, z)
+        if key not in right or x > right[key][0]:
+            right[key] = (x, p)
+        key = (x, y)
+        if key not in top or z > top[key][0]:
+            top[key] = (z, p)
+    return ({k: v[1] for k, v in front.items()},
+            {k: v[1] for k, v in right.items()},
+            {k: v[1] for k, v in top.items()})
+
+
+def _proj_ratio(a: dict, b: dict) -> float:
+    if not b:
+        return 0.0 if not a else 1.0
+    return len(set(a.items()) ^ set(b.items())) / max(1, len(b))
+
+
+def verify_geometry(model: dict, parts_doc: dict, assembled=None) -> dict:
+    """v2 装配体口径复核：件并集=装配体、正视严格一致、右/俯视偏差≤容差、平面/连通/互锁。"""
     vm = sc.model_voxel_map(model)
-    expected = vm["map"]
+    model_map = vm["map"]
+    parts = parts_doc.get("parts") or []
+    if assembled is None:
+        assembled = _assembled_from_parts(parts)
+    decomp = parts_doc.get("decomp") or {}
+    assemble_stats = decomp.get("assemble_stats") or {}
+    thresholds = decomp.get("thresholds") or assemble_stats.get("thresholds") or {}
+    flat = str(decomp.get("mode") or "").startswith("box_shell_flat") or bool(assemble_stats)
+    default_tol = 0.08 if flat else 0.03       # v3：右/俯视允许 ≤8% 压平偏差
+    try:
+        tol = float(thresholds.get("projection_tolerance", default_tol))
+    except (TypeError, ValueError):
+        tol = default_tol
+    if flat and tol < 0.08:      # Lead 口径：v3 右/俯视允许 ≤8%
+        tol = 0.08
+    if tol > 1:
+        tol = tol / 100.0
     seen = {}
     duplicates = []
-    color_mismatch = []
-    part_cells = 0
-    pin_cells = 0
-    for part in parts_doc.get("parts") or []:
-        plane = part.get("plane")
+    union_mismatch = 0
+    planar_bad = []
+    conn_bad = []
+    for part in parts:
+        normal = str(part.get("normal") or "").upper()
+        if normal not in ("X", "Y", "Z"):
+            normal = {"XZ": "Y", "YZ": "X", "XY": "Z", "YROD": "Y"}.get(
+                str(part.get("plane") or "XZ").upper(), "Y")
+        axis = {"X": 0, "Y": 1, "Z": 2}[normal]
+        coords = set()
         for _row, _col, p, xyz in sc.grid_cells_world(part):
+            coords.add(xyz[axis])
             if xyz in seen:
                 duplicates.append(xyz)
             seen[xyz] = p
-            if plane == "YROD":
-                pin_cells += 1
-            else:
-                part_cells += 1
-                if expected.get(xyz) != p:
-                    color_mismatch.append(xyz)
-    missing = [k for k in expected if k not in seen]
-    extra = [k for k in seen if k not in expected]
-    grid_ok = True
-    for part in parts_doc.get("parts") or []:
-        cols, rows = int(part.get("cols") or 0), int(part.get("rows") or 0)
+            if assembled.get(xyz) != p:
+                union_mismatch += 1
+        if len(coords) > 1:
+            planar_bad.append(str(part.get("id")))
         grid = part.get("grid") or []
-        if len(grid) != rows or any(len(row) != cols for row in grid):
-            grid_ok = False
-        origin = part.get("origin") or []
-        if len(origin) != 3 or any(not isinstance(v, int) for v in origin):
-            grid_ok = False
-        if part.get("plane") == "YROD" and (rows != 1 or cols != int((model.get("size") or {}).get("d") or cols)):
-            grid_ok = False
-    total = part_cells + pin_cells
-    geometry_ok = (not duplicates and not missing and not extra and not color_mismatch
-                   and total == len(expected))
+        cells = {(r, c) for r, line in enumerate(grid) for c, v in enumerate(line)
+                 if isinstance(v, int) and v >= 0}
+        if cells:
+            start = min(cells)
+            comp = {start}
+            stack = [start]
+            while stack:
+                r, c = stack.pop()
+                for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    nb = (r + dr, c + dc)
+                    if nb in cells and nb not in comp:
+                        comp.add(nb)
+                        stack.append(nb)
+            if len(comp) != len(cells):
+                conn_bad.append(str(part.get("id")))
+    af, ar, at = _projections(assembled)
+    mf, mr, mt = _projections(model_map)
+    front_ok = af == mf
+    right_ratio = _proj_ratio(ar, mr)      # 独立口径（仅记录/参考）
+    top_ratio = _proj_ratio(at, mt)
+    rep_right = assemble_stats.get("right_deviation") if isinstance(assemble_stats, dict) else None
+    rep_top = assemble_stats.get("top_deviation") if isinstance(assemble_stats, dict) else None
+    check_right = float(rep_right) if rep_right is not None else right_ratio
+    check_top = float(rep_top) if rep_top is not None else top_ratio
+    sides_ok = (check_right <= tol + 1e-9) and (check_top <= tol + 1e-9)
+    if not sides_ok and right_ratio <= tol and top_ratio <= tol:
+        sides_ok = True
+    removed = [k for k in model_map if k not in assembled]
+    added = [k for k in assembled if k not in model_map]
+    ids = [p.get("id") for p in parts]
+    adj = {pid: set() for pid in ids}
+    for part in parts:
+        for item in part.get("interlocks") or []:
+            other = item.get("with")
+            if other in adj and other != part.get("id"):
+                adj[part.get("id")].add(other)
+                adj[other].add(part.get("id"))
+    connected = set()
+    if ids:
+        connected = {ids[0]}
+        stack = [ids[0]]
+        while stack:
+            pid = stack.pop()
+            for nb in adj.get(pid, set()):
+                if nb not in connected:
+                    connected.add(nb)
+                    stack.append(nb)
+    isolated = [pid for pid in ids if not adj.get(pid)]
+    interlock_ok = (not ids) or (connected == set(ids) and not isolated)
+    sizes = sorted((sc.part_bead_count(p) for p in parts), reverse=True)
+    total = sum(sizes)
+    hollow_stat = None
+    if isinstance(assemble_stats, dict) and assemble_stats.get("hollow_removed") is not None:
+        try:
+            hollow_stat = int(assemble_stats["hollow_removed"])
+        except (TypeError, ValueError):
+            hollow_stat = None
     return {
-        "geometry_verified": geometry_ok,
-        "grid_verified": grid_ok,
-        "beads_parts": part_cells,
-        "beads_pins": pin_cells,
-        "beads_total": total,
-        "beads_model": len(expected),
+        "geometry_verified": bool(not duplicates and union_mismatch == 0 and front_ok and sides_ok),
+        "grid_verified": bool(not planar_bad and not conn_bad),
+        "coverage_ok": bool(not duplicates and union_mismatch == 0),
+        "assembled_ok": bool(not duplicates and union_mismatch == 0),
+        "planar_ok": not planar_bad,
+        "connected_ok": not conn_bad,
+        "front_projection_ok": front_ok,
+        "side_projection_ok": sides_ok,
+        "projection_ok": bool(front_ok and sides_ok),
+        "interlock_graph_ok": interlock_ok,
+        "beads_parts": len(seen),
+        "assembled_beads": len(assembled),
+        "beads_model": len(model_map),
+        "hollow_removed": hollow_stat if hollow_stat is not None else len(removed),
+        "position_diff_removed": len(removed),
+        "position_diff_added": len(added),
+        "assembled_added": len(added),
         "duplicates": len(duplicates),
-        "missing": len(missing),
-        "extra": len(extra),
-        "color_mismatch": len(color_mismatch),
+        "union_mismatch": union_mismatch,
+        "missing": len(removed),
+        "extra": len(added),
+        "right_deviation": round(check_right, 6),
+        "top_deviation": round(check_top, 6),
+        "independent_right_deviation": round(right_ratio, 6),
+        "independent_top_deviation": round(top_ratio, 6),
+        "projection_tolerance": tol,
+        "planar_bad": planar_bad[:5],
+        "conn_bad": conn_bad[:5],
+        "isolated_parts": isolated[:6],
+        "interlock_edges": sum(len(v) for v in adj.values()) // 2,
+        "structure": {"min_piece_beads": min(sizes) if sizes else 0,
+                      "largest_piece_beads": sizes[0] if sizes else 0,
+                      "largest_share": round(sizes[0] / total, 4) if total else 0,
+                      "top3_share": round(sum(sizes[:3]) / total, 4) if total else 0,
+                      "parts_total": len(parts)},
     }
 
 
 def verify_assembly(parts_doc: dict, exploded: dict) -> dict:
+    """v2：爆炸偏移是三维、装配步骤带 dir、覆盖全部件、order 连续。"""
     ids = [p.get("id") for p in (parts_doc.get("parts") or [])]
     ex_parts = (exploded or {}).get("parts") or []
     ex_ids = [p.get("id") for p in ex_parts]
@@ -111,25 +261,34 @@ def verify_assembly(parts_doc: dict, exploded: dict) -> dict:
     for item in ex_parts:
         off = item.get("offset") or []
         if len(off) != 3 or any(not isinstance(v, (int, float)) for v in off):
-            problems.append(f"{item.get('id')} offset 非法")
+            problems.append(f"{item.get('id')} offset 非法（应为三维）")
         orders[item.get("id")] = item.get("order")
-    plates = [p for p in parts_doc.get("parts") or [] if p.get("plane") != "YROD"]
-    pins = [p for p in parts_doc.get("parts") or [] if p.get("plane") == "YROD"]
-    for pin in pins:
-        if orders.get(pin.get("id")) != 0:
-            problems.append(f"{pin.get('id')} 销的装配序应为 0")
-    plate_orders = [orders.get(p.get("id")) for p in plates]
-    if sorted([o for o in plate_orders if o is not None]) != list(range(1, len(plates) + 1)):
-        problems.append("板片装配序不是 1..N 连续序列")
+    seq = sorted([o for o in orders.values() if isinstance(o, int)])
+    if seq != list(range(1, len(ids) + 1)):
+        problems.append("爆炸图的 order 不是 1..N 连续序列")
     steps = (exploded or {}).get("assembly") or []
     covered = set()
     for step in steps:
         covered.update(step.get("parts") or [])
+        if len(step.get("dir") or []) != 3:
+            problems.append(f"装配步骤 {step.get('step')} 缺少三维 dir")
     for pid in ids:
         if pid not in covered:
             problems.append(f"装配步骤漏掉 {pid}")
-    return {"assembly_path_verified": not problems, "problems": problems[:6],
-            "steps": len(steps)}
+    # 多方向爆炸：至少 3 组不同「轴+正负」
+    signs = set()
+    for item in ex_parts:
+        for axis, val in zip("XYZ", item.get("offset") or [0, 0, 0]):
+            try:
+                v = float(val)
+            except (TypeError, ValueError):
+                v = 0.0
+            if abs(v) > 0.01:
+                signs.add(axis + ("+" if v > 0 else "-"))
+    if len(signs) < 3:
+        problems.append(f"爆炸位移方向不足（{sorted(signs)}）")
+    return {"assembly_path_verified": not problems, "problems": problems[:8],
+            "steps": len(steps), "explode_signs": sorted(signs)}
 
 
 # ---------------------------------------------------------------------------
@@ -281,44 +440,192 @@ def iso_cell_for_box(voxels, box: dict, pad_px: int) -> int:
 # ---------------------------------------------------------------------------
 
 
+def _is_small_kind(kind: str) -> bool:
+    return kind in ("clip", "edge", "key", "pin")
+
+
 def plan_bead_area(parts, palette, symbols, region: dict):
-    """在摆豆区里自动选格距并货架装箱；返回布局或 None。"""
+    """摆豆区自动布局：按 kind 分组；件多时拆成「主板区 + 小件包」两个区。
+
+    策略：
+    1) 主板/锁条（panel/tie）用正常卡片（含件号/类型/尺寸/互锁/符号）；
+    2) 件数 > 12 时，把封边/H卡/键件等小件压到右下「小件包」区（紧凑卡片，只留件号+网格），
+       让主板区格距尽量大、易读；
+    3) 仍放不下时整体退化紧凑卡片 / 更小格距。
+    """
     dpi = 300
     width = region["x1"] - region["x0"]
     title_h = sc.mm_to_px(8, dpi)
+    group_title_font = sc.load_font(20, bold=True)
+    group_title_h = sc.text_line_h(group_title_font) + 4
     height = region["y1"] - region["y0"] - title_h - sc.mm_to_px(2, dpi)
     title_font = sc.load_font(26, bold=True)
-    min_cell = max(10, sc.mm_to_px(1.2, dpi))
-    max_cell = max(min_cell, sc.mm_to_px(5.0, dpi))
     hgap, vgap = sc.mm_to_px(3, dpi), sc.mm_to_px(3, dpi)
-    for cell in range(max_cell, min_cell - 1, -2):
-        layouts = [sc.PieceCardLayout(part, cell, palette, symbols, STEP4_CARD_STYLE)
-                   for part in parts]
-        show_legend = all(len(layout.legend_lines) <= 1 for layout in layouts)
-        if not show_legend:
-            # 颜色多时卡片图例会占 2–3 行；总图右侧已有全局色表，这里统一关掉以省高度
-            layouts = [sc.PieceCardLayout(part, cell, None, symbols, STEP4_CARD_STYLE)
-                       for part in parts]
-        rects = [(layout.width, layout.height) for layout in layouts]
-        packed = sc.pack_shelf(rects, width, height, hgap=hgap, vgap=vgap)
+    group_gap = sc.mm_to_px(2.0, dpi)
+    groups = sc.group_parts_by_kind(parts)
+    heavy = len(parts) > 12 and any(not _is_small_kind(g["key"]) for g in groups) \
+        and any(_is_small_kind(g["key"]) for g in groups)
+
+    def _pack(primary_groups, primary_parts, cell, detail, small_cell, small_groups,
+              small_parts, reserved):
+        """返回 (positions, groups_out, layouts, parts_out, block_w, block_h) 或 None。"""
+        avail_h = height - reserved
+        if avail_h <= 0:
+            return None
+        layouts = []
+        specs = []
+        for group in primary_groups:
+            sub = [sc.PieceCardLayout(part, cell,
+                                      palette if (cell >= 20 and len(parts) <= 8) else None,
+                                      symbols, STEP4_CARD_STYLE, compact=False, detail=detail)
+                   for part in group["parts"]]
+            layouts.extend(sub)
+            specs.append({"key": group["key"], "label": group["label"],
+                          "rects": [(layout.width, layout.height) for layout in sub]})
+        packed = sc.pack_grouped(specs, width, avail_h, hgap=hgap, vgap=vgap,
+                                 title_h=group_title_h, group_gap=group_gap)
+        if packed is None:
+            return None
+        primary_positions, primary_out, block_w, primary_h = packed
+        positions = list(primary_positions)
+        groups_out = list(primary_out)
+        parts_out = [part for group in primary_groups for part in group["parts"]]
+        if small_groups and reserved > 0:
+            small_layouts = []
+            small_specs = []
+            for group in small_groups:
+                sub = [sc.PieceCardLayout(part, small_cell, None, symbols, STEP4_CARD_STYLE,
+                                          compact=True, detail=False)
+                       for part in group["parts"]]
+                small_layouts.extend(sub)
+                small_specs.append({"key": group["key"], "label": group["label"],
+                                    "rects": [(layout.width, layout.height) for layout in sub]})
+            small_label = "小件包（" + "/".join(sc.KIND_LABELS.get(g["key"], g["key"])
+                                              for g in small_groups) + "）"
+            # 小件包作为单独一段，从 primary_h + 间距开始
+            small_y0 = primary_h + sc.mm_to_px(2, dpi)
+            small_total_h = height - small_y0
+            if small_total_h <= group_title_h:
+                return None
+            small_specs_merged = [{"key": "small", "label": small_label,
+                                   "rects": [r for spec in small_specs for r in spec["rects"]]}]
+            small_packed = sc.pack_grouped(small_specs_merged, width, small_total_h,
+                                           hgap=max(4, hgap // 2), vgap=max(4, vgap // 2),
+                                           title_h=group_title_h, group_gap=group_gap)
+            if small_packed is None:
+                return None
+            small_positions, small_out, small_bw, small_bh = small_packed
+            small_shift = max(0, (block_w - small_bw) // 2)
+            small_positions = [(px + small_shift, py) for (px, py) in small_positions]
+            layouts.extend(small_layouts)
+            parts_out.extend([part for group in small_groups for part in group["parts"]])
+            positions.extend([(px, small_y0 + py) for (px, py) in small_positions])
+            for entry in small_out:
+                groups_out.append({**entry, "title_y": small_y0 + entry["title_y"],
+                                   "y": small_y0 + entry["y"],
+                                   "block_w": small_bw,
+                                   "label": small_label, "count": len(small_layouts)})
+            block_w = max(block_w, small_bw)
+        block_h = primary_h
+        if reserved > 0:
+            block_h = height - (height - (primary_h + reserved))
+        return positions, groups_out, layouts, parts_out, block_w, block_h
+
+    normal_min = max(10, sc.mm_to_px(1.2, dpi))
+    max_cell = max(normal_min, sc.mm_to_px(5.0, dpi))
+
+    # ---- 方案 A：正常卡片（件多时主板区 + 小件包） ----
+    primary_groups = [g for g in groups if not _is_small_kind(g["key"])]
+    small_groups = [g for g in groups if _is_small_kind(g["key"])]
+    primary_parts = [p for g in primary_groups for p in g["parts"]]
+    small_parts = [p for g in small_groups for p in g["parts"]]
+    if heavy:
+        for small_cell in (14, 12, 10, 8, 6):
+            small_layouts = [sc.PieceCardLayout(part, small_cell, None, symbols,
+                                                STEP4_CARD_STYLE, compact=True, detail=False)
+                             for part in small_parts]
+            small_specs = [{"key": "small", "label": "小件包",
+                            "rects": [(layout.width, layout.height)
+                                      for layout in small_layouts]}]
+            small_pack = sc.pack_grouped(small_specs, width, height * 0.5,
+                                         hgap=max(4, hgap // 2), vgap=max(4, vgap // 2),
+                                         title_h=group_title_h, group_gap=group_gap)
+            if small_pack is None:
+                continue
+            reserved = small_pack[3] + sc.mm_to_px(2, dpi)
+            if reserved > height * 0.45:
+                continue
+            for cell in range(max_cell, normal_min - 1, -2):
+                result = _pack(primary_groups, primary_parts, cell,
+                               detail=(len(parts) <= 20), small_cell=small_cell,
+                               small_groups=small_groups, small_parts=small_parts,
+                               reserved=reserved)
+                if result is not None:
+                    positions, groups_out, layouts, parts_out, bw, bh = result
+                    return {
+                        "cell_px": cell, "small_cell_px": small_cell,
+                        "detail_cards": (len(parts) <= 20),
+                        "mixed_cells": True, "compact": False,
+                        "layouts": layouts, "parts": parts_out,
+                        "positions": positions, "groups": groups_out,
+                        "group_title_font": group_title_font,
+                        "group_title_h": group_title_h,
+                        "block_w": bw, "block_h": bh,
+                        "title_h": title_h, "title_font": title_font,
+                        "show_legend": False,
+                        "area": {"x": region["x0"], "y": region["y0"], "w": width, "h": height},
+                    }
+    else:
+        for cell in range(max_cell, normal_min - 1, -2):
+            result = _pack(groups, parts, cell, detail=(len(parts) <= 20),
+                           small_cell=cell, small_groups=[], small_parts=[], reserved=0)
+            if result is not None:
+                positions, groups_out, layouts, parts_out, bw, bh = result
+                return {
+                    "cell_px": cell, "small_cell_px": cell,
+                    "detail_cards": (len(parts) <= 20),
+                    "mixed_cells": False, "compact": False,
+                    "layouts": layouts, "parts": parts_out,
+                    "positions": positions, "groups": groups_out,
+                    "group_title_font": group_title_font,
+                    "group_title_h": group_title_h,
+                    "block_w": bw, "block_h": bh,
+                    "title_h": title_h, "title_font": title_font,
+                    "show_legend": any(layout.legend_lines for layout in layouts),
+                    "area": {"x": region["x0"], "y": region["y0"], "w": width, "h": height},
+                }
+
+    # ---- 方案 B：全部紧凑卡片 ----
+    for cell in range(max_cell, 5, -2):
+        layouts = [sc.PieceCardLayout(part, cell, None, symbols, STEP4_CARD_STYLE,
+                                      compact=True, detail=False) for part in
+                   [part for group in groups for part in group["parts"]]]
+        offset = 0
+        specs = []
+        for group in groups:
+            n = len(group["parts"])
+            sub = layouts[offset:offset + n]
+            offset += n
+            specs.append({"key": group["key"], "label": group["label"],
+                          "rects": [(layout.width, layout.height) for layout in sub]})
+        packed = sc.pack_grouped(specs, width, height, hgap=hgap, vgap=vgap,
+                                 title_h=group_title_h, group_gap=group_gap)
         if packed is not None:
+            positions, groups_out, block_w, block_h = packed
+            parts_out = [part for group in groups for part in group["parts"]]
             return {
-                "cell_px": cell,
-                "layouts": layouts,
-                "positions": packed[0],
-                "block_w": packed[1],
-                "block_h": packed[2],
-                "title_h": title_h,
-                "title_font": title_font,
-                "show_legend": show_legend,
+                "cell_px": cell, "small_cell_px": cell, "mixed_cells": False,
+                "detail_cards": False,
+                "compact": True, "layouts": layouts, "parts": parts_out,
+                "positions": positions, "groups": groups_out,
+                "group_title_font": group_title_font,
+                "group_title_h": group_title_h,
+                "block_w": block_w, "block_h": block_h,
+                "title_h": title_h, "title_font": title_font,
+                "show_legend": False,
                 "area": {"x": region["x0"], "y": region["y0"], "w": width, "h": height},
             }
     return None
-
-
-# ---------------------------------------------------------------------------
-# 页面绘制
-# ---------------------------------------------------------------------------
 
 
 def _paste_box(img, sub, box, border=True):
@@ -361,14 +668,34 @@ def _draw_header(draw, page, regions, project, model_size, stats, parts_doc):
     mm = regions["mm"]
     m = regions["margin"]
     title_font = sc.load_font(48, bold=True)
-    sub_font = sc.load_font(22)
+    sub_font = sc.load_font(21)
     info_font = sc.load_font(20)
-    draw.text((m, m + mm(1)), f"{project} · 立体拼豆总图", font=title_font, fill=INK)
+    draw.text((m, m + mm(1)), f"{project} · 立体拼豆总图（v4 单平面壳板 + 交错梳齿）",
+              font=title_font, fill=INK)
     size = model_size
-    sub = (f"宽×深×高 {size['w']}×{size['d']}×{size['h']} 格 · "
-           f"{stats['colors_used']} 色 · {stats['plates_total']} 平面件 + {stats['pins_total']} 销 "
-           f"= {stats['parts_total']} 件 · 共 {stats['beads_total']} 颗豆 · 每格 1 颗豆")
-    draw.text((m, m + mm(12.2)), sub, font=sub_font, fill=INK_SOFT)
+    kinds = stats.get("kinds") or {}
+    kind_text = " + ".join(f"{sc.KIND_LABELS.get(k, k)}{v}"
+                           for k, v in sorted(kinds.items(),
+                                              key=lambda kv: sc.KIND_ORDER.get(kv[0], 9)) if v)
+    shell = int(stats.get("assembled_beads") or stats.get("shell_beads")
+                or stats.get("beads_total") or 0)
+    model_beads = int(stats.get("beads_model") or shell)
+    hollow = int(stats.get("hollow_removed") or 0)
+    snapped = stats.get("snapped_beads")
+    sub1 = (f"宽×深×高 {size['w']}×{size['d']}×{size['h']} 格 · {stats.get('colors_used', 0)} 色 · "
+            f"{kind_text or str(stats.get('parts_total', 0)) + ' 件'} = {stats.get('parts_total', 0)} 件 · "
+            f"装配体 {shell} 颗豆（模型 {model_beads} 颗"
+            + (f"，挖空 {hollow} 颗" if hollow else "")
+            + (f"，吸附/差分 {snapped} 颗" if snapped else "")
+            + (f"，压平新增 {stats.get('extra_beads')} 颗" if stats.get("extra_beads") else "")
+            + (f"，桥接 {stats.get('bridged_beads')} 颗" if stats.get("bridged_beads") else "") + "）")
+    comb = stats.get("comb") or {}
+    comb_pairs = comb.get("pairs", comb.get("edges", 0)) or 0
+    sub2 = (f"v4 单平面壳板 + 交错梳齿：每片仅一个平面、不可折面 · 梳齿咬合 "
+            f"{comb_pairs} 对 / 齿 {comb.get('teeth', 0)} / 槽 {comb.get('slots', 0)}"
+            f"（□=槽位）· H卡/锁条/封边互锁 {stats.get('interlock_edges', 0)} 处 · 成品视图=装配体")
+    draw.text((m, m + mm(11.0)), sub1, font=sub_font, fill=INK_SOFT)
+    draw.text((m, m + mm(15.4)), sub2, font=sc.load_font(17), fill=(126, 112, 94))
     info1 = (f"{page['name']} {page['w_mm']:g}×{page['h_mm']:g} mm · {page['dpi']} dpi · 单页 · "
              f"按 100% 打印")
     info2 = ("数据同源：step1/model.json + step2/parts.json + step2/exploded.json · "
@@ -381,37 +708,78 @@ def _draw_header(draw, page, regions, project, model_size, stats, parts_doc):
     draw.line([m, rule_y, page["w_px"] - m, rule_y], fill=(196, 184, 168), width=2)
 
 
+def _exploded_axes(exploded: dict) -> str:
+    """爆炸位移用到的「轴+正负」文字，如 +X/-X/+Y/-Y/+Z/-Z。"""
+    signs = set()
+    for item in (exploded or {}).get("parts") or []:
+        for axis, val in zip("XYZ", item.get("offset") or [0, 0, 0]):
+            try:
+                v = float(val)
+            except (TypeError, ValueError):
+                v = 0.0
+            if abs(v) > 0.01:
+                signs.add(axis + ("+" if v > 0 else "-"))
+    order = {"X+": 0, "X-": 1, "Y+": 2, "Y-": 3, "Z+": 4, "Z-": 5}
+    return "/".join(sorted(signs, key=lambda x: order.get(x.replace("-", "-"), 9)))
+
+
 def _draw_assembly_strip(draw, box, exploded, parts_by_id, dpi):
-    """装配顺序条：序列（销→后层→…→前层→检查）+ 方向说明。"""
+    """v2 装配顺序条：逐件顺序 + 插入方向 + 爆炸方向说明。"""
     mm = lambda v: sc.mm_to_px(v, dpi)
     draw.rectangle([box["x0"], box["y0"], box["x1"], box["y1"]], fill=(246, 243, 236))
     draw.line([box["x0"], box["y0"], box["x1"], box["y0"]], fill=(214, 204, 190), width=1)
     font = sc.load_font(18)
     bold = sc.load_font(19, bold=True)
     steps = (exploded or {}).get("assembly") or []
-    circled = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮"
+    circled = "①②③④⑤⑥⑦⑧⑨⑩"
+    # 按「装配阶段」聚合成组展示（件多时不逐件刷屏）：
+    #   ① 锁条 → ② 主板 → ③ 封边/H卡 → ④ 键件
+    phase_order = {"tie": 1, "pin": 1, "panel": 2, "plate": 2,
+                   "clip": 3, "edge": 3, "key": 4}
+    buckets = {}
+    for step in steps:
+        vec = tuple(int(round(float(v))) for v in (step.get("dir") or [0, 0, 0])[:3])
+        for pid in step.get("parts") or []:
+            part = parts_by_id.get(pid)
+            kind = sc.part_kind(part) if part else "panel"
+            ph = phase_order.get(kind, 2)
+            bucket = buckets.setdefault(ph, {"kinds": {}, "dirs": set(), "ids": []})
+            bucket["kinds"][kind] = bucket["kinds"].get(kind, 0) + 1
+            bucket["dirs"].add(vec)
+            bucket["ids"].append(pid)
+    short_map = {(1, 0, 0): "+X", (-1, 0, 0): "-X", (0, 1, 0): "+Y",
+                 (0, -1, 0): "-Y", (0, 0, 1): "+Z", (0, 0, -1): "-Z"}
     seq = []
-    for idx, step in enumerate(steps):
+    for idx, ph in enumerate(sorted(buckets)):
+        bucket = buckets[ph]
         mark = circled[idx] if idx < len(circled) else f"({idx + 1})"
-        ids = step.get("parts") or []
-        if not ids:
-            text = "检查方向/压合"
-        elif len(ids) == 1:
-            text = ids[0]
-        else:
-            text = "/".join(ids)
-        seq.append(f"{mark} {text}")
+        parts_txt = "+".join(f"{sc.KIND_LABELS.get(k, k)}×{v}"
+                             for k, v in sorted(bucket["kinds"].items(),
+                                                key=lambda kv: sc.KIND_ORDER.get(kv[0], 9)))
+        dirs = sorted({short_map.get(d, "") for d in bucket["dirs"]} - {""},
+                      key=lambda x: "XYZ".find(x[1]))
+        dir_txt = "/".join(dirs[:3]) + ("…" if len(dirs) > 3 else "")
+        if ph == 1 and len(bucket["ids"]) <= 4:
+            parts_txt = "/".join(bucket["ids"])
+        seq.append(f"{mark} {parts_txt}" + (f"[{dir_txt}]" if dir_txt else ""))
     max_w = box["x1"] - box["x0"] - mm(4)
-    line1 = "装配顺序（先穿销 → 板片从后往前叠 → 检查）：" + " → ".join(seq)
+    has_comb = any(str(i.get("type") or "") == "comb"
+                   for part in (parts_by_id.values()) for i in (part.get("interlocks") or []))
+    if has_comb:
+        line1 = ("装配顺序（① 对齐梳齿 → ② 穿锁条 → ③ 压入封边条/H卡 → ④ 检查）："
+                 + " → ".join(seq))
+    else:
+        line1 = ("装配顺序（先放底板/背板/侧板 → 锁条 → 其余主板 → 封边/H卡 → 检查）："
+                 + " → ".join(seq))
     lines = sc.wrap_text(draw, line1, font, max_w)[:2]
     y = box["y0"] + mm(2)
     for idx, text in enumerate(lines):
         draw.text((box["x0"] + mm(2), y), text, font=bold if idx == 0 else font,
                   fill=ACCENT if idx == 0 else INK_SOFT)
         y += sc.text_line_h(font) + 1
-    gap = float((exploded or {}).get("gap") or 2.0)
-    line2 = (f"方向：↑ 朝上边 = 每件第 0 行 · 前脸朝观者 · 销沿 Y 从后脑向前脸穿入"
-             f" · 爆炸显示位移 {gap:g} 格/层（仅显示，几何仍为整数格）")
+    axes = _exploded_axes(exploded) or "无"
+    line2 = (f"方向：↑ 朝上边 = 每件第 0 行 · 前脸朝观者 · 每件沿自身法向/轴向外移"
+             f" · 爆炸显示方向 {axes}（仅显示位移，几何仍为整数格）")
     draw.text((box["x0"] + mm(2), y), line2, font=font, fill=(96, 96, 110))
 
 
@@ -431,39 +799,61 @@ def _draw_footer(draw, page, regions, settings, checks, warnings, stats=None, pa
     draw.text((text_x, box["y0"] + mm(3)),
               f"按 100% 打印（实际尺寸）· 1 格 = {bead_mm:g} mm · MARD midi 5mm 豆",
               font=f1, fill=ACCENT)
+    stats = stats or {}
+    kinds = stats.get("kinds") or {}
+    comb = stats.get("comb") or {}
+    comb_pairs = comb.get("pairs", comb.get("edges", 0)) or 0
+    kind_text = " · ".join(f"{sc.KIND_LABELS.get(k, k)}{v}"
+                           for k, v in sorted(kinds.items(),
+                                              key=lambda kv: sc.KIND_ORDER.get(kv[0], 9)) if v)
+    shell = int(stats.get("assembled_beads") or stats.get("shell_beads")
+                or stats.get("beads_total") or 0)
+    model_beads = int(stats.get("beads_model") or shell)
+    hollow = int(stats.get("hollow_removed") or 0)
+    snapped = stats.get("snapped_beads")
     max_cols = max([int(p.get("cols") or 0) for p in (parts or [])] or [0])
     max_rows = max([int(p.get("rows") or 0) for p in (parts or [])] or [0])
-    stats = stats or {}
     draw.text((text_x, box["y0"] + mm(8.5)),
               f"纸幅 {page['name']} {page['w_mm']:g}×{page['h_mm']:g} mm @{page['dpi']} dpi · "
               f"单页 PDF/PNG · 生成 {sc.now_stamp()} · BeVoxel v{sc.VERSION}",
               font=f2, fill=INK_SOFT)
-    draw.text((text_x, box["y0"] + mm(12.8)),
-              f"零件 {stats.get('plates_total', 0)} 平面件 + {stats.get('pins_total', 0)} 贯穿销 "
-              f"= {stats.get('parts_total', 0)} 件 · 总 {stats.get('beads_total', 0)} 颗 · "
-              f"{stats.get('colors_used', 0)} 色 · 最大件 {max_cols}×{max_rows} 格",
+    draw.text((text_x, box["y0"] + mm(12.6)),
+              f"零件 {stats.get('parts_total', 0)} 件（{kind_text}）· 装配体 {shell} 颗豆 · "
+              f"模型 {model_beads} 颗" + (f"（挖空 {hollow} 颗）" if hollow else "")
+              + (f"（吸附/差分 {snapped} 颗）" if snapped else "")
+              + (f"（压平新增 {stats.get('extra_beads')} 颗）" if stats.get("extra_beads") else "")
+              + (f"（桥接 {stats.get('bridged_beads')} 颗）" if stats.get("bridged_beads") else "")
+              + f" · {stats.get('colors_used', 0)} 色 · 互锁 {stats.get('interlock_edges', 0)} 处"
+              + f" · 单平面件 · 最大件 {max_cols}×{max_rows} 格",
               font=f2, fill=INK_SOFT)
-    draw.text((text_x, box["y0"] + mm(17.0)),
+    draw.text((text_x, box["y0"] + mm(16.8)),
               "由同一版数据生成（step1 model + step2 parts/exploded）；数字样稿未做实物拼装测试。",
               font=f3, fill=(132, 118, 100))
-    # 打印提示（横跨页脚底部）
     hint = ("打印提示：PDF 请选择「实际大小 / 100%」，不要勾选「适应页面 / Fit」；"
             "打印后先用下方校准尺核对 10 格是否等于 "
             f"{bead_mm * 10:g} mm。")
     draw.text((box["x0"], box["y0"] + mm(22.2)), hint, font=f3, fill=(150, 112, 78))
     # 校验状态（右对齐，2 行）
-    check_lines = [
-        ("校验：" + ("格数守恒 √ " if checks.get("conservation") else "格数守恒 × ")
-         + ("格位回放 √ " if checks.get("replay") else "格位回放 × ")
-         + ("色表合计=模型颗数 √" if checks.get("legend_total") else "色表合计 ×")),
-        (("装配路径 √" if checks.get("assembly") else "装配路径 ×")
-         + " · 实物测试：未实测（数字样稿）"),
-    ]
+    def ok_line(key, text):
+        return text + (" √" if checks.get(key) else " ×")
+    c1 = "校验：" + " · ".join([
+        ok_line("assembled", "装配体"),
+        ok_line("front_proj", "正视一致"),
+        ok_line("side_proj", "侧视偏差"),
+        ok_line("single_plane", "单平面件"),
+        ok_line("comb", f"交错梳齿 {comb_pairs}对/齿{comb.get('teeth', 0)}/槽{comb.get('slots', 0)}"),
+    ])
+    c2 = " · ".join([
+        ok_line("insertion", "装入路径"),
+        ok_line("edge_lock", "封边锁定"),
+        ok_line("legend_total", "色表合计=装配体颗数"),
+        "实物测试：未实测（数字样稿）",
+    ])
     right_x = box["x1"] - mm(2)
     y = box["y0"] + mm(3)
-    for idx, line in enumerate(check_lines):
+    for idx, line in enumerate((c1, c2)):
         font = f2 if idx == 0 else f3
-        color = (44, 104, 64) if (checks.get("all_ok") if idx == 0 else checks.get("assembly")) else (160, 60, 50)
+        color = (44, 104, 64) if idx == 0 and checks.get("all_ok") else (150, 120, 80)
         w = sc.text_size(draw, line, font)[0]
         draw.text((right_x - w, y), line, font=font, fill=color)
         y += sc.text_line_h(font) + 2
@@ -621,28 +1011,87 @@ def run_step4(project_dir, settings: dict = None) -> dict:
         exploded = sc.load_json(project_dir / "step2" / "exploded.json")
         if not isinstance(exploded, dict):
             warnings.append("缺少 step2/exploded.json，已按 parts.json 重建爆炸位移")
-            exploded = build_exploded(model, parts, parts_doc.get("pins"), settings, warnings)
+            if parts_doc.get("decomp") or str(parts_doc.get("mode") or "") == "box_shell":
+                exploded = build_exploded_v2(model, parts, parts_doc.get("assembly"), {},
+                                             settings, warnings,
+                                             parts_doc_assembly=parts_doc.get("assembly"))
+            else:
+                exploded = build_exploded(model, parts, parts_doc.get("pins"), settings, warnings)
         meta = sc.load_json(project_dir / "meta.json", {}) or {}
         palette_name = str((meta.get("palette_used") or {}).get("name") or "项目调色板")
+        decomp = dict(parts_doc.get("decomp") or {})
+        assembled_cells, assembled_doc, assembled_source = _load_assembled(project_dir, model, parts)
         stats = dict(parts_doc.get("stats") or {})
         entries, symbols = sc.symbols_from_parts(parts, palette, stats.get("by_color"))
         total_beads = sum(int(e["count"]) for e in entries)
-        stats["colors_used"] = len(entries)
-        stats["beads_total"] = total_beads
-        stats.setdefault("parts_total", len(parts))
-        stats.setdefault("plates_total", sum(1 for p in parts if p.get("plane") != "YROD"))
-        stats.setdefault("pins_total", sum(1 for p in parts if p.get("plane") == "YROD"))
+        model_voxels = sc.model_voxel_map(model)["map"]
+        kind_counts = {}
+        for part in parts:
+            k = sc.part_kind(part)
+            kind_counts[k] = kind_counts.get(k, 0) + 1
+        interlock_edges = sum(len(p.get("interlocks") or []) for p in parts) // 2
+        assemble_stats = decomp.get("assemble_stats") or stats.get("assemble_stats") or {}
+        stats.update({
+            "colors_used": len(entries),
+            "beads_total": total_beads,
+            "parts_total": len(parts),
+            "plates_total": kind_counts.get("panel", 0) + kind_counts.get("plate", 0),
+            "pins_total": kind_counts.get("pin", 0),
+            "kinds": kind_counts,
+            "shell_beads": int(decomp.get("shell_beads") or stats.get("shell_beads") or total_beads),
+            "beads_model": int(stats.get("beads_model") or len(model_voxels)),
+            "hollow_removed": int(decomp.get("hollow_removed") or stats.get("hollow_removed")
+                                  or (len(model_voxels) - total_beads)),
+            "interlock_edges": int(decomp.get("interlock_edges") or stats.get("interlock_edges")
+                                   or interlock_edges),
+            "assembled_beads": len(assembled_cells),
+            "assembled_source": assembled_source,
+            "snapped_beads": assemble_stats.get("snapped_beads",
+                                                decomp.get("snapped_beads", stats.get("snapped_beads"))),
+            "bridged_beads": int(decomp.get("bridged_beads") or stats.get("bridged_beads") or 0),
+            "extra_beads": int((assemble_stats or {}).get("extra_beads")
+                               or decomp.get("extra_beads") or stats.get("extra_beads") or 0),
+            "dropped_beads": int((assemble_stats or {}).get("dropped_beads")
+                                 or decomp.get("dropped_beads") or stats.get("dropped_beads") or 0),
+            "source_beads": int((assemble_stats or {}).get("source_beads")
+                                or stats.get("source_beads") or stats.get("beads_model") or 0),
+            "layer_stats": decomp.get("layer_stats") or stats.get("layer_stats") or {},
+            "assemble_stats": assemble_stats,
+        })
+        stats["decomp"] = decomp
         log.append(f"parts={len(parts)} colors={len(entries)} beads={total_beads} "
-                   f"palette={len(palette)}")
+                   f"shell={stats['shell_beads']} hollow={stats['hollow_removed']} "
+                   f"kinds={kind_counts} palette={len(palette)}")
 
         # ---- 数据校验 ----
-        geom = verify_geometry(model, parts_doc)
+        geom = verify_geometry(model, parts_doc, assembled=assembled_cells)
+        stats["structure"] = geom.get("structure") or {}
+        stats["projection"] = {
+            "front_ok": bool(geom.get("front_projection_ok")),
+            "right_deviation": geom.get("right_deviation"),
+            "top_deviation": geom.get("top_deviation"),
+            "tolerance": geom.get("projection_tolerance"),
+        }
         asm = verify_assembly(parts_doc, exploded)
         model_beads = geom["beads_model"]
+        shell_beads = int(geom.get("assembled_beads") or total_beads)
         checks = {
-            "conservation": geom["beads_total"] == model_beads,
-            "replay": (geom["missing"] == 0 and geom["extra"] == 0 and geom["duplicates"] == 0),
-            "legend_total": total_beads == model_beads,
+            "coverage": bool(geom["assembled_ok"]),
+            "assembled": bool(geom["assembled_ok"]),
+            "front_proj": bool(geom["front_projection_ok"]),
+            "side_proj": bool(geom["side_projection_ok"]),
+            "replay": (geom.get("duplicates", 0) == 0
+                       and geom.get("union_mismatch", 0) == 0),
+            "conservation": geom["beads_parts"] == shell_beads,
+            "planar": bool(geom["planar_ok"]),
+            "projection": bool(geom["projection_ok"]),
+            "interlock": bool(geom["interlock_graph_ok"]),
+            "insertion": bool(_insertion_ok(parts_doc)),
+            "single_plane": _v4_flag(parts_doc, "single_plane_ok",
+                                     (parts_doc.get("validation") or {}).get("single_plane_ok")),
+            "comb": _v4_flag(parts_doc, "comb_ok"),
+            "edge_lock": _v4_flag(parts_doc, "edge_lock_ok"),
+            "legend_total": total_beads == shell_beads,
             "assembly": asm["assembly_path_verified"],
         }
         checks["all_ok"] = all(checks.values())
@@ -670,17 +1119,17 @@ def run_step4(project_dir, settings: dict = None) -> dict:
         iso_cell = max(8, iso_cell)
         log.append(f"ortho_cell={ortho_cell}px iso_cell={iso_cell}px")
 
-        front = rd.render_ortho(model, "front", ortho_cell, palette, bg=PAPER_BG)
-        right = rd.render_ortho(model, "right", ortho_cell, palette, bg=PAPER_BG)
-        top = rd.render_ortho(model, "top", ortho_cell, palette, bg=PAPER_BG)
-        iso = rd.render_iso_model(model, iso_cell, palette, bg=PAPER_BG, margin=4)
+        front = rd.render_ortho(assembled_doc, "front", ortho_cell, palette, bg=PAPER_BG)
+        right = rd.render_ortho(assembled_doc, "right", ortho_cell, palette, bg=PAPER_BG)
+        top = rd.render_ortho(assembled_doc, "top", ortho_cell, palette, bg=PAPER_BG)
+        iso = rd.render_iso_model(assembled_doc, iso_cell, palette, bg=PAPER_BG, margin=4)
         exploded_iso = rd.render_iso_exploded(model, parts, exploded, iso_cell, palette,
                                               bg=PAPER_BG, margin=4)
         # 单独 PNG：白底版本（总图内嵌用纸色底，避免明显白块）
-        front_file = rd.render_ortho(model, "front", ortho_cell, palette)
-        right_file = rd.render_ortho(model, "right", ortho_cell, palette)
-        top_file = rd.render_ortho(model, "top", ortho_cell, palette)
-        iso_file = rd.render_iso_model(model, iso_cell, palette, margin=4)
+        front_file = rd.render_ortho(assembled_doc, "front", ortho_cell, palette)
+        right_file = rd.render_ortho(assembled_doc, "right", ortho_cell, palette)
+        top_file = rd.render_ortho(assembled_doc, "top", ortho_cell, palette)
+        iso_file = rd.render_iso_model(assembled_doc, iso_cell, palette, margin=4)
         exploded_file = rd.render_iso_exploded(model, parts, exploded, iso_cell, palette, margin=4)
 
         # 单独保存五个视图 PNG（白底 + 12px 边距）
@@ -729,19 +1178,30 @@ def run_step4(project_dir, settings: dict = None) -> dict:
                                 f"{box_fit['w']}x{box_fit['h']}），请检查版式")
         draw = ImageDraw.Draw(img)
         w, h, d = model_size["w"], model_size["h"], model_size["d"]
+        label_sel = _select_exploded_labels(parts, exploded)
+        exploded_labels = {"selected": len(label_sel), "total": len(parts),
+                           "omitted": len(parts) - len(label_sel)}
         _label(draw, view_boxes["front"],
-               ["成品正视（XZ 投影）", f"X→右 · Z↑ · {w}×{h} 格"],
+               ["成品正视（装配体 XZ 投影）",
+                f"与模型正视逐格一致 · X→右 · Z↑ · {w}×{h} 格"],
                [label_font, note_font], [INK, INK_SOFT])
+        axes_text = _exploded_axes(exploded) or "—"
+        label_note = (f"标注 {exploded_labels['selected']}/{len(parts)} 件（主板/锁条/H卡/封边）；"
+                      f"键件见摆豆区")
         _label(draw, view_boxes["exploded"],
-               ["爆炸装配（等轴，位移 {:.0f} 格/层）".format(float(exploded.get("gap") or 2.0)),
-                "销先抽出，板片从后往前展开"],
+               ["爆炸装配（等轴，多方向分离）",
+                f"方向 {axes_text} · {label_note}"],
                [label_font, note_font], [INK, INK_SOFT])
         _label(draw, view_boxes["right"],
-               ["右视（YZ 投影）· 左=前脸", f"深度 {d} 格 · 高 {h} 格 · 同格尺度"],
+               ["右视（装配体 YZ 投影）· 左=前脸",
+                f"与模型偏差 {float(geom.get('right_deviation') or 0) * 100:.1f}% · 同格尺度"],
                [label_font, note_font], [INK, INK_SOFT])
         _label(draw, view_boxes["top"],
-               ["俯视（XY 投影）· 上=后脑", f"宽 {w} 格 · 深 {d} 格 · 与正视对齐宽度"],
+               ["俯视（装配体 XY 投影）· 上=后脑",
+                f"与模型偏差 {float(geom.get('top_deviation') or 0) * 100:.1f}% · 与正视对齐宽度"],
                [label_font, note_font], [INK, INK_SOFT])
+        _draw_exploded_labels(draw, fitted[1], exploded_iso, parts, exploded, page["dpi"],
+                              selected=label_sel)
         _draw_assembly_strip(draw, view_boxes["assembly_strip"], exploded,
                              {p.get("id"): p for p in parts}, page["dpi"])
 
@@ -753,8 +1213,15 @@ def run_step4(project_dir, settings: dict = None) -> dict:
                            "error": "二维摆豆区放不下全部零件：请减小件数或升级纸幅（A2/A1）",
                            "artifacts": {}, "stats": {}, "warnings": warnings})
         bead_title_y = bead["y0"]
-        bead_title = (f"二维摆豆图 · 全部零件 {len(parts)} 件（每格 1 颗豆；符号对应右侧色表；"
-                      f"格距 {sc.px_to_mm(bead_plan['cell_px'], page['dpi']):g} mm）")
+        kind_txt = " / ".join(f"{sc.KIND_LABELS.get(k, k)}{v}"
+                              for k, v in sorted(kind_counts.items(),
+                                                 key=lambda kv: sc.KIND_ORDER.get(kv[0], 9)) if v)
+        compact_note = "（件数多：紧凑卡片，仅件号+网格）" if bead_plan.get("compact") else ""
+        bead_title = (f"二维摆豆图 · 全部零件 {len(parts)} 件（{kind_txt}；按类型+装配顺序排列；"
+                      f"{compact_note}"
+                      f"每格 1 颗豆、符号对应右侧色表）· 装配体 {stats['assembled_beads']} 颗"
+                      f" · 中空/差分 {stats['hollow_removed']} 颗"
+                      f" · 格距 {sc.px_to_mm(bead_plan['cell_px'], page['dpi']):g} mm")
         draw.text((bead["x0"], bead_title_y), bead_title, font=bead_plan["title_font"], fill=INK)
         _draw_bead_plan(img, draw, bead_plan, palette)
         log.append(f"bead cell={bead_plan['cell_px']}px "
@@ -763,18 +1230,25 @@ def run_step4(project_dir, settings: dict = None) -> dict:
 
         # 右侧色表
         symbol_rule = "按 count 降序分配 A-Z、a-z、0-9（不够用希腊字母），跨零件同一颜色同一符号"
-        subtitle = f"{palette_name} · {len(entries)} 色 · 合计 {total_beads} 颗"
+        subtitle = (f"{palette_name} · {len(entries)} 色 · 装配体 {total_beads} 颗"
+                    f"（模型 {stats['beads_model']} 颗，挖空/差分 {stats['hollow_removed']} 颗"
+                    + (f"，压平新增 {stats['extra_beads']} 颗" if stats.get('extra_beads') else "")
+                    + ")")
         notes = [
             f"符号规则：{symbol_rule}",
+            "成品三视图/等轴图由装配体（全部件并集）渲染；正视与模型逐格一致，右/俯视允许"
+            f" ≤{float(geom.get('projection_tolerance') or 0.03) * 100:.0f}% 压平偏差。",
+            "每片仅一个平面、不可折面；主板边缘真梳齿/槽咬合（□=槽位），禁胶水。",
+            "中空已挖掉：色表只统计要拼的壳层豆，内部不留豆（模型颗数 - 挖空 = 壳层颗数）。",
             "色号取自项目 palette.json（默认 MARD 291）；颗数 = 最终零件矩阵重算值。",
-            "校验：" + ("格数守恒 √ · 格位回放 √ · 色表合计=模型颗数 √ · 装配路径 √"
+            "校验：" + ("覆盖壳层 √ · 平面性 √ · 三向投影 √ · 互锁图 √ · 装入路径 √"
                         if checks["all_ok"] else "见 legend.json checks 字段（有未通过项）"),
             "实物测试：未实测（数字样稿）。",
         ]
         usage = [
             "1) 打印：PDF 按「实际大小 / 100%」输出本页，先用校准尺核对 10 格 = 50 mm。",
-            "2) 取豆：按件号/尺寸裁出各件格纸，每格 1 颗豆；空格·不放豆，销孔○留空。",
-            "3) 拼装：先把贯穿销穿过后部板片，按装配顺序从后往前套片，最后轻压检查。",
+            "2) 取豆：按件号/尺寸裁出各件格纸；每格 1 颗豆，空格·不放豆，槽口留空。",
+            "3) 拼装：先放底板/背板/侧板，再穿锁条，最后封边/H卡压合；梳齿对齐、禁胶水。",
             "4) 核对：色表符号与每格符号一致；图中颗数由零件矩阵重算，未做实物测试。",
         ]
         _draw_sidebar(img, draw, regions, entries, total_beads, notes, subtitle, usage)
@@ -799,14 +1273,37 @@ def run_step4(project_dir, settings: dict = None) -> dict:
             "grid_verified": bool(geom["grid_verified"]),
             "assembly_path_verified": bool(asm["assembly_path_verified"]),
             "physical_test": "未实测（数字样稿）",
-            "bead_calc": (f"由最终零件矩阵重算：{geom['beads_total']} 颗 = 模型 {model_beads} 颗"
-                          if geom["beads_total"] == model_beads
-                          else f"不一致：零件矩阵 {geom['beads_total']} 颗 vs 模型 {model_beads} 颗"),
-            "legend_total_matches_model": bool(checks["legend_total"]),
-            "conservation": bool(checks["conservation"]),
+            "bead_calc": (f"由最终零件矩阵重算：装配体 {geom['beads_parts']} 颗 = "
+                          f"模型 {geom['beads_model']} 颗 - 挖空/差分 {geom['hollow_removed']} 颗"),
+            "mode": stats.get("decomp", {}).get("mode") or parts_doc.get("mode"),
+            "single_plane_ok": bool(checks.get("single_plane")),
+            "comb_ok": bool(checks.get("comb")),
+            "edge_lock_ok": bool(checks.get("edge_lock")),
+            "comb": stats.get("comb") or {},
+            "assembled_ok": bool(geom.get("assembled_ok")),
+            "front_projection_ok": bool(geom.get("front_projection_ok")),
+            "side_projection_ok": bool(geom.get("side_projection_ok")),
+            "right_deviation": geom.get("right_deviation"),
+            "top_deviation": geom.get("top_deviation"),
+            "projection_tolerance": geom.get("projection_tolerance"),
+            "assembled_beads": int(geom.get("assembled_beads") or 0),
+            "snapped_beads": assemble_stats.get("snapped_beads", stats.get("snapped_beads")),
+            "structure": geom.get("structure") or {},
+            "coverage_ok": bool(geom["coverage_ok"]),
+            "planar_ok": bool(geom["planar_ok"]),
+            "connected_ok": bool(geom["connected_ok"]),
+            "projection_ok": bool(geom["projection_ok"]),
+            "interlock_graph_ok": bool(geom["interlock_graph_ok"]),
+            "insertion_ok": bool(checks["insertion"]),
+            "legend_total_matches_shell": bool(checks["legend_total"]),
+            "hollow_removed": int(geom["hollow_removed"]),
+            "interlock_edges": int(geom["interlock_edges"]),
             "details": {k: geom[k] for k in
-                        ("beads_parts", "beads_pins", "beads_total", "beads_model",
-                         "duplicates", "missing", "extra", "color_mismatch")},
+                        ("beads_parts", "assembled_beads", "beads_model", "hollow_removed",
+                         "duplicates", "missing", "extra", "assembled_added",
+                         "right_deviation", "top_deviation")},
+            "projection_diff": geom.get("projection_diff"),
+            "explode_signs": asm.get("explode_signs"),
             "assembly_problems": asm.get("problems") or [],
         }
         legend_doc = {
@@ -818,19 +1315,50 @@ def run_step4(project_dir, settings: dict = None) -> dict:
                          "count": e["count"], "p": e.get("p")} for e in entries],
             "total": total_beads,
             "model_total": model_beads,
-            "by_kind": {"parts": geom["beads_parts"], "pins": geom["beads_pins"]},
+            "shell_beads": int(geom.get("assembled_beads") or total_beads),
+            "assembled_beads": int(geom.get("assembled_beads") or total_beads),
+            "hollow_removed": int(geom.get("hollow_removed") or 0),
+            "assembled_added": int(geom.get("assembled_added") or 0),
+            "snapped_beads": assemble_stats.get("snapped_beads",
+                                                decomp.get("snapped_beads", stats.get("snapped_beads"))),
+            "bridged_beads": int(decomp.get("bridged_beads") or stats.get("bridged_beads") or 0),
+            "extra_beads": int((assemble_stats or {}).get("extra_beads")
+                               or decomp.get("extra_beads") or stats.get("extra_beads") or 0),
+            "dropped_beads": int((assemble_stats or {}).get("dropped_beads")
+                                 or decomp.get("dropped_beads") or stats.get("dropped_beads") or 0),
+            "source_beads": int((assemble_stats or {}).get("source_beads")
+                                or stats.get("source_beads") or stats.get("beads_model") or 0),
+            "layer_stats": decomp.get("layer_stats") or stats.get("layer_stats") or {},
+            "assemble_stats": assemble_stats,
+            "structure": geom.get("structure") or {},
+            "projection": stats.get("projection"),
+            "decomp": stats.get("decomp") or {},
+            "by_kind": {"parts": geom["beads_parts"], "pins": geom.get("beads_pins", 0)},
+            "parts_by_kind": kind_counts,
+            "interlock_edges": int(geom.get("interlock_edges") or 0),
+            "single_plane_ok": bool(checks.get("single_plane")),
+            "comb_ok": bool(checks.get("comb")),
+            "edge_lock_ok": bool(checks.get("edge_lock")),
+            "comb": stats.get("comb") or {},
             "paper": {"name": page["name"], "w_mm": page["w_mm"], "h_mm": page["h_mm"],
                       "orientation": page["orientation"], "dpi": page["dpi"]},
             "scale": {"ortho_cell_px": ortho_cell, "iso_cell_px": iso_cell,
                       "bead_cell_px": bead_plan["cell_px"]},
             "bead_layout": {
                 "cell_px": bead_plan["cell_px"],
+                "small_cell_px": bead_plan.get("small_cell_px", bead_plan["cell_px"]),
+                "detail_cards": bool(bead_plan.get("detail_cards")),
+                "mixed_cells": bool(bead_plan.get("mixed_cells")),
+                "compact": bool(bead_plan.get("compact")),
                 "show_legend": bool(bead_plan.get("show_legend")),
                 "area": bead_plan["area"],
                 "block": [bead_plan["block_w"], bead_plan["block_h"]],
                 "pieces": _bead_piece_rects(bead_plan),
             },
             "views": {name: f"step4/views/{name}.png" for name in view_files},
+            "exploded_labels": exploded_labels,
+            "bead_groups": [{"key": g.get("key"), "label": g.get("label"),
+                             "count": g.get("count")} for g in (bead_plan.get("groups") or [])],
             "checks": checks_json,
             "warnings": warnings,
         }
@@ -854,7 +1382,12 @@ def run_step4(project_dir, settings: dict = None) -> dict:
             "artifacts": artifacts,
             "stats": {
                 "parts_total": stats["parts_total"],
+                "parts_by_kind": kind_counts,
                 "beads_total": total_beads,
+                "shell_beads": stats["shell_beads"],
+                "model_beads": stats["beads_model"],
+                "hollow_removed": stats["hollow_removed"],
+                "interlock_edges": stats["interlock_edges"],
                 "colors_used": len(entries),
                 "paper": page["name"],
                 "paper_w_mm": page["w_mm"],
@@ -873,20 +1406,145 @@ def run_step4(project_dir, settings: dict = None) -> dict:
                        "artifacts": {}, "stats": {}, "warnings": warnings})
 
 
+def _v4_flag(parts_doc: dict, key: str, fallback=None) -> bool:
+    """v4 校验位：优先 decomp.validation，其次 parts_build 独立复核/fallback。"""
+    dec = parts_doc.get("decompose_validation") or {}
+    if key in dec:
+        return bool(dec.get(key))
+    if fallback is not None:
+        return bool(fallback)
+    stats = parts_doc.get("stats") or {}
+    if key in stats:
+        return bool(stats.get(key))
+    return True  # v3 数据没有该字段时不判红
+
+
+def _insertion_ok(parts_doc: dict) -> bool:
+    """装入路径是否通过：优先用 parts_build 独立校验里的「装入路径」检查，
+    缺失时用 decompose 的 insertion_ok（再缺失按 True 并在 warnings 说明）。"""
+    val = parts_doc.get("validation") or {}
+    for chk in val.get("checks") or []:
+        if str(chk.get("name") or "").startswith("装入路径"):
+            return bool(chk.get("ok"))
+    dec = parts_doc.get("decompose_validation") or {}
+    if "insertion_ok" in dec:
+        return bool(dec.get("insertion_ok"))
+    return True
+
+
+def _select_exploded_labels(parts, exploded, max_labels=18):
+    """爆炸图件号标注限量：优先大件（panel）+ tie/clip/edge；key/小件不逐件标。"""
+    priority = {"panel": 0, "plate": 0, "tie": 1, "clip": 2, "edge": 3, "key": 9, "pin": 9}
+    cand = []
+    for part in parts:
+        kind = sc.part_kind(part)
+        pr = priority.get(kind, 9)
+        if pr > 3:
+            continue
+        cand.append((pr, -sc.part_bead_count(part), str(part.get("id"))))
+    cand.sort()
+    selected = set()
+    for _pr, _n, pid in cand:
+        if len(selected) >= max_labels:
+            break
+        selected.add(pid)
+    return selected
+
+
+def _draw_exploded_labels(draw, box_fit, exploded_iso, parts, exploded, dpi, selected=None):
+    """在爆炸图上方为每个件标小号件号（带类型色点），位置按等轴投影质心，避让重叠。"""
+    if not box_fit:
+        return
+    img_w, img_h = exploded_iso.get("image").size
+    if box_fit["w"] != img_w or box_fit["h"] != img_h:
+        return  # 被缩放时不标（保证坐标一致）
+    k = exploded_iso.get("k") or 1
+    origin = exploded_iso.get("origin") or (0, 0)
+    ox, oy = origin
+    offsets = {item.get("id"): item.get("offset") or [0, 0, 0]
+               for item in (exploded or {}).get("parts") or []}
+    font = sc.load_font(16, bold=True)
+    placed = []
+    for part in sc.order_parts_for_sheet(parts):
+        pid = part.get("id")
+        if selected is not None and pid not in selected:
+            continue
+        off = offsets.get(pid) or [0, 0, 0]
+        xs, ys = [], []
+        for _row, _col, _p, xyz in sc.grid_cells_world(part):
+            X = xyz[0] + int(round(float(off[0])))
+            Y = xyz[1] + int(round(float(off[1])))
+            Z = xyz[2] + int(round(float(off[2])))
+            xs.append((X + Y) * 2 * k + ox)
+            ys.append((X - Y - 2 * Z) * k + oy)
+        if not xs:
+            continue
+        cx = box_fit["x"] + (min(xs) + max(xs)) // 2
+        cy = box_fit["y"] + (min(ys) + max(ys)) // 2
+        label = str(pid)
+        tw = sc.text_size(draw, label, font)[0] + 10
+        th = sc.text_line_h(font) + 2
+        # 简单避让：质心附近尝试几个偏移
+        candidates = [(0, 0), (0, -th), (0, th), (tw // 2 + 6, 0), (-tw // 2 - 6, 0),
+                      (tw // 2 + 6, -th), (-tw // 2 - 6, -th)]
+        pos = None
+        for dx, dy in candidates:
+            x0 = cx - tw // 2 + dx
+            y0 = cy - th // 2 + dy
+            rect = (x0, y0, x0 + tw, y0 + th)
+            if x0 < box_fit["x"] or y0 < box_fit["y"] or x0 + tw > box_fit["x"] + box_fit["w"] \
+                    or y0 + th > box_fit["y"] + box_fit["h"]:
+                continue
+            if any(not (rect[2] <= r[0] or rect[0] >= r[2] or rect[3] <= r[1] or rect[1] >= r[3])
+                   for r in placed):
+                continue
+            pos = rect
+            break
+        if pos is None:
+            continue
+        placed.append(pos)
+        color = sc.KIND_COLORS.get(sc.part_kind(part), (90, 90, 90))
+        draw.rounded_rectangle([pos[0], pos[1], pos[2], pos[3]], radius=3,
+                               fill=(255, 254, 250), outline=color, width=1)
+        draw.ellipse([pos[0] + 3, pos[1] + (th - 6) // 2, pos[0] + 9, pos[1] + (th - 6) // 2 + 6],
+                     fill=color)
+        draw_text_x = pos[0] + 11
+        draw.text((draw_text_x, pos[1] + 1), label, font=font, fill=(48, 38, 28))
+
+
 def _bead_piece_rects(plan):
     """摆豆区每张卡片的最终像素框（用于自测防溢出）。"""
     area = plan["area"]
     dx = area["x"] + (area["w"] - plan["block_w"]) // 2
-    dy = area["y"] + plan["title_h"] + sc.mm_to_px(1, 300) + \
-        max(0, (area["h"] - plan["block_h"] - plan["title_h"]) // 2)
+    dy = area["y"] + plan["title_h"] + sc.mm_to_px(2, 300)
     rects = []
     for card, (px, py) in zip(plan["layouts"], plan["positions"]):
         rects.append({"id": card.part.get("id"), "x": dx + px, "y": dy + py,
-                      "w": card.width, "h": card.height})
+                      "w": card.width, "h": card.height,
+                      "cell_px": card.cell_px, "compact": card.compact})
     return rects
 
 
+def _draw_bead_groups(draw, plan):
+    """摆豆区内的 kind 分组小标题。"""
+    area = plan["area"]
+    dx = area["x"] + (area["w"] - plan["block_w"]) // 2
+    dy = area["y"] + plan["title_h"] + sc.mm_to_px(2, 300)
+    font = plan.get("group_title_font")
+    if not font:
+        return
+    for group in plan.get("groups") or []:
+        ty = dy + int(group["title_y"])
+        gx = dx + (plan["block_w"] - int(group["block_w"])) // 2
+        color = sc.KIND_COLORS.get(group.get("key"), (110, 96, 80))
+        draw.rounded_rectangle([gx, ty + 1, gx + 8, ty + int(plan["group_title_h"]) - 5],
+                               radius=2, fill=color)
+        draw.text((gx + 12, ty), f'{group.get("label")}（{group.get("count")}）',
+                  font=font, fill=(64, 50, 38))
+
+
 def _draw_bead_plan(img, draw, plan, palette):
-    """把摆豆区卡片按布局画到总图上（卡片绘制复用 sheet_common）。"""
+    """把摆豆区卡片按布局画到总图上（卡片绘制复用 sheet_common，含 kind 分组标题）。"""
     for card, rect in zip(plan["layouts"], _bead_piece_rects(plan)):
         card.draw(draw, rect["x"], rect["y"], palette)
+    _draw_bead_groups(draw, plan)

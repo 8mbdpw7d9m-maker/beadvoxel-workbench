@@ -59,8 +59,8 @@ export const STEPS = [
     n: 2,
     title: '拆件 · 爆炸图',
     short: '拆件',
-    sub: '逐层切件 · 贯穿销 · 爆炸预览',
-    desc: '沿深度逐层切成 1 格厚平面件并加贯穿销，可旋转爆炸图查看装配顺序。',
+    sub: '盒式壳体 · 互锁件 · 多方向爆炸',
+    desc: '盒式壳体拆解：挖空中空，六面主板 + 锁条/卡子/封边/键互锁，三维多方向爆炸预览装配顺序。',
   },
   {
     n: 3,
@@ -156,6 +156,136 @@ export const STATUS_LABELS = {
   done: '成功',
   error: '失败',
 };
+
+/** 步骤2 v2 零件类型（CONTRACT §3.5a）；旧 v1 的 plate/pin 兼容保留。 */
+export const PART_KIND_LABELS = {
+  panel: '主板',
+  tie: '锁条',
+  clip: '卡子',
+  edge: '封边',
+  key: '键',
+  plate: '平板件',
+  pin: '贯穿销',
+};
+
+export const PART_KIND_ORDER = ['panel', 'tie', 'clip', 'edge', 'key', 'plate', 'pin'];
+const PART_KIND_KNOWN = new Set(PART_KIND_ORDER);
+
+export function partKindLabel(kind) {
+  return PART_KIND_LABELS[kind] || (kind ? String(kind) : '零件');
+}
+
+/** 解析零件的 kind（v2 优先 part.kind，其次 exploded.kind，最后按 plane 兼容 v1）。 */
+export function normalizePartKind(part, explodedEntry) {
+  const candidates = [part && part.kind, explodedEntry && explodedEntry.kind];
+  for (const raw of candidates) {
+    if (typeof raw === 'string' && PART_KIND_KNOWN.has(raw)) return raw;
+  }
+  return part && part.plane === 'YROD' ? 'pin' : 'plate';
+}
+
+/** 归一化 interlocks 数组（v2：with/type/seam/teeth）；缺失返回 []。 */
+export function normalizeInterlocks(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    out.push({
+      with: item.with != null ? String(item.with) : '',
+      type: typeof item.type === 'string' ? item.type : '',
+      seam: Number.isFinite(Number(item.seam)) ? Number(item.seam) : null,
+      teeth: Number.isFinite(Number(item.teeth)) ? Number(item.teeth) : null,
+    });
+  }
+  return out;
+}
+
+/** 归一化 insert_dir（三向整数/数字数组）；缺失返回 null。 */
+export function normalizeInsertDir(raw) {
+  if (!Array.isArray(raw) || raw.length !== 3) return null;
+  const dir = raw.map((v) => (Number.isFinite(Number(v)) ? Number(v) : 0));
+  return dir.some((v) => v !== 0) ? dir : null;
+}
+
+/**
+ * 解析 parts.json 顶层 decomp（v2 盒式壳体统计）。
+ * 缺失（v1 数据）返回 null，前端据此优雅降级。
+ */
+export function decompInfo(partsDoc) {
+  const raw = partsDoc && partsDoc.decomp;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const keys = ['hollow_removed', 'shell_beads', 'panels', 'ties', 'clips', 'edges', 'keys', 'interlock_edges'];
+  const out = { mode: typeof raw.mode === 'string' && raw.mode ? raw.mode : 'box_shell', hasCounts: false };
+  for (const key of keys) {
+    const n = Number(raw[key]);
+    out[key] = Number.isFinite(n) && n >= 0 ? Math.round(n) : null;
+    if (out[key] != null) out.hasCounts = true;
+  }
+  if (!out.hasCounts) return null;
+  const total = ['panels', 'ties', 'clips', 'edges', 'keys'].reduce((sum, key) => sum + (out[key] || 0), 0);
+  out.total_parts = total > 0 ? total : null;
+  return out;
+}
+
+/**
+ * 前端自检：按 interlocks 建互锁图，验证所有零件连通（v2 契约要求 ≥2 件不允许孤立件）。
+ * parts: buildExplodeParts 结果。
+ * 返回 {parts, edges, connected, isolated:[id], missingRefs:[with]}
+ */
+export function checkInterlockGraph(parts) {
+  const list = Array.isArray(parts) ? parts : [];
+  const ids = list.map((p) => p && p.id).filter((id) => id != null);
+  const idSet = new Set(ids);
+  const adjacency = new Map(ids.map((id) => [id, new Set()]));
+  const edgeSet = new Set();
+  const missingRefs = new Set();
+  for (const part of list) {
+    if (!part || part.id == null) continue;
+    for (const link of part.interlocks || []) {
+      const other = link && link.with;
+      if (!other || other === part.id) continue;
+      if (!idSet.has(other)) {
+        missingRefs.add(other);
+        continue;
+      }
+      const key = [String(part.id), String(other)].sort().join('|');
+      if (edgeSet.has(key)) continue;
+      edgeSet.add(key);
+      adjacency.get(part.id).add(other);
+      adjacency.get(other).add(part.id);
+    }
+  }
+  const isolated = [];
+  let connected = true;
+  if (ids.length > 1) {
+    const start = ids[0];
+    const seen = new Set([start]);
+    const queue = [start];
+    while (queue.length) {
+      const current = queue.shift();
+      for (const next of adjacency.get(current) || []) {
+        if (!seen.has(next)) {
+          seen.add(next);
+          queue.push(next);
+        }
+      }
+    }
+    for (const id of ids) if (!seen.has(id)) isolated.push(id);
+    connected = isolated.length === 0;
+  }
+  return { parts: ids.length, edges: edgeSet.size, connected, isolated, missingRefs: [...missingRefs] };
+}
+
+/** 统计 buildExplodeParts 结果里的 kind 数量（decomp 缺失时兜底）。 */
+export function countPartKinds(parts) {
+  const counts = { total: 0 };
+  for (const part of Array.isArray(parts) ? parts : []) {
+    const kind = part && part.kind ? part.kind : 'plate';
+    counts[kind] = (counts[kind] || 0) + 1;
+    counts.total += 1;
+  }
+  return counts;
+}
 
 /* ------------------------------------------------------------------ */
 /* 通用小工具                                                          */
@@ -745,6 +875,9 @@ export function buildExplodeParts(partsDoc, explodedDoc, model) {
     const ex = explodedMap.get(part.id) || null;
     const offset = explodeShift(explodedDoc, part.id, 1);
     const qty = Number.isFinite(Number(part.qty)) && Number(part.qty) > 0 ? Number(part.qty) : 1;
+    const kind = normalizePartKind(part, ex);
+    const interlocks = normalizeInterlocks(part.interlocks);
+    const insertDir = normalizeInsertDir(part.insert_dir) || normalizeInsertDir(ex && ex.insert_dir) || null;
     return {
       id: part.id != null ? String(part.id) : `#${index + 1}`,
       name: part.name || part.id || `零件 ${index + 1}`,
@@ -761,7 +894,11 @@ export function buildExplodeParts(partsDoc, explodedDoc, model) {
       bounds,
       offset,
       order: ex && Number.isFinite(Number(ex.order)) ? Number(ex.order) : Number.isFinite(Number(part.assembleOrder)) ? Number(part.assembleOrder) : index,
-      kind: (ex && ex.kind) || (part.plane === 'YROD' ? 'pin' : 'plate'),
+      kind,
+      kindLabel: partKindLabel(kind),
+      interlocks,
+      interlockCount: interlocks.length,
+      insertDir,
       holes: Array.isArray(part.holes) ? part.holes : [],
       warnings: [],
     };
@@ -794,16 +931,26 @@ export function checkPartsAssembly(partsDoc, model) {
       }
     }
   }
-  const expected = model
+  const decomp = decompInfo(partsDoc);
+  let expected = model
     ? Number.isFinite(Number(model.stats && model.stats.beads_total))
       ? Number(model.stats.beads_total)
       : Array.isArray(model.voxels)
         ? model.voxels.length
         : null
     : null;
+  let expectedSource = 'model';
+  // v2 盒式壳体挖掉中空后，零件只覆盖 shell 体素；覆盖基准改用 decomp.shell_beads
+  if (decomp && decomp.shell_beads != null) {
+    expected = decomp.shell_beads;
+    expectedSource = 'shell';
+  }
   return {
     beads,
     expected,
+    expectedSource,
+    hollowRemoved: decomp ? decomp.hollow_removed : null,
+    decompMode: decomp ? decomp.mode : null,
     matches: expected == null ? null : beads === expected,
     duplicates,
     outside,

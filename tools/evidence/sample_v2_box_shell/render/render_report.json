@@ -1,0 +1,111 @@
+{
+ "ok": true,
+ "blender_version": "4.5.9 LTS",
+ "engine_requested": "EEVEE",
+ "engine_used": "BLENDER_EEVEE_NEXT",
+ "views": {
+  "front": {
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/front.png",
+   "width": 403,
+   "height": 331,
+   "ms": 3307,
+   "voxels": 292
+  },
+  "right": {
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/right.png",
+   "width": 259,
+   "height": 331,
+   "ms": 62,
+   "voxels": 292
+  },
+  "top": {
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/top.png",
+   "width": 403,
+   "height": 259,
+   "ms": 49,
+   "voxels": 292
+  },
+  "iso": {
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/iso.png",
+   "width": 450,
+   "height": 505,
+   "ms": 52,
+   "voxels": 292
+  },
+  "exploded": {
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/exploded.png",
+   "width": 1159,
+   "height": 1022,
+   "ms": 84,
+   "voxels": 292
+  }
+ },
+ "warnings": [],
+ "errors": [],
+ "parts_color_mapping": {
+  "grid_value_semantics": "model.palette index (globally, -1=empty)",
+  "cells_total": 292,
+  "fallback_parts_localpalette": [],
+  "out_of_range_cells": [],
+  "unsupported_planes": [],
+  "vs_model_color_mismatch": {},
+  "model_palette_colors": 6
+ },
+ "parts_planes": {
+  "XZ": 2,
+  "YZ": 2,
+  "XY": 2,
+  "YROD": 1
+ },
+ "supported_planes": [
+  "XZ",
+  "YZ",
+  "XY",
+  "YROD"
+ ],
+ "exploded_offsets": {
+  "P01": [
+   0.0,
+   -9.0,
+   0.0
+  ],
+  "P02": [
+   0.0,
+   9.0,
+   0.0
+  ],
+  "P03": [
+   -9.0,
+   0.0,
+   0.0
+  ],
+  "P04": [
+   9.0,
+   0.0,
+   0.0
+  ],
+  "P05": [
+   0.0,
+   0.0,
+   9.0
+  ],
+  "P06": [
+   0.0,
+   0.0,
+   -9.0
+  ],
+  "T1": [
+   0.0,
+   -16.0,
+   0.0
+  ]
+ },
+ "exploded_offset_axes": [
+  "x",
+  "y",
+  "z"
+ ],
+ "faces": 598,
+ "voxels": 292,
+ "duration_ms": 3690
+}
