@@ -7,7 +7,7 @@
 
 ```
 web/
-├── index.html          # 单页骨架：顶栏 / 左侧四步 / 主区四视图 / 色号表抽屉 / 弹窗 / Toast
+├── index.html          # 单页骨架：顶栏 / 左侧五步 / 主区五视图 / 色号表抽屉 / 弹窗 / Toast
 ├── styles.css          # 深色专业工具风（Linear/Blender 风格），响应式，面板内滚动
 ├── app.js              # 主程序：状态机、上传、运行、预览、下载、错误态
 └── js/
@@ -35,7 +35,8 @@ three.js 位于 `web/vendor/`（Lead 提供），`index.html` 用 importmap 映�
     （右视「左=前脸 · 右=后脑」、俯视「上=后脑 · 下=前脸」，并提示与正面同高/同宽）；
     顶部模式提示：只有正面 →「单图模式：浮雕立体」，有右/俯视 →「三视图模式：交集体素，更立体」；
     步骤1 完成后显示 `model.modeling` 的实际模式与使用视图；
-  - 四步导航：状态徽标（未运行 / 运行中 / 成功 / 失败+错误）、运行本步 / 预览、前置未完成时禁用并提示；
+  - 五步导航：① 原图→3D ② 拆件/爆炸 ③ 拼接顺序图 ④ 零件排版图 ⑤ 标准拼豆总图；
+    状态徽标（未运行 / 运行中 / 成功 / 失败+错误）、运行本步 / 预览、前置未完成时禁用并提示；
   - 步骤参数面板：按当前步骤显示参数（写回 `POST /settings`，防抖保存）；步骤1 额外提供
     「建模依据」`views_mode`（auto/三视图/单图）与「右视图翻转」`right_flip`、「俯视图翻转」`top_flip`；
   - 全流程面板：运行全部按钮、进度条、日志（每步成功/失败、失败停在该步、可单独重跑）。
@@ -46,9 +47,14 @@ three.js 位于 `web/vendor/`（Lead 提供），`index.html` 用 importmap 映�
     v2 offset 为三维向量 → 前后/左右/上下多方向分离），件号标签、点选高亮（与零件清单联动）、装配顺序、
     前端校验；右侧统计展示 v2 `decomp`（壳层颗数/挖空中空/主板·锁条·卡子·封边·键数量/互锁连接），
     零件清单带 kind 徽标（主板/锁条/卡子/封边/键，兼容旧 plate/pin）、尺寸、颗数、互锁数；
-  - 步骤3：零件排版图 PNG 缩放查看（滚轮/拖拽/双击/工具栏），layout.json 信息面板，下载 PNG/PDF/layout；
-  - 步骤4：标准总图 PNG 缩放查看，legend.json 校验状态 + 颜色用量表，后端 `view_files` 三视图缩略图
-    （正视/右视/俯视/等轴/爆炸，点击下载），下载 PDF/PNG/legend。
+  - 步骤3：拼接顺序图 `sequence-sheet.png` 缩放查看 + 下载 PDF；右侧阶段列表来自 `sequence.json`
+    （第 k 步装入哪些件、方向 ±X/±Y/±Z、累计已装进度）；点击阶段高亮并切换到该阶段 `stage_XX.png`，
+    工具栏「顺序总图」可切回；不可行时如实显示 `feasible=false` 与 warnings；
+  - 步骤4：零件排版图 PNG 缩放查看（滚轮/拖拽/双击/工具栏），layout.json 信息面板，下载 PNG/PDF/layout；
+  - 步骤5：标准总图 PNG 缩放查看，legend.json 校验状态 + 颜色用量表，后端 `view_files` 三视图缩略图
+    （正视/右视/俯视/等轴/爆炸，点击下载），下载 PDF/PNG/legend；校验面板同时展示 v5 结构校验
+    （单平面/六面完整/梳齿互锁/封边锁定/正视投影一致/侧俯视偏差/互锁图/装入路径）、壳体覆盖率、
+    梳齿统计与推定视图。
 - **色号表抽屉**：默认 MARD 291（`GET /api/palettes/mard291`）；支持粘贴 `A1,#FFF4AC` 行、CSV 表头
   `code,hex`、全角逗号、导入 .csv/.txt；校验后 `POST /api/project/<id>/palette`，并提示需重跑步骤 1–4。
 - **状态栏**：操作状态、本地服务版本/连接状态（断连显示「重新连接」）、同源 API 标识。
@@ -57,22 +63,23 @@ three.js 位于 `web/vendor/`（Lead 提供），`index.html` 用 importmap 映�
 
 1. 启动：`GET /api/health`、`/api/capabilities`、`/api/palettes/mard291`、`/api/projects`；
    默认项目优先级：URL `?project=` > localStorage 上次项目 > 第一个有原图的项目 > 列表第一个。
-2. 打开项目：`GET /api/project/<id>` → 写 `settings`、渲染四步状态 → 选第一个未完成步骤（全部完成时选步骤 1）。
+2. 打开项目：`GET /api/project/<id>` → 写 `settings`、渲染五步状态 → 选第一个未完成步骤（全部完成时选步骤 1）。
 3. 上传：FileReader → base64 → `POST /upload`，body 带 `role: front|right|top`（默认 front；
    无项目时先 `POST /projects` 自动建项目）；删除视图用 `POST /upload {remove:true, role}`。
-   响应 `{source, sources, views, mode_hint, project}`；任何上传/删除服务端都会清空四步状态，
+   响应 `{source, sources, views, mode_hint, project}`；任何上传/删除服务端都会清空五步状态，
    前端刷新 meta、提示「请重新运行步骤 1–4」，并清掉缓存的 model/parts/图片。
 4. 运行本步：`POST /step/<n>`；运行全部：`POST /run-all`，期间每 1.2s 轮询 `GET /project/<id>` 更新步骤徽标
    （服务端并发处理请求时可见实况，单线程时会阻塞轮询，不影响最终结果），完成后按结果刷新并选中失败步/总图。
-5. 产物加载按需：步骤1 `GET /model`；步骤2 `GET /parts`；步骤3/4 `GET /artifact/<path>`（PNG + layout/legend JSON）。
+5. 产物加载按需：步骤1 `GET /model`；步骤2 `GET /parts`；步骤3 `GET /artifact/...`（sequence.json + PNG）；
+   步骤4/5 `GET /artifact/...`（PNG + layout/legend JSON）。
    图片 URL 会带 `?v=<finished_at|updated_at>` 缓存戳，加载失败自动退回无参数 URL。
 6. 下载：浏览器 `fetch` artifact → Blob → `<a download>`；下载菜单按各步 `artifacts` 实际内容生成，
    自动展开 step4 的 `view_files` 对象，跳过目录型路径。
 
 ## 4. 步骤状态与门禁
 
-- 状态：`idle | running | done | error`（来自 `meta.steps[n].status`）；`error` 显示 `error` 文案，可重试。
-- 门禁与 `CONTRACT.md` 3.1 一致：step1 需已上传**正面原图**（右/俯视可选）；step2←step1；step3←step2；step4←step2。不满足时按钮
+- 状态：`idle | running | done | error`（来自 `meta.steps[n].status`，5 步）；`error` 显示 `error` 文案，可重试。
+- 门禁：step1 需已上传**正面原图**（右/俯视可选）；step2←step1；step3←step2；step4←step3；step5←step4。不满足时按钮
   禁用并提示缺哪一步（服务端返回同类错误时也会展示）。
 - 上游重跑后，下游已完成步骤会标记「产物可能过时，建议重跑」；应用新色号表后所有已完成步骤同理。
 - 不伪造数据：所有数字来自 model/parts/layout/legend/meta；空态、加载中、错误态分别展示，不显示占位统计。
@@ -117,14 +124,20 @@ node --check web/js/viewer3d.js
 node scripts/test_web.mjs
 ```
 
-`scripts/test_web.mjs` 覆盖 60 项：
+`scripts/test_web.mjs` 覆盖 66 项：
 - 静态资源/页面结构：`GET /`、关键 DOM id（含三视图三槽与方向提示）、importmap 指向本地 vendor、无外部 CDN、JS 语法；
 - `core.js` 纯逻辑：门禁（正面原图必填）、三视图来源归一化 `projectSources`、`sourceModeHint`
   （none/single/three_view/强制三视图缺失）、`modelingInfo`、色号表解析、体素→渲染坐标、
   零件调色板（含真实 `localPalette[].p`）、爆炸偏移、守恒/重复/越界校验、下载清单、缓存戳、
   **9216 体素不爆栈回归**；
-- `api.js` × mock server：建项目→上传正面→设置/色号→四步运行→三视图上传/删除（role/sources/
-  mode_hint/步骤清空）→`model.modeling` 模式 →model/parts/layout/legend→下载→run-all→404/门禁失败；
+- `api.js` × mock server：建项目→上传正面→设置/色号→五步运行→三视图上传/删除（role/sources/
+  mode_hint/步骤清空）→`model.modeling` 模式 →model/parts/**sequence**/layout/legend→下载→run-all→404/门禁失败；
+- 步骤3：`sequence.json` 解析（stages/order/方向 dir+dir_vec/进度/校验/逐件 insertion_steps 容错 /
+  `dir_vec` 单位轴向校验，异常时前端提示「方向向量异常」）、
+  阶段图与 sequence PNG/PDF 产物、artifacts 键归一化（后端 `json`/`sequence` 均可）、
+  下载菜单含 sequence JSON/PDF/PNG；
+- **iframe 面板铺满**：静态断言 `html/body → #app(100dvh,min-height:100%) → #workspace(flex:1,min-height:0)`
+  高度链，以及 `lib/client.js` 用 ResizeObserver 量父容器 + iframe 100% 宽高；
 - 步骤2 v2：mock 输出混合 plane（XY/YZ/YROD）+ 五种 kind + 三维 offset + decomp + interlocks，
   断言 kind/label/互锁数、多方向爆炸（±X/±Y/±Z 至少各一条）、`dataOffsetToRender`、滑杆乘算、
   `partVoxels` 的 YZ/XY 方向、`checkInterlockGraph` 连通/孤立/未知引用、v1 无 decomp 优雅降级；
@@ -134,15 +147,20 @@ node scripts/test_web.mjs
 
 ### 真实联调记录（2026-11-14，server 8892）
 
-- 项目 `p20261114-193323-0def`（voxel-selftest，601 体素 / 7 件 / 四步 done）、
+- 项目 `p20261114-193323-0def`（voxel-selftest，601 体素 / 7 件 / 四步 done（旧版 4 步数据，仅作历史联调记录））、
   `p20261114-193853-bc3e`（Blender 渲染测试，1113 体素 / 10 件）。
 - 用真实 API 数据跑 `core.js`：体素数=stats 一致；7 个零件 `p` 映射颜色逐件抽检正确；
   颗数守恒 601/601、无重复占格、无越界；layout/legend 字段匹配；19 个产物 URL 全部 200。
 - 3D 体素与拆件爆炸图已在无头 Chrome 中截图验证（`/tmp/bead-step1.png`、`/tmp/bead-step2.png`，
   WebGL 使用 swiftshader；截图早于「warnings 去重」这一外观性小修）。
+- **5 步真实项目** `p20261114-200433-af7c`（示例A，25 件/747 颗，五步全绿）：step3 `sequence.json`
+  feasible=true、11 阶段 25 件（每阶段可装多件，累计已装 2→…→25）、方向/阶段图齐全；artifacts
+  `{sequence,png,pdf,stages}` 归一化正确；sequence PNG/PDF + 11 张阶段图 + step4 layout（A2 25 件）
+  + step5 legend（total=747，view_files 五视图）全部 200；下载菜单 5 组。前端 stage 列表/进度/方向
+  标签/校验字段全部可渲染（纯 node 校验 9/9）。
 - 三视图上传接口（`p20261114-195446-703b` 联调项目）：`role=front/right/top` 上传、`remove:true`
   删除、`sources`/`views`/`mode_hint`、`source_<role>.*` 预览 URL、`views_mode/right_flip/top_flip`
-  设置均按契约返回；上传/删除后四步状态被清空。**当时 `model_build.py` 尚未输出 `model.modeling`
+  设置均按契约返回；上传/删除后五步状态被清空。**当时 `model_build.py` 尚未输出 `model.modeling`
   且仍按单图建模**（前端已兼容：显示「旧版产物未标注 modeling」；pipeline 更新后自动显示三视图模式）。
 
 ## 7. 已知限制 / 需要后端配合
@@ -168,13 +186,15 @@ node scripts/test_web.mjs
 11. **项目列表 API 的 steps 是字符串状态**（`{"1":"done"}`），前端只用它做项目下拉概要；
     步骤详情一律以 `GET /api/project/<id>` 为准。
 12. **可选接口未接**：`GET /download/all`（zip）契约中为可选，前端下载菜单逐个文件下载，不依赖该接口。
-13. **联调深链**：`http://127.0.0.1:8892/?project=<id>&step=2`（或 `#step=2`）可直接打开指定项目/步骤，
+13. **旧版 4 步项目**：后端升级后 `load_meta` 会给旧项目补 `steps["5"]=idle`；旧项目 step3/4 的产物仍是
+    4 步版（零件排版/总图），在新 5 步 UI 下建议重新运行步骤 3–5 以生成拼接顺序图与新编号产物。
+14. **联调深链**：`http://127.0.0.1:8892/?project=<id>&step=2`（或 `#step=2`）可直接打开指定项目/步骤，
     便于验收截图与 iframe 直达；不影响正常使用。
 
 ## 8. 后端配合点（联调清单）
 
 - `POST /upload`：`role` 默认 front；`remove:true` 删除；响应需含 `source/sources/project`，
-  `views`、`mode_hint` 前端会直接用于模式提示（缺失时按 `sources` 自行推导）；上传/删除后清空四步状态。
+  `views`、`mode_hint` 前端会直接用于模式提示（缺失时按 `sources` 自行推导）；上传/删除后清空五步状态。
 - `meta.sources = {front,right,top}`；`meta.source` 保持兼容（=front）；预览直接用
   `meta.sources.<role>.file` 拼 `/artifact/...`。
 - `settings.views_mode/right_flip/top_flip` 通过 `POST /settings` 合并；前端参数面板已接入。

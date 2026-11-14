@@ -12,9 +12,10 @@
 一个 DSH 插件（本地服务 + Web 工作台 + 建模软件连接器）。用户上传角色原画，逐步/一键生成：
 
 1. **步骤 1 · 3D 建模**：原图 → 整数体素 3D 模型（立体的、有图形界面、可旋转预览）
-2. **步骤 2 · 拆件**：3D 模型 → 沿深度拆成 1 格厚平面件 + 贯穿销 → 可旋转爆炸图
-3. **步骤 3 · 零件排版**：所有零件示意图排在一张纸上（单页 PDF/PNG）
-4. **步骤 4 · 标准拼豆总图**：立体图（三视图+等轴）+ 爆炸图 + 零件摆豆图 + 色号用量表 → 一张大图纸（单页 PDF）
+2. **步骤 2 · 拆件**：3D 模型 → 单平面壳板 + 互锁件（梳齿/H卡/锁条/封边）→ 可旋转爆炸图
+3. **步骤 3 · 拼接顺序图**（NEW）：按「零件不能穿过彼此」的物理约束计算可行装配顺序，逐步图示先装哪块、后装哪块、从哪个方向插入（单页 PDF/PNG + sequence.json）
+4. **步骤 4 · 零件排版**：所有零件示意图排在一张纸上（单页 PDF/PNG）
+5. **步骤 5 · 标准拼豆总图**：立体图（三视图+等轴）+ 爆炸图 + 拼接顺序摘要 + 零件摆豆图 + 色号用量表 → 一张大图纸（单页 PDF）
 
 约束（硬）：
 - **永远整数格**：几何体只有 1×1×1 立方体，无平滑、无倒角、无亚像素尺寸；视口缩放只影响显示。
@@ -297,7 +298,39 @@ occupied(x,y,z) = F(x,z) AND (R(y,z) if right else True) AND (T(x,y) if top else
 
 **降级**：若模型过薄（如单图 depth≤2）导致中空/互锁不足，允许自动降级为简化模式（仍保留六面分类），在 warnings 说明；不得回退到 v1 逐层切片。
 
-### 3.6 `step2/exploded.json`
+### 3.5b `step3/sequence.json`（步骤3 · 拼接顺序图）
+
+输入：`step2/parts.json` / `exploded.json` / `assembled_model.json` / `step1/model.json`。
+
+```json
+{
+  "version": 1,
+  "feasible": true,
+  "principle": "反向拆卸法：从装配体出发，每一步移除一个可沿其法向/轴向无碰撞抽出的零件，倒序即装配顺序；同向件优先后装（先里后外）",
+  "order": ["P12","P03", "..."],
+  "stages": [
+    {"index": 1, "title": "先放底板", "parts": [{"id": "P12", "kind": "panel", "dir": "+Z", "text": "装入底板"}],
+     "image": "step3/stage_01.png", "assembled_parts": ["P12"]},
+    {"index": 2, "title": "对齐梳齿插侧板", "parts": [...], "image": "step3/stage_02.png"}
+  ],
+  "validation": {"order_ok": true, "no_collision": true, "all_parts_covered": true, "warnings": []},
+  "warnings": []
+}
+```
+
+产物（同目录）：
+- `stage_01.png … stage_NN.png`：每一步「已装配部分 + 新加入高亮 + 插入方向箭头」的等轴渲染（整数格，Pillow 确定性绘制；新件用高亮色，已装件用原色）；
+- `sequence-sheet.png` / `sequence-sheet.pdf`：A3 单页拼接顺序图（标题/顺序原则/步骤缩略图网格/完整步骤文字清单/方向图例/校验状态），300dpi，PDF 单页；
+- `step3.log`。
+
+要求：
+- **物理可行**：每个零件按 `insert_dir`（面板=法向朝外，tie=插入轴）沿插入方向整数格扫掠，扫过体积不得与「已装入件」相交；不满足时尝试调整顺序（同类型内），仍不可行则如实 `feasible=false` + warning（不静默）。
+- 顺序原则：先内部/锁条骨架 → 再主板（后→侧→前）→ 封边 → 最后卡子；先里后外、先穿通条再封端。
+- 显示所有件（含 2 颗小件），编号与步骤2零件号一致；`order` 覆盖全部零件恰好一次。
+- 图纸明确写「第 k 步：装入 Pxx（kind）· 方向 ±X/±Y/±Z · 与 Pxx 梳齿/槽咬合」，便于照图施工。
+- `sequence.json` 的 `stages[].assembled_parts` 为累计已装件号，供前端步骤3联动展示。
+
+### 3.6 `step2/exploded.json`### 3.6 `step2/exploded.json`
 
 ```json
 {

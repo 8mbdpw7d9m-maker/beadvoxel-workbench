@@ -40,8 +40,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "server"))
 
 from pipeline.parts_build import run_step2  # noqa: E402
-from pipeline.sheet_parts import run_step3  # noqa: E402
-from pipeline.sheet_final import run_step4  # noqa: E402
+from pipeline.sequence_build import run_step3 as run_step3_seq  # noqa: E402
+from pipeline.sheet_parts import run_step4 as run_step4_sheet  # noqa: E402
+from pipeline.sheet_final import run_step5 as run_step5_final  # noqa: E402
 from pipeline import sheet_common as sc  # noqa: E402
 
 FIXTURE_MODEL = ROOT / "data" / "fixtures" / "step1-demo" / "step1" / "model.json"
@@ -712,15 +713,83 @@ def verify_pdf(path: Path, paper: dict, label: str):
     return info
 
 
-def verify_step3(proj: Path, model: dict, settings: dict) -> dict:
-    r = run_step3(proj, settings)
-    check(r.get("ok") is True, "run_step3 ok", str(r.get("error") or "")[:300])
-    for key in ("png", "pdf", "layout"):
-        rel = (r.get("artifacts") or {}).get(key)
+def verify_step3_sequence(proj: Path, model: dict, settings: dict) -> dict:
+    """步骤3 拼接顺序图：sequence.json 覆盖全件、阶段 6–12、阶段图/单页 PDF。"""
+    r = run_step3_seq(proj, settings)
+    check(r.get("ok") is True, "run_step3（拼接顺序图）ok", str(r.get("error") or "")[:300])
+    arts = r.get("artifacts") or {}
+    for key in ("sequence", "png", "pdf"):
+        rel = arts.get(key)
         check(bool(rel) and (proj / rel).exists(), f"step3 产物 {key}", str(rel))
+    stage_rels = arts.get("stages") or []
+    check(len(stage_rels) >= 6, "step3 阶段图 ≥ 6 张", f"{len(stage_rels)}")
+    check(all(bool((proj / rel).exists() and (proj / rel).stat().st_size > 300)
+              for rel in stage_rels), "step3 阶段图文件有效")
     if not r.get("ok"):
         return r
-    layout = json.loads((proj / "step3" / "layout.json").read_text(encoding="utf-8"))
+    seq = json.loads((proj / "step3" / "sequence.json").read_text(encoding="utf-8"))
+    parts_doc = json.loads((proj / "step2" / "parts.json").read_text(encoding="utf-8"))
+    ids = {p["id"] for p in (parts_doc.get("parts") or []) if p.get("grid")}
+    order = seq.get("order") or []
+    check(sorted(order) == sorted(ids) and len(order) == len(set(order)),
+          "sequence.order 覆盖全部零件恰好一次", f"{len(order)}/{len(ids)}")
+    stages = seq.get("stages") or []
+    check(6 <= len(stages) <= 12, "阶段数 6–12", f"{len(stages)}")
+    cumulative = set()
+    assemble_bad = []
+    for st in stages:
+        for pm in st.get("parts") or []:
+            if pm.get("id") not in ids:
+                assemble_bad.append(str(pm.get("id")))
+            if not pm.get("text") or "装入" not in str(pm.get("text")):
+                assemble_bad.append(f"{pm.get('id')}:text")
+            if not pm.get("dir"):
+                assemble_bad.append(f"{pm.get('id')}:dir")
+            if not any(pm.get("dir_vec") or []):
+                assemble_bad.append(f"{pm.get('id')}:dir_vec为零向量")
+        if not isinstance(st.get("image"), str) or not (proj / st["image"]).exists():
+            assemble_bad.append(f"stage{st.get('index')}:image")
+        cumulative.update(pm.get("id") for pm in (st.get("parts") or []))
+        if set(st.get("assembled_parts") or []) != cumulative:
+            assemble_bad.append(f"stage{st.get('index')}:assembled_parts")
+    check(not assemble_bad, "阶段零件/累计已装件/阶段图完整", str(assemble_bad[:3]))
+    check(cumulative == ids, "阶段累计覆盖全部零件")
+    val = seq.get("validation") or {}
+    check(val.get("order_ok") is True, "sequence.validation.order_ok = true")
+    check(val.get("all_parts_covered") is True, "sequence.validation.all_parts_covered = true")
+    check(val.get("no_collision") is True,
+          "sequence.validation.no_collision = true（物理不穿透）",
+          str(val.get("warnings"))[:160])
+    check(seq.get("feasible") is True, "sequence.feasible = true", str(seq.get("warnings"))[:160])
+    dirs = {str(pm.get("dir")) for st in stages for pm in (st.get("parts") or [])}
+    check(any(d in dirs for d in ("+X", "-X")), "方向标签含 X 轴", str(sorted(dirs))[:80])
+    check(any(d in dirs for d in ("+Y", "-Y", "+Z", "-Z")), "方向标签含其他轴")
+    check(sum(len(st.get("parts") or []) for st in stages) == len(order),
+          "阶段零件合计 = 步数")
+    dpi = int(settings.get("dpi") or 300)
+    page = sc.paper_geometry(str(settings.get("paper") or "A3"),
+                             str(settings.get("paper_orientation") or "landscape"),
+                             dpi, settings)
+    verify_pdf(proj / "step3" / "sequence-sheet.pdf", page, "step3 拼接顺序")
+    img = Image.open(proj / "step3" / "sequence-sheet.png")
+    check(img.size == (page["w_px"], page["h_px"]), "step3 PNG 像素 = 纸幅@dpi", str(img.size))
+    stats = r.get("stats") or {}
+    check(int(stats.get("steps") or 0) == len(order), "stats.steps = 步数")
+    check(stats.get("caption_fit_ok") is not False,
+          "阶段标题/件号按列宽截断（无压字）", str(stats.get("caption_fit_ok")))
+    check(6 <= int(stats.get("stages") or 0) <= 12, "stats.stages 6–12")
+    return r
+
+
+def verify_step4_sheet(proj: Path, model: dict, settings: dict) -> dict:
+    r = run_step4_sheet(proj, settings)
+    check(r.get("ok") is True, "run_step4（排版）ok", str(r.get("error") or "")[:300])
+    for key in ("png", "pdf", "layout"):
+        rel = (r.get("artifacts") or {}).get(key)
+        check(bool(rel) and (proj / rel).exists(), f"step4 产物 {key}", str(rel))
+    if not r.get("ok"):
+        return r
+    layout = json.loads((proj / "step4" / "layout.json").read_text(encoding="utf-8"))
     parts_doc = json.loads((proj / "step2" / "parts.json").read_text(encoding="utf-8"))
     parts = parts_doc.get("parts") or []
     decomp = parts_doc.get("decomp") or {}
@@ -755,9 +824,9 @@ def verify_step3(proj: Path, model: dict, settings: dict) -> dict:
                     and b["y_mm"] < a["y_mm"] + a["h_mm"] - 0.01):
                 overlap.append((a["id"], b["id"]))
     check(not overlap, "零件卡片互不重叠", str(overlap[:3]))
-    verify_pdf(proj / "step3" / "parts-sheet.pdf", page, "step3")
-    img = Image.open(proj / "step3" / "parts-sheet.png")
-    check(img.size == (page["w_px"], page["h_px"]), "step3 PNG 像素 = 纸幅@dpi", str(img.size))
+    verify_pdf(proj / "step4" / "parts-sheet.pdf", page, "step4")
+    img = Image.open(proj / "step4" / "parts-sheet.png")
+    check(img.size == (page["w_px"], page["h_px"]), "step4 PNG 像素 = 纸幅@dpi", str(img.size))
     requested = str(settings.get("paper") or "A3")
     if layout["paper"]["name"] != requested:
         check(any("升档" in str(w) or "放不下" in str(w) for w in (layout.get("warnings") or [])),
@@ -769,28 +838,28 @@ def verify_step3(proj: Path, model: dict, settings: dict) -> dict:
     cell_mm = float(layout.get("cell_mm") or 0)
     grid_h_ok = all(float(p.get("h_mm") or 0) >= int(p.get("rows") or 0) * cell_mm - 0.01
                     for p in pieces)
-    check(grid_h_ok, "step3 卡片高度 ≥ 网格高度（含标注空间）")
+    check(grid_h_ok, "step4 卡片高度 ≥ 网格高度（含标注空间）")
     from pipeline.sheet_parts import FOOTER_MM as S3_FOOTER
     stop_y = (page["h_px"] - sc.mm_to_px(10, page["dpi"])
               - sc.mm_to_px(S3_FOOTER - 3, page["dpi"]) - 2)
     vgap_px = sc.mm_to_px(6, page["dpi"])
-    check_gap_clean(proj / "step3" / "parts-sheet.png", pieces_px,
-                    max(10, vgap_px - 14), "step3", stop_y=stop_y)
+    check_gap_clean(proj / "step4" / "parts-sheet.png", pieces_px,
+                    max(10, vgap_px - 14), "step4", stop_y=stop_y)
     return r
 
 
-def verify_step4(proj: Path, model: dict, settings: dict) -> dict:
-    r = run_step4(proj, settings)
-    check(r.get("ok") is True, "run_step4 ok", str(r.get("error") or "")[:300])
+def verify_step5_final(proj: Path, model: dict, settings: dict) -> dict:
+    r = run_step5_final(proj, settings)
+    check(r.get("ok") is True, "run_step5（总图）ok", str(r.get("error") or "")[:300])
     arts = r.get("artifacts") or {}
     for key in ("png", "pdf", "legend"):
-        check(bool(arts.get(key)) and (proj / arts[key]).exists(), f"step4 产物 {key}")
+        check(bool(arts.get(key)) and (proj / arts[key]).exists(), f"step5 产物 {key}")
     for view in ("front", "right", "top", "iso", "exploded"):
-        path = proj / "step4" / "views" / f"{view}.png"
-        check(path.exists() and path.stat().st_size > 100, f"step4 视图 {view}.png")
+        path = proj / "step5" / "views" / f"{view}.png"
+        check(path.exists() and path.stat().st_size > 100, f"step5 视图 {view}.png")
     if not r.get("ok"):
         return r
-    legend = json.loads((proj / "step4" / "legend.json").read_text(encoding="utf-8"))
+    legend = json.loads((proj / "step5" / "legend.json").read_text(encoding="utf-8"))
     parts_doc = json.loads((proj / "step2" / "parts.json").read_text(encoding="utf-8"))
     parts = parts_doc.get("parts") or []
     decomp = parts_doc.get("decomp") or {}
@@ -857,23 +926,23 @@ def verify_step4(proj: Path, model: dict, settings: dict) -> dict:
           str(checks.get("bead_calc")))
     page = sc.paper_geometry(settings.get("paper", "A3"), settings.get("paper_orientation"),
                              settings.get("dpi"), settings)
-    verify_pdf(proj / "step4" / "final-sheet.pdf", page, "step4")
-    img = Image.open(proj / "step4" / "final-sheet.png")
-    check(img.size == (page["w_px"], page["h_px"]), "step4 PNG 像素 = 纸幅@dpi", str(img.size))
+    verify_pdf(proj / "step5" / "final-sheet.pdf", page, "step5")
+    img = Image.open(proj / "step5" / "final-sheet.png")
+    check(img.size == (page["w_px"], page["h_px"]), "step5 PNG 像素 = 纸幅@dpi", str(img.size))
     bead = legend.get("bead_layout") or {}
     bead_pieces = bead.get("pieces") or []
-    check(len(bead_pieces) == len(parts), "step4 摆豆区覆盖全部零件",
+    check(len(bead_pieces) == len(parts), "step5 摆豆区覆盖全部零件",
           f"{len(bead_pieces)} / {len(parts)}")
     if bead_pieces:
         detail = bool(bead.get("detail_cards"))
         check_card_heights(parts, bead_pieces, int(bead.get("cell_px") or 1),
-                           page["dpi"], "step4 摆豆区", detail=detail)
+                           page["dpi"], "step5 摆豆区", detail=detail)
         vgap4 = sc.mm_to_px(3, page["dpi"])
-        from pipeline.sheet_final import FOOTER_MM as S4_FOOTER
+        from pipeline.sheet_final import FOOTER_MM as S5_FOOTER
         stop_y4 = (page["h_px"] - sc.mm_to_px(10, page["dpi"])
-                   - sc.mm_to_px(S4_FOOTER, page["dpi"]) - 2)
-        check_gap_clean(proj / "step4" / "final-sheet.png", bead_pieces,
-                        max(8, vgap4 - 12), "step4 摆豆区", stop_y=stop_y4)
+                   - sc.mm_to_px(S5_FOOTER, page["dpi"]) - 2)
+        check_gap_clean(proj / "step5" / "final-sheet.png", bead_pieces,
+                        max(8, vgap4 - 12), "step5 摆豆区", stop_y=stop_y4)
     return r
 
 
@@ -918,12 +987,14 @@ def verify_degrade_and_gates():
     r = run_step2(empty, SETTINGS)
     check(r.get("ok") is False and "步骤1" in str(r.get("error")),
           "step2 无 model.json → 提示需要步骤1", str(r.get("error"))[:100])
-    r = run_step3(empty, SETTINGS)
+    r = run_step3_seq(empty, SETTINGS)
     check(r.get("ok") is False and "步骤2" in str(r.get("error")),
           "step3 无 parts.json → 提示需要步骤2", str(r.get("error"))[:100])
-    r = run_step4(empty, SETTINGS)
+    r = run_step4_sheet(empty, SETTINGS)
     check(r.get("ok") is False and "步骤2" in str(r.get("error")),
           "step4 无 parts.json → 提示需要步骤2", str(r.get("error"))[:100])
+    r = run_step5_final(empty, SETTINGS)
+    check(r.get("ok") is False, "step5 无产物 → ok:false", str(r.get("error"))[:100])
 
 
 def _free_port():
@@ -975,18 +1046,19 @@ def verify_http():
         check(ready, "临时 server /api/health 就绪", f"port={port}")
         if not ready:
             return
-        for step in (2, 3, 4):
+        for step in (2, 3, 4, 5):
             st, res = _http(port, "POST", f"/api/project/{pid}/step/{step}", {}, timeout=600)
             check(st == 200 and res.get("ok") is True,
                   f"HTTP 运行 step{step} ok", str(res.get("error") or "")[:200])
         st, pd = _http(port, "GET", f"/api/project/{pid}/parts")
         check(st == 200 and bool((pd.get("parts") or {}).get("decomp")),
               "HTTP /parts 含 v2 decomp")
-        for rel in ("step2/assembled_model.json", "step3/parts-sheet.pdf",
-                    "step4/final-sheet.pdf", "step4/legend.json"):
+        for rel in ("step2/assembled_model.json", "step3/sequence.json",
+                    "step3/sequence-sheet.pdf", "step4/parts-sheet.pdf",
+                    "step5/final-sheet.pdf", "step5/legend.json"):
             st, raw = _http(port, "GET", f"/api/project/{pid}/artifact/{rel}", raw=True)
             check(st == 200 and len(raw) > 500, f"HTTP 下载 {rel}", f"{st} {len(raw)}B")
-        st, raw = _http(port, "GET", f"/api/project/{pid}/artifact/step4/legend.json",
+        st, raw = _http(port, "GET", f"/api/project/{pid}/artifact/step5/legend.json",
                         raw=True)
         if st == 200:
             legend = json.loads(raw)
@@ -1022,13 +1094,17 @@ def run_chain(name: str, model_src: Path, palette_src: Path = None,
           f"体素={len(model['voxels'])} 色={model['stats'].get('colors_used')}")
     r2 = verify_step2(proj, model, settings)
     if not r2.get("ok"):
-        return proj, r2, None, None
-    r3 = verify_step3(proj, model, settings)
+        return proj, r2, None, None, None
+    r3 = verify_step3_sequence(proj, model, settings)
+    if not r3.get("ok"):
+        return proj, r2, r3, None, None
     step4_settings = dict(settings)
+    r4 = verify_step4_sheet(proj, model, step4_settings)
+    step5_settings = dict(settings)
     if blender:
-        step4_settings["render_engine"] = "blender"
-    r4 = verify_step4(proj, model, step4_settings)
-    return proj, r2, r3, r4
+        step5_settings["render_engine"] = "blender"
+    r5 = verify_step5_final(proj, model, step5_settings)
+    return proj, r2, r3, r4, r5
 
 
 def ensure_cube_fixture() -> Path:
@@ -1094,7 +1170,7 @@ def main() -> int:
         return 1
     global BOOKKEEPING_PROJECT
     fixture_palette = FIXTURE_MODEL.parents[1] / "palette.json"
-    proj, r2, r3, r4 = run_chain("v2-fixture", FIXTURE_MODEL,
+    proj, r2, r3, r4, r5 = run_chain("v2-fixture", FIXTURE_MODEL,
                                  palette_src=fixture_palette if fixture_palette.exists() else None,
                                  settings=SETTINGS, blender=args.blender)
     BOOKKEEPING_PROJECT = proj
@@ -1122,7 +1198,7 @@ def main() -> int:
         seen_sizes.add(key)
         pid = model_path.parents[1].name
         try:
-            proj_r, r2r, r3r, r4r = run_chain(
+            proj_r, r2r, r3r, r4r, r5r = run_chain(
                 f"real-{pid}", model_path,
                 model_path.parents[1] / "palette.json", settings=SETTINGS)
             all_products[str(proj_r)] = collect_products(proj_r)
@@ -1161,10 +1237,12 @@ def main() -> int:
 def collect_products(proj: Path) -> list:
     products = []
     for rel in ("step2/parts.json", "step2/exploded.json", "step2/parts-preview.png",
-                "step3/parts-sheet.png", "step3/parts-sheet.pdf", "step3/layout.json",
-                "step4/final-sheet.png", "step4/final-sheet.pdf", "step4/legend.json",
-                "step4/views/front.png", "step4/views/right.png", "step4/views/top.png",
-                "step4/views/iso.png", "step4/views/exploded.png"):
+                "step3/sequence.json", "step3/sequence-sheet.png", "step3/sequence-sheet.pdf",
+                "step3/stage_01.png", "step3/stage_12.png",
+                "step4/parts-sheet.png", "step4/parts-sheet.pdf", "step4/layout.json",
+                "step5/final-sheet.png", "step5/final-sheet.pdf", "step5/legend.json",
+                "step5/views/front.png", "step5/views/right.png", "step5/views/top.png",
+                "step5/views/iso.png", "step5/views/exploded.png"):
         path = proj / rel
         if path.exists():
             products.append(path)

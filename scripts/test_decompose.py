@@ -297,6 +297,74 @@ def run_fixture(name: str, path: Path, deep: bool) -> dict:
     check(f"{label}: decomp.comb 统计存在且 pairs≥4", (decomp.get("comb") or {}).get("pairs", 0) >= 4, str(decomp.get("comb")))
     check(f"{label}: 装配步骤写明梳齿对齐", any("梳齿" in (st.get("text") or "") or "齿" in (st.get("text") or "")
                                                   for st in res.get("assembly") or []))
+    # v6：物理可行装配顺序（反向拆卸法）
+    seq = decomp.get("sequence") or {}
+    seq_order = list(seq.get("order") or [])
+    seq_dirs = seq.get("insert_dir") or {}
+    all_ids = {p["id"] for p in parts}
+    check(f"{label}: sequence.order 覆盖全件恰好一次",
+          len(seq_order) == len(parts) and len(set(seq_order)) == len(parts) and set(seq_order) == all_ids,
+          f"order={len(seq_order)} parts={len(parts)}")
+    check(f"{label}: sequence.feasible=true 且无 blocked",
+          seq.get("feasible") is True and not (seq.get("removal_check") or {}).get("blocked"),
+          str(seq.get("removal_check", {}).get("blocked") or seq.get("validation")))
+    check(f"{label}: sequence.validation.no_collision=true", (seq.get("validation") or {}).get("no_collision") is True)
+    check(f"{label}: validation.insertion_ok 与 sequence 自洽",
+          validation.get("insertion_ok") is True and (seq.get("validation") or {}).get("order_ok") is True)
+    check(f"{label}: 每件 insert_dir 为单位轴向整数",
+          set(seq_dirs) == all_ids and all(
+              isinstance(d, list) and len(d) == 3 and sum(1 for v in d if v != 0) == 1
+              and all(v in (-1, 0, 1) for v in d) for d in seq_dirs.values()),
+          str({k: seq_dirs.get(k) for k in list(seq_dirs)[:3]}))
+    stages = list(seq.get("stages") or [])
+    check(f"{label}: sequence.stages 6–12 段", 6 <= len(stages) <= 12, f"{len(stages)} 段")
+    stage_ids = [x["id"] for st in stages for x in (st.get("parts") or [])]
+    check(f"{label}: stages 覆盖全件且顺序与 order 一致",
+          len(stage_ids) == len(set(stage_ids)) == len(parts) and stage_ids == seq_order,
+          f"stages {len(stage_ids)} vs order {len(seq_order)}")
+    check(f"{label}: 每段有 title/parts/assembled_parts 且累计正确",
+          all(st.get("title") and st.get("parts") and isinstance(st.get("assembled_parts"), list) for st in stages)
+          and stages[-1].get("assembled_parts") and set(stages[-1]["assembled_parts"]) == all_ids)
+    check(f"{label}: sequence.principle 非空", bool(seq.get("principle")))
+    # 独立复核：按 order 的逆序（拆卸）逐件沿 -insert_dir 抽出，扫掠不得与其余件相交
+    remaining = {p["id"]: set(cell_sets[p["id"]]) for p in parts}
+    removal_ok = True
+    bad_step = None
+    dims = (W, D, H)
+    nbr6 = ((1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1))
+    for pid in reversed(seq_order):
+        d = [-v for v in seq_dirs[pid]]  # 抽出方向 = -insert_dir
+        cells = remaining[pid]
+        # 沿 d 平移直到所有格离开包围盒
+        kmax = 0
+        for (x, y, z) in cells:
+            for i, di in enumerate(d):
+                if di > 0:
+                    kmax = max(kmax, dims[i] - (x, y, z)[i])
+                elif di < 0:
+                    kmax = max(kmax, (x, y, z)[i] + 1)
+        hit = None
+        for k in range(1, kmax + 1):
+            for (x, y, z) in cells:
+                pp = (x + d[0] * k, y + d[1] * k, z + d[2] * k)
+                if not (0 <= pp[0] < dims[0] and 0 <= pp[1] < dims[1] and 0 <= pp[2] < dims[2]):
+                    continue
+                for qid, qcells in remaining.items():
+                    if qid != pid and pp in qcells:
+                        hit = (pid, qid, k)
+                        break
+                if hit:
+                    break
+            if hit:
+                break
+        if hit:
+            removal_ok = False
+            bad_step = hit
+            break
+        del remaining[pid]
+    check(f"{label}: 反向拆卸独立复核无碰撞", removal_ok, f"blocked at {bad_step}")
+    print(f"       [seq] order[:8]={seq_order[:8]} stages={len(stages)} feasible={seq.get('feasible')} "
+          f"insertion_ok={validation.get('insertion_ok')}")
     # 结构校验位
     for key in ("coverage_ok", "planar_ok", "connected_ok", "interlock_graph_ok", "projection_ok",
                 "insertion_ok", "strength_ok", "layer_ok", "part_count_ok", "min_beads_ok", "connector_count_ok"):

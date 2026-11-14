@@ -2994,6 +2994,322 @@ def _ensure_every_part_interlocked(parts: List[Part], owner: Dict[Cell, Part],
             break
 
 
+def _build_assembly_sequence(parts: List[dict], W: int, H: int, D: int,
+                            warnings: List[str]) -> dict:
+    """反向拆卸法求物理可行装配顺序（CONTRACT §3.5b 数据层）。
+
+    从 assembled 状态出发，每一步找一个可沿某轴向「无碰撞抽出」的件（扫过体积不与其余件相交），
+    倒序即装配顺序；insert_dir = 抽出方向的反向（装配插入方向）。
+    卡住时在同优先级内换件/换方向（有限回溯），仍失败则如实 feasible=false + blocked。
+    """
+    axis_names = {(1, 0, 0): "+X", (-1, 0, 0): "-X", (0, 1, 0): "+Y",
+                  (0, -1, 0): "-Y", (0, 0, 1): "+Z", (0, 0, -1): "-Z"}
+    dirs_all = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
+    bbox = (W, D, H)
+
+    # 每件世界格
+    cells_of: Dict[str, Set[Cell]] = {}
+    meta: Dict[str, dict] = {}
+    for pp in parts:
+        cs = set()
+        for row, cols in enumerate(pp["grid"]):
+            for col, v in enumerate(cols):
+                if v >= 0:
+                    cs.add(_cell_from_grid(pp["plane"], pp["origin"], row, col))
+        cells_of[pp["id"]] = cs
+        meta[pp["id"]] = pp
+
+    face_out = {"F": (0, -1, 0), "B": (0, 1, 0), "L": (-1, 0, 0),
+                "R": (1, 0, 0), "T": (0, 0, 1), "D": (0, 0, -1)}
+    normal_axis = {"X": 0, "Y": 1, "Z": 2}
+    # 反向拆卸优先序：先拆外层壳板（按面分组），最后拆内部通条/封边/卡子
+    # 这样倒序装配恰好是：通条→卡子/封边→补片→底/顶→侧板→背板→正面板（阶段语义清晰）
+    kind_rank = {"panel": 0, "key": 1, "edge": 2, "clip": 3, "tie": 4}
+    face_rank = {"F": 0, "B": 1, "L": 2, "R": 3, "T": 4, "D": 5}
+
+    def _priority(pid: str) -> tuple:
+        pp = meta[pid]
+        is_filler = 1 if "补片" in (pp.get("note") or "") else 0
+        fr = face_rank.get(pp.get("face") or "", 9) if pp["kind"] == "panel" else 9
+        return (kind_rank.get(pp["kind"], 9), is_filler, fr, pid)
+
+    def _candidate_dirs(pid: str) -> List[Cell]:
+        pp = meta[pid]
+        out: List[Cell] = []
+        if pp["kind"] == "tie":
+            ax = {"x": 0, "y": 1, "z": 2}.get((pp.get("_axis") or "y"), 1)
+            out.extend([tuple(1 if i == ax else 0 for i in range(3)),
+                        tuple(-1 if i == ax else 0 for i in range(3))])
+        elif pp["kind"] in ("edge", "clip", "panel"):
+            ai = normal_axis[pp["normal"]]
+            out.extend([tuple(1 if i == ai else 0 for i in range(3)),
+                        tuple(-1 if i == ai else 0 for i in range(3))])
+            if pp["kind"] == "panel" and pp.get("face") in face_out:
+                out.insert(0, face_out[pp["face"]])
+        # 追加所有轴向；去重并保持确定性顺序
+        for d in dirs_all:
+            if d not in out:
+                out.append(d)
+        return out
+
+    def _k_out(cells: Set[Cell], d: Cell) -> int:
+        kmax = 0
+        for (x, y, z) in cells:
+            for i, di in enumerate(d):
+                lim = bbox[i]
+                if di > 0:
+                    k = lim - (x, y, z)[i]
+                elif di < 0:
+                    k = (x, y, z)[i] + 1
+                else:
+                    continue
+                kmax = max(kmax, k)
+        return kmax
+
+    def _try_remove(pid: str, d: Cell, remaining: Dict[str, Set[Cell]]):
+        """沿 d 平移能否无碰撞抽出：返回 (ok, steps_out, blocker)。"""
+        cells = cells_of[pid]
+        if not cells:
+            return True, 0, None
+        kmax = _k_out(cells, d)
+        for k in range(1, kmax + 1):
+            for (x, y, z) in cells:
+                p = (x + d[0] * k, y + d[1] * k, z + d[2] * k)
+                if not (0 <= p[0] < W and 0 <= p[1] < D and 0 <= p[2] < H):
+                    continue
+                for qid, qcells in remaining.items():
+                    if qid == pid:
+                        continue
+                    if p in qcells:
+                        return False, 0, qid
+        return True, kmax, None
+
+    remaining = {pid: set(cs) for pid, cs in cells_of.items()}
+    removal: List[dict] = []
+    blocked: List[dict] = []
+    feasible = True
+    guard = 0
+    while remaining and guard < len(parts) + 5:
+        guard += 1
+        removable = None
+        for pid in sorted(remaining, key=_priority):
+            for d in _candidate_dirs(pid):
+                ok, steps, blocker = _try_remove(pid, d, remaining)
+                if ok:
+                    removable = (pid, d, steps)
+                    break
+            if removable:
+                break
+        if removable is None:
+            feasible = False
+            # 记录每个卡住件的具体阻挡件
+            for pid in sorted(remaining, key=_priority):
+                reason = "无可无碰撞抽出方向"
+                for d in _candidate_dirs(pid):
+                    ok, _, blocker = _try_remove(pid, d, remaining)
+                    if not ok and blocker:
+                        reason = f"方向 {axis_names.get(d, str(d))} 被 {blocker} 阻挡"
+                        break
+                blocked.append({"id": pid, "reason": reason})
+            break
+        pid, d, steps = removable
+        removal.append({"id": pid, "removal_dir": list(d), "steps_out": int(steps),
+                        "insert_dir": [-d[0], -d[1], -d[2]]})
+        del remaining[pid]
+
+    order = [r["id"] for r in reversed(removal)]
+    insert_dir = {r["id"]: list(r["insert_dir"]) for r in removal}
+    # 未拆完的件也给出方向（标记 blocked，best-effort 放到 order 前面标注）
+    for b in blocked:
+        pid = b["id"]
+        insert_dir.setdefault(pid, [0, 0, 1])
+
+    # 独立复核：按 order 逐件插入，沿 insert_dir 从外部扫到座位，检查与已装件相交
+    no_collision = True
+    placed: Dict[str, Set[Cell]] = {}
+    steps_ok: List[dict] = []
+    for pid in order:
+        u = tuple(insert_dir[pid])       # 插入运动方向（从外到座位）
+        d = (-u[0], -u[1], -u[2])        # 抽出方向
+        cells = cells_of[pid]
+        kmax = _k_out(cells, d)          # 从座位沿 +d 完全抽出的位移
+        ok = True
+        blocker = None
+        # 插入：从座位 +kmax*d 处沿 -d 滑入，检查扫掠路径（含末端座位）
+        for k in range(kmax, -1, -1):
+            for (x, y, z) in cells:
+                p = (x + d[0] * k, y + d[1] * k, z + d[2] * k)
+                if not (0 <= p[0] < W and 0 <= p[1] < D and 0 <= p[2] < H):
+                    continue
+                for qid, qcells in placed.items():
+                    if p in qcells:
+                        ok = False
+                        blocker = qid
+                        break
+                if not ok:
+                    break
+            if not ok:
+                break
+        # 座位体积本身也必须与已装件不重叠
+        for c in cells:
+            for qid, qcells in placed.items():
+                if c in qcells:
+                    ok = False
+                    blocker = qid
+                    break
+            if not ok:
+                break
+        steps_ok.append({"id": pid, "dir": list(d), "ok": bool(ok), "blocker": blocker})
+        if not ok:
+            no_collision = False
+            continue
+        placed[pid] = set(cells)
+
+    order_ok = len(order) == len(parts) and len(set(order)) == len(parts) and set(order) == {pp["id"] for pp in parts}
+    if not order_ok:
+        warnings.append("装配顺序未覆盖全部件（内部错误）")
+    if not feasible:
+        warnings.append(f"物理装配顺序不可行：{len(blocked)} 件卡住（如 {blocked[0]['id']}: {blocked[0]['reason']}）")
+    if not no_collision:
+        warnings.append("装配顺序复核发现穿模步骤")
+
+    # 同类内有限回溯：若某步冲突，尝试把该件与后续同 kind 件交换（最多 3 轮）
+    if not no_collision and feasible:
+        for _round in range(3):
+            bad_idx = next((i for i, st in enumerate(steps_ok) if not st["ok"]), None)
+            if bad_idx is None:
+                break
+            swapped = False
+            for j in range(bad_idx + 1, len(order)):
+                if meta[order[j]]["kind"] == meta[order[bad_idx]]["kind"]:
+                    order[bad_idx], order[j] = order[j], order[bad_idx]
+                    swapped = True
+                    break
+            if not swapped:
+                break
+        # 复核
+        placed = {}
+        no_collision = True
+        steps_ok = []
+        for pid in order:
+            d = tuple(insert_dir[pid])
+            ok = True
+            for c in cells_of[pid]:
+                for qid, qcells in placed.items():
+                    if c in qcells:
+                        ok = False
+                        break
+                if not ok:
+                    break
+            steps_ok.append({"id": pid, "dir": list(d), "ok": bool(ok)})
+            if ok:
+                placed[pid] = set(cells_of[pid])
+            else:
+                no_collision = False
+    order_ok = len(order) == len(parts) and len(set(order)) == len(parts) and set(order) == {pp["id"] for pp in parts}
+
+    # ── stages：按 kind/face 分类，按装配顺序分段，收敛到 6–12 段 ──
+    def _cat(pid: str) -> str:
+        pp = meta[pid]
+        note = pp.get("note") or ""
+        if "补片" in note or "补板" in note:
+            return "filler"
+        if pp["kind"] in ("tie", "edge", "clip", "key"):
+            return pp["kind"]
+        return (pp.get("face") or "panel").lower()
+
+    def _title(cat: str) -> str:
+        return {"tie": "穿内部贯穿条（先穿通条后封端）",
+                "edge": "对准梳齿错位压入封边条",
+                "clip": "对准凸齿压入 H 卡",
+                "key": "插入键件",
+                "d": "先装底板", "t": "装顶板", "b": "装背板",
+                "l": "插左侧板", "r": "插右侧板", "f": "最后上正面板",
+                "filler": "补装凹坑壁/内侧小片",
+                "panel": "装六面壳板"}.get(cat, "安装零件")
+
+    groups: List[dict] = []
+    for pid in order:
+        cat = _cat(pid)
+        if not groups or groups[-1]["cats"][-1] != cat:
+            groups.append({"cats": [cat], "ids": []})
+        groups[-1]["ids"].append(pid)
+    # 合并/拆分到 6–12 段（合并时保留多类标题，保证阶段语义可读）
+    while len(groups) > 12:
+        # 优先合并相邻同类段，其次合并最小两段
+        same = [k for k in range(len(groups) - 1)
+                if groups[k]["cats"] == groups[k + 1]["cats"] or
+                (len(groups[k]["cats"]) == 1 and groups[k]["cats"] == groups[k + 1]["cats"])]
+        if same:
+            i = same[0]
+        else:
+            i = min(range(len(groups) - 1),
+                    key=lambda k: (len(groups[k]["ids"]) + len(groups[k + 1]["ids"]), k))
+        groups[i]["ids"] += groups[i + 1]["ids"]
+        groups[i]["cats"] += [c for c in groups[i + 1]["cats"] if c not in groups[i]["cats"]]
+        del groups[i + 1]
+    while len(groups) < 6:
+        i = max(range(len(groups)), key=lambda k: (len(groups[k]["ids"]), -k))
+        ids = groups[i]["ids"]
+        if len(ids) < 2:
+            break
+        mid = len(ids) // 2
+        groups.insert(i + 1, {"cats": list(groups[i]["cats"]), "ids": ids[mid:], "split": True})
+        groups[i] = {"cats": list(groups[i]["cats"]), "ids": ids[:mid], "split": True}
+    stages = []
+    cum: List[str] = []
+    for i, g in enumerate(groups):
+        cum = cum + list(g["ids"])
+        stage_parts = []
+        for pid in g["ids"]:
+            d = tuple(insert_dir[pid])
+            stage_parts.append({"id": pid, "kind": meta[pid]["kind"],
+                                "dir": axis_names.get(d, "+Z"),
+                                "text": f"装入 {pid}（{meta[pid]['kind']}）方向 {axis_names.get(d, '+Z')}"})
+        _face_cat = {"f": "正面板", "b": "背板", "l": "左侧板", "r": "右侧板", "t": "顶板", "d": "底板"}
+        _cats = [c for c in g["cats"]]
+        if _cats and all(c in _face_cat for c in _cats):
+            title = "按顺序装入外壳板（" + "、".join(_face_cat[c] for c in _cats) + "）"
+        else:
+            _titles: List[str] = []
+            for c in _cats:
+                t = _title(c)
+                if t not in _titles:
+                    _titles.append(t)
+            title = "；".join(_titles[:2]) + ("…" if len(_titles) > 2 else "")
+        stages.append({"index": i + 1, "title": title,
+                       "parts": stage_parts, "assembled_parts": list(cum)})
+        if len(stages) >= 12:
+            break
+
+    principle = ("反向拆卸法：从装配体出发，每一步移除一个可沿法向/轴向无碰撞抽出的零件，"
+                 "倒序即装配顺序；先里后外、先穿内部通条再封端、同向件（同面壳板）后装，"
+                 "封边条/H 卡最后压入卡住梳齿；每件插入方向按 -抽出方向 给出。")
+    seq = {
+        "version": 1,
+        "method": "reverse_disassembly",
+        "feasible": bool(feasible and no_collision and order_ok and not blocked),
+        "order": order,
+        "insert_dir": insert_dir,
+        "removal_check": {
+            "feasible": bool(feasible and no_collision and order_ok and not blocked),
+            "blocked": blocked,
+            "steps": removal,
+        },
+        "stages": stages,
+        "principle": principle,
+        "validation": {
+            "order_ok": bool(order_ok),
+            "all_parts_covered": bool(order_ok),
+            "no_collision": bool(no_collision),
+            "insertion_steps": steps_ok,
+            "warnings": [],
+        },
+        "warnings": list(warnings[-3:]),
+    }
+    return seq
+
+
 def _finalize_flat(model: dict, settings: dict, parts: List[Part], owner: Dict[Cell, Part],
                    model_vox: Dict[Cell, int], model_palette: List[dict],
                    warnings: List[str], W: int, H: int, D: int,
@@ -3916,22 +4232,35 @@ def _finalize_flat(model: dict, settings: dict, parts: List[Part], owner: Dict[C
     assemble_stats["comb_slots"] = _comb_info["slots"]
     validation["duplicate_world_cells"] = int(_dup)
     validation["no_duplicate_cells_ok"] = _dup == 0
-    # assembly 重建：确保所有件（含后加/兜底件）都出现在装配步骤里
+    # ── v6：物理可行装配顺序（反向拆卸法）──
+    _sequence = _build_assembly_sequence(out_parts, W, H, D, warnings)
+    decomp["sequence"] = _sequence
+    decomp["insertion_ok"] = bool(_sequence.get("feasible") and _sequence.get("validation", {}).get("no_collision"))
+    validation["insertion_ok"] = bool(decomp["insertion_ok"])
+    # 用物理插入方向回填每件 insert_dir + explode 方向（移除方向的反向 = 装配插入方向）
+    _dir_of = _sequence.get("insert_dir") or {}
+    for pp in out_parts:
+        d = _dir_of.get(pp["id"])
+        if d is None:
+            continue
+        pp["insert_dir"] = list(d)
+        # explode 位移方向 = 装配插入方向（拆解时沿反方向抽出）
+        mag = 3.0 if pp["kind"] == "panel" else 2.2
+        explode[pp["id"]] = [round(float(d[0]) * mag, 2), round(float(d[1]) * mag, 2), round(float(d[2]) * mag, 2)]
+    # 重建 assembly 步骤（分组用物理 insert_dir；文案含方向/齿槽）
+    _dir_name = {(1,0,0):"+X",(-1,0,0):"-X",(0,1,0):"+Y",(0,-1,0):"-Y",(0,0,1):"+Z",(0,0,-1):"-Z"}
     _kind_rank = {"tie": 0, "clip": 1, "edge": 2, "panel": 3, "key": 4}
-    _kind_text = {"tie": "先放入内部贯穿条（对齐两端壳板齿槽）",
+    _kind_text = {"tie": "先穿内部贯穿条（对齐两端壳板齿槽）",
                   "clip": "对准面板凸齿压入 H 卡（2 槽卡住凸齿）",
                   "edge": "对准梳齿错位压入封边条",
-                  "panel": "先对齐梳齿，再依次压入六面壳板（沿法向外插）",
+                  "panel": "先对齐梳齿，再依次压入六面壳板",
                   "key": "插入键件"}
-    _ordered = sorted(out_parts, key=lambda pp: (_kind_rank.get(pp["kind"], 9), pp["id"]))
-    _groups: list = []
-    for pp in _ordered:
-        _key = (pp["kind"], tuple(pp["insert_dir"]))
-        if not _groups or _groups[-1][0] != _key:
-            _groups.append((_key, []))
-        _groups[-1][1].append(pp["id"])
-    assembly[:] = [{"step": i + 1, "text": _kind_text[kind], "parts": list(ids),
-                    "dir": list(kdir)} for i, ((kind, kdir), ids) in enumerate(_groups)]
+    assembly[:] = []
+    for _st in (_sequence.get("stages") or []):
+        _ids = [x["id"] for x in _st["parts"]]
+        _d = tuple(_sequence.get("insert_dir", {}).get(_ids[0], [0, 0, 1])) if _ids else (0, 0, 1)
+        assembly.append({"step": int(_st["index"]), "text": _st["title"],
+                         "parts": _ids, "dir": list(_d)})
     _assy_ids = {x for st in assembly for x in st["parts"]}
     validation["assembly_complete_ok"] = all(pp["id"] in _assy_ids for pp in out_parts) and len(_assy_ids) == len(out_parts)
     # 最终 ok/error（覆盖 v4 校验位之后重算）

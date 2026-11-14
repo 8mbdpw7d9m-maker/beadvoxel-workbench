@@ -63,15 +63,17 @@ PAPER_SIZES_MM = {
 STEP_MODULES = {
     1: ("pipeline.model_build", "run_step1"),
     2: ("pipeline.parts_build", "run_step2"),
-    3: ("pipeline.sheet_parts", "run_step3"),
-    4: ("pipeline.sheet_final", "run_step4"),
+    3: ("pipeline.sequence_build", "run_step3"),
+    4: ("pipeline.sheet_parts", "run_step4"),
+    5: ("pipeline.sheet_final", "run_step5"),
 }
 
 STEP_TITLES = {
     1: "原图 → 3D 立体模型",
     2: "3D 拆件 / 爆炸图",
-    3: "零件排版图",
-    4: "标准拼豆总图",
+    3: "拼接顺序图",
+    4: "零件排版图",
+    5: "标准拼豆总图",
 }
 
 

@@ -323,12 +323,12 @@ def compute_regions(page: dict) -> dict:
     }
 
 
-def compute_view_boxes(regions: dict, model_size: dict) -> dict:
-    """把上部视图区切成 3 列 + 底部装配条，返回各框与文字标签区（像素）。"""
+def compute_view_boxes(regions: dict, model_size: dict, strip_extra_mm: float = 0) -> dict:
+    """把上部视图区切成 3 列 + 底部装配条（可追加「拼接顺序摘要」条），返回各框与文字标签区。"""
     dpi = regions["dpi"]
     mm = regions["mm"]
     views = regions["views"]
-    strip_h = mm(ASSEMBLY_STRIP_MM)
+    strip_h = mm(ASSEMBLY_STRIP_MM + strip_extra_mm)
     g = mm(3)
     label_h = mm(5.5)
     vh = views["y1"] - views["y0"] - strip_h - mm(2)
@@ -670,7 +670,7 @@ def _draw_header(draw, page, regions, project, model_size, stats, parts_doc):
     title_font = sc.load_font(48, bold=True)
     sub_font = sc.load_font(21)
     info_font = sc.load_font(20)
-    draw.text((m, m + mm(1)), f"{project} · 立体拼豆总图（v5 单平面壳板 + 交错梳齿）",
+    draw.text((m, m + mm(1)), f"{project} · 立体拼豆总图（步骤5 · v5 单平面壳板 + 交错梳齿）",
               font=title_font, fill=INK)
     size = model_size
     kinds = stats.get("kinds") or {}
@@ -721,6 +721,38 @@ def _exploded_axes(exploded: dict) -> str:
                 signs.add(axis + ("+" if v > 0 else "-"))
     order = {"X+": 0, "X-": 1, "Y+": 2, "Y-": 3, "Z+": 4, "Z-": 5}
     return "/".join(sorted(signs, key=lambda x: order.get(x.replace("-", "-"), 9)))
+
+
+def _draw_sequence_band(img, draw, box, sequence_doc, stages, dpi):
+    """步骤5：拼接顺序摘要带（前 3 阶段缩略 + 指向步骤3 的说明）。"""
+    mm = lambda v: sc.mm_to_px(v, dpi)  # noqa: E731
+    x0, y0, x1, y1 = box["x0"], box["y0"], box["x1"], box["y1"]
+    draw.rectangle([x0, y0, x1, y1], fill=(250, 247, 241), outline=(208, 196, 180), width=2)
+    title_font = sc.load_font(17, bold=True)
+    small = sc.load_font(13)
+    draw.text((x0 + mm(2), y0 + mm(0.8)), "拼接顺序摘要（完整顺序见步骤3 拼接顺序图）：",
+              font=title_font, fill=(54, 42, 30))
+    total = len(sequence_doc.get("order") or [])
+    stages_n = len(sequence_doc.get("stages") or [])
+    draw.text((x1 - mm(2), y0 + mm(1.0)),
+              f"{total} 步 / {stages_n} 阶段 · 顺序 {'可行 √' if sequence_doc.get('feasible') else '有风险 ×'}",
+              font=small, fill=(96, 80, 64), anchor="ra")
+    avail_h = y1 - y0 - mm(5.5)
+    avail_w = x1 - x0 - mm(4)
+    cell_w = avail_w // 3
+    for idx, item in enumerate(stages[:3]):
+        im = Image.open(item["path"])
+        scale = min((cell_w - mm(4)) / im.size[0], avail_h / im.size[1])
+        tw, th = max(1, int(im.size[0] * scale)), max(1, int(im.size[1] * scale))
+        px = x0 + mm(2) + idx * cell_w + (cell_w - mm(4) - tw) // 2
+        py = y0 + mm(4.2)
+        img.paste(im.resize((tw, th), Image.LANCZOS), (px, py))
+        draw.rectangle([px, py, px + tw - 1, py + th - 1], outline=(206, 194, 178), width=1)
+        stage = item["stage"]
+        ids = "/".join(p["id"] for p in (stage.get("parts") or [])[:3])
+        draw.text((x0 + mm(2) + idx * cell_w + mm(1), y1 - mm(1.2)),
+                  f"阶段{stage.get('index'):02d} {stage.get('title', '')}：{ids}",
+                  font=small, fill=(96, 80, 64))
 
 
 def _draw_assembly_strip(draw, box, exploded, parts_by_id, dpi):
@@ -948,7 +980,7 @@ def _try_blender_views(project_dir: Path, views: list, settings: dict, warnings:
             return None
         model_path = project_dir / "step1" / "model.json"
         parts_path = project_dir / "step2" / "parts.json"
-        out_dir = project_dir / "step4" / "views"
+        out_dir = project_dir / "step5" / "views"
         result = blender_conn.render_views(str(model_path), str(parts_path), str(out_dir),
                                            views=list(views)) or {}
         if not result.get("ok"):
@@ -972,10 +1004,10 @@ def _try_blender_views(project_dir: Path, views: list, settings: dict, warnings:
 # ---------------------------------------------------------------------------
 
 
-def run_step4(project_dir, settings: dict = None) -> dict:
+def run_step5(project_dir, settings: dict = None) -> dict:
     start = time.time()
     project_dir = Path(project_dir)
-    step_dir = project_dir / "step4"
+    step_dir = project_dir / "step5"
     views_dir = step_dir / "views"
     warnings = []
     log = []
@@ -983,7 +1015,7 @@ def run_step4(project_dir, settings: dict = None) -> dict:
     def finish(result):
         result["duration_ms"] = int((time.time() - start) * 1000)
         try:
-            sc.write_text(step_dir / "step4.log",
+            sc.write_text(step_dir / "step5.log",
                           "\n".join(log + ["", f"[done] ok={result.get('ok')} "
                                                f"duration_ms={result['duration_ms']}"]))
         except Exception:
@@ -994,7 +1026,7 @@ def run_step4(project_dir, settings: dict = None) -> dict:
         settings = sc.merge_settings(settings)
         sc.ensure_dir(step_dir)
         sc.ensure_dir(views_dir)
-        log.append(f"step4 start {sc.now_iso()}")
+        log.append(f"step5 start {sc.now_iso()}")
         model, model_path = sc.load_model(project_dir)
         parts_doc, parts_path = sc.load_parts(project_dir)
         if parts_doc is None:
@@ -1009,6 +1041,14 @@ def run_step4(project_dir, settings: dict = None) -> dict:
                            "artifacts": {}, "stats": {}, "warnings": []})
         palette = sc.resolve_palette(model, project_dir)
         model_size = sc.model_size(model)
+        sequence_doc = sc.load_json(project_dir / "step3" / "sequence.json") or {}
+        sequence_stages = []
+        if isinstance(sequence_doc, dict):
+            for st in (sequence_doc.get("stages") or [])[:3]:
+                img_rel = st.get("image") or ""
+                img_path = project_dir / img_rel
+                if img_path.is_file():
+                    sequence_stages.append({"stage": st, "path": img_path})
         exploded = sc.load_json(project_dir / "step2" / "exploded.json")
         if not isinstance(exploded, dict):
             warnings.append("缺少 step2/exploded.json，已按 parts.json 重建爆炸位移")
@@ -1123,7 +1163,9 @@ def run_step4(project_dir, settings: dict = None) -> dict:
                                       settings.get("paper_orientation"), settings.get("dpi"), settings)
         page = paper
         regions = compute_regions(page)
-        view_boxes = compute_view_boxes(regions, model_size)
+        has_seq_band = bool(sequence_stages)
+        view_boxes = compute_view_boxes(regions, model_size,
+                                        strip_extra_mm=13 if has_seq_band else 0)
         log.append(f"paper={page['name']} {page['w_mm']}x{page['h_mm']}mm "
                    f"px={page['w_px']}x{page['h_px']}")
 
@@ -1220,6 +1262,11 @@ def run_step4(project_dir, settings: dict = None) -> dict:
                               selected=label_sel)
         _draw_assembly_strip(draw, view_boxes["assembly_strip"], exploded,
                              {p.get("id"): p for p in parts}, page["dpi"])
+        if has_seq_band:
+            strip = view_boxes["assembly_strip"]
+            band = {"x0": strip["x0"], "y0": strip["y1"] - sc.mm_to_px(13, page["dpi"]),
+                    "x1": strip["x1"], "y1": strip["y1"]}
+            _draw_sequence_band(img, draw, band, sequence_doc, sequence_stages, page["dpi"])
 
         # 中部摆豆区
         bead = regions["bead"]
@@ -1380,7 +1427,7 @@ def run_step4(project_dir, settings: dict = None) -> dict:
                 "block": [bead_plan["block_w"], bead_plan["block_h"]],
                 "pieces": _bead_piece_rects(bead_plan),
             },
-            "views": {name: f"step4/views/{name}.png" for name in view_files},
+            "views": {name: f"step5/views/{name}.png" for name in view_files},
             "exploded_labels": exploded_labels,
             "bead_groups": [{"key": g.get("key"), "label": g.get("label"),
                              "count": g.get("count")} for g in (bead_plan.get("groups") or [])],
@@ -1390,11 +1437,11 @@ def run_step4(project_dir, settings: dict = None) -> dict:
         sc.save_json(step_dir / "legend.json", legend_doc)
 
         artifacts = {
-            "png": "step4/final-sheet.png",
-            "pdf": "step4/final-sheet.pdf",
-            "legend": "step4/legend.json",
-            "views": "step4/views/front.png",
-            "view_files": {name: f"step4/views/{name}.png" for name in view_files},
+            "png": "step5/final-sheet.png",
+            "pdf": "step5/final-sheet.pdf",
+            "legend": "step5/legend.json",
+            "views": "step5/views/front.png",
+            "view_files": {name: f"step5/views/{name}.png" for name in view_files},
         }
         if blender_outputs:
             artifacts["blender"] = blender_outputs
@@ -1573,3 +1620,9 @@ def _draw_bead_plan(img, draw, plan, palette):
     for card, rect in zip(plan["layouts"], _bead_piece_rects(plan)):
         card.draw(draw, rect["x"], rect["y"], palette)
     _draw_bead_groups(draw, plan)
+
+
+# 兼容别名（旧名；产物仍写 step5/）
+def run_step4(project_dir, settings: dict = None) -> dict:
+    """已迁移为步骤5 标准总图；旧调用走别名。"""
+    return run_step5(project_dir, settings)

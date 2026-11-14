@@ -7,7 +7,7 @@
   放不下时自动升档纸幅 A3→A2→A1 并写 warnings；
 - 单页 PDF，纸幅准确，页脚标注「按 100% 打印」，附 0–10 格校准尺。
 
-产物：step3/parts-sheet.png、step3/parts-sheet.pdf、step3/layout.json
+产物：step4/parts-sheet.png、step4/parts-sheet.pdf、step4/layout.json
 """
 
 from __future__ import annotations
@@ -232,17 +232,17 @@ def _render_sheet(parts, palette, symbols, layout, settings, page, warnings, tit
     return img
 
 
-def run_step3(project_dir, settings: dict = None) -> dict:
+def run_step4(project_dir, settings: dict = None) -> dict:
     start = time.time()
     project_dir = Path(project_dir)
-    step_dir = project_dir / "step3"
+    step_dir = project_dir / "step4"
     warnings = []
     log = []
 
     def finish(result):
         result["duration_ms"] = int((time.time() - start) * 1000)
         try:
-            sc.write_text(step_dir / "step3.log",
+            sc.write_text(step_dir / "step4.log",
                           "\n".join(log + ["", f"[done] ok={result.get('ok')} "
                                                f"duration_ms={result['duration_ms']}"]))
         except Exception:
@@ -252,7 +252,7 @@ def run_step3(project_dir, settings: dict = None) -> dict:
     try:
         settings = sc.merge_settings(settings)
         sc.ensure_dir(step_dir)
-        log.append(f"step3 start {sc.now_iso()}")
+        log.append(f"step4 start {sc.now_iso()}")
         parts_doc, parts_path = sc.load_parts(project_dir)
         if parts_doc is None:
             return finish({"ok": False, "error": "需要先完成步骤2（缺少 step2/parts.json）",
@@ -307,7 +307,7 @@ def run_step3(project_dir, settings: dict = None) -> dict:
         model_beads = int(pstats.get("beads_model") or shell_beads)
         hollow = int(decomp.get("hollow_removed") or pstats.get("hollow_removed") or 0)
         planes = sorted({str(p.get("plane")) for p in parts})
-        title = "零件排版图 · v5 单平面壳板 + 交错梳齿（单页）"
+        title = "步骤4 · 零件排版图 · v5 单平面壳板 + 交错梳齿（单页）"
         hollow_txt = (f" · 挖空中空 {hollow} 颗" if hollow else "")
         comb = pstats.get("comb") or {}
         inference = sc.inferred_views_note(model)
@@ -420,9 +420,9 @@ def run_step3(project_dir, settings: dict = None) -> dict:
             "ok": True,
             "error": None,
             "artifacts": {
-                "png": "step3/parts-sheet.png",
-                "pdf": "step3/parts-sheet.pdf",
-                "layout": "step3/layout.json",
+                "png": "step4/parts-sheet.png",
+                "pdf": "step4/parts-sheet.pdf",
+                "layout": "step4/layout.json",
             },
             "stats": {
                 "parts_total": len(parts),
@@ -460,3 +460,9 @@ def _check_placement(rects, page, margin_px=118):
             if x1 < x2 + w2 and x2 < x1 + w1 and y1 < y2 + h2 and y2 < y1 + h1:
                 problems.append(f"重叠 #{i} 与 #{j}")
     return {"ok": not problems, "problems": problems[:8]}
+
+
+# 兼容别名（旧名；产物仍写 step4/）
+def run_step3(project_dir, settings: dict = None) -> dict:
+    """已迁移为步骤4 零件排版图；旧调用走别名。"""
+    return run_step4(project_dir, settings)

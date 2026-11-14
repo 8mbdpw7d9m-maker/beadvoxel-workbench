@@ -5,7 +5,7 @@
  * 数据结构以 CONTRACT.md 为准：
  *  - 步骤 1 产物 model.json：3.4
  *  - 步骤 2 产物 parts.json / exploded.json：3.5 / 3.6
- *  - 步骤 3/4 产物 layout.json / legend.json：3.7 / 3.8
+ *  - 步骤 3 产物 sequence.json：3.5b；步骤 4/5 产物 layout.json / legend.json。
  *
  * 渲染坐标约定（与数据坐标的映射，全局唯一）：
  *   数据 (x, y, z)：x 右、y 前→后（深度）、z 上
@@ -46,13 +46,13 @@ export const SOURCE_ROLES = [
 
 export const SOURCE_ROLE_MAP = Object.fromEntries(SOURCE_ROLES.map((r) => [r.role, r]));
 
-/** 四个步骤的展示信息（与 CONTRACT.md 3.1 / 6 一致）。 */
+/** 五个步骤的展示信息（CONTRACT §6；步骤3 为拼接顺序图）。 */
 export const STEPS = [
   {
     n: 1,
     title: '原图 → 3D 立体模型',
     short: '3D 建模',
-    sub: '去背景 · 调色板量化 · 浮雕深度',
+    sub: '去背景 · 调色板量化 · 浮雕/三视图',
     desc: '把角色原画量化为整数体素 3D 模型，可旋转缩放预览，并导出 MagicaVoxel .vox。',
   },
   {
@@ -64,13 +64,20 @@ export const STEPS = [
   },
   {
     n: 3,
+    title: '拼接顺序图',
+    short: '顺序',
+    sub: '先拼哪个 · 插入方向 · 物理不可穿透',
+    desc: '按物理不可穿透的反向拆卸法计算装配顺序：每一步装入哪些件、从哪个方向插入、已装进度。',
+  },
+  {
+    n: 4,
     title: '零件排版图',
     short: '排版',
     sub: '单页 PDF · 货架装箱 · 100% 打印',
     desc: '把所有零件排在一张纸上，标注件号、尺寸、孔位与每格色号。',
   },
   {
-    n: 4,
+    n: 5,
     title: '标准拼豆总图',
     short: '总图',
     sub: '三视图 · 爆炸 · 摆豆区 · 色号用量',
@@ -104,15 +111,49 @@ export const DEFAULT_SETTINGS = {
   top_flip: false,
 };
 
-/** 每步前置步骤（步骤 1 无前置，但需要已上传原图）。 */
-export const PREREQ = { 1: null, 2: 1, 3: 2, 4: 2 };
+/** 每步前置步骤（步骤 1 无前置，但需要已上传原图）：3←2，4←3，5←4。 */
+export const PREREQ = { 1: null, 2: 1, 3: 2, 4: 3, 5: 4 };
 
 /** 契约里 step1..4 的 artifacts key 约定（后端没给 artifacts 时的兜底路径）。 */
 export const DEFAULT_ARTIFACTS = {
   1: { model: 'step1/model.json', front: 'step1/front.png', vox: 'step1/model.vox', stats: 'step1/stats.json' },
   2: { parts: 'step2/parts.json', exploded: 'step2/exploded.json', preview: 'step2/parts-preview.png' },
-  3: { png: 'step3/parts-sheet.png', pdf: 'step3/parts-sheet.pdf', layout: 'step3/layout.json' },
-  4: { png: 'step4/final-sheet.png', pdf: 'step4/final-sheet.pdf', legend: 'step4/legend.json', views: 'step4/views/' },
+  3: { png: 'step3/sequence-sheet.png', pdf: 'step3/sequence-sheet.pdf', sequence: 'step3/sequence.json' },
+  4: { png: 'step4/parts-sheet.png', pdf: 'step4/parts-sheet.pdf', layout: 'step4/layout.json' },
+  5: { png: 'step5/final-sheet.png', pdf: 'step5/final-sheet.pdf', legend: 'step5/legend.json', views: 'step5/views' },
+};
+
+/**
+ * 产物 key 归一化：兼容后端不同命名（如 sequence / json、layout / 路径后缀），
+ * artifactsForStep 会输出规范 key，UI 统一按规范 key 读取。
+ */
+const ARTIFACT_ALIASES = {
+  1: {
+    model: { keys: ['model'], suffixes: ['model.json'] },
+    front: { keys: ['front'], suffixes: ['front.png'] },
+    vox: { keys: ['vox'], suffixes: ['.vox'] },
+    stats: { keys: ['stats'], suffixes: ['stats.json'] },
+  },
+  2: {
+    parts: { keys: ['parts'], suffixes: ['parts.json'] },
+    exploded: { keys: ['exploded'], suffixes: ['exploded.json'] },
+    preview: { keys: ['preview'], suffixes: ['parts-preview.png'] },
+  },
+  3: {
+    png: { keys: ['png'], suffixes: ['sequence-sheet.png'] },
+    pdf: { keys: ['pdf'], suffixes: ['sequence-sheet.pdf'] },
+    sequence: { keys: ['sequence', 'json', 'sequence_json'], suffixes: ['sequence.json'] },
+  },
+  4: {
+    png: { keys: ['png'], suffixes: ['parts-sheet.png'] },
+    pdf: { keys: ['pdf'], suffixes: ['parts-sheet.pdf'] },
+    layout: { keys: ['layout'], suffixes: ['layout.json'] },
+  },
+  5: {
+    png: { keys: ['png'], suffixes: ['final-sheet.png'] },
+    pdf: { keys: ['pdf'], suffixes: ['final-sheet.pdf'] },
+    legend: { keys: ['legend'], suffixes: ['legend.json'] },
+  },
 };
 
 /** 下载菜单里每种产物的人类可读名。dir=true 的目录型产物不直接下载。 */
@@ -129,11 +170,16 @@ export const ARTIFACT_LABELS = {
     preview: { label: '零件缩略预览 parts-preview.png', ext: 'png' },
   },
   3: {
+    png: { label: '拼接顺序图 PNG', ext: 'png' },
+    pdf: { label: '拼接顺序图 PDF（100% 打印）', ext: 'pdf' },
+    sequence: { label: '顺序数据 sequence.json', ext: 'json' },
+  },
+  4: {
     png: { label: '零件排版图 PNG', ext: 'png' },
     pdf: { label: '零件排版图 PDF（100% 打印）', ext: 'pdf' },
     layout: { label: '排版数据 layout.json', ext: 'json' },
   },
-  4: {
+  5: {
     png: { label: '标准总图 PNG', ext: 'png' },
     pdf: { label: '标准总图 PDF（100% 打印）', ext: 'pdf' },
     legend: { label: '色号表 legend.json', ext: 'json' },
@@ -479,8 +525,8 @@ export function firstIncompleteStep(meta) {
 /** 下游已完成的步骤（用于提示“上游已重跑，下游可能过时”）。 */
 export function doneDownstreamSteps(meta, n) {
   const out = [];
-  for (let m = n + 1; m <= 4; m += 1) {
-    if (getStatus(meta, m) === 'done') out.push(m);
+  for (const step of STEPS) {
+    if (step.n > n && getStatus(meta, step.n) === 'done') out.push(step.n);
   }
   return out;
 }
@@ -846,6 +892,129 @@ export function explodeShift(explodedDoc, partId, t = 1) {
   });
 }
 
+/** 拼接顺序方向（±X/±Y/±Z）中文提示。 */
+export const SEQUENCE_DIR_LABELS = {
+  '+X': '右（+X）',
+  '-X': '左（-X）',
+  '+Y': '后（+Y）',
+  '-Y': '前（-Y）',
+  '+Z': '上（+Z）',
+  '-Z': '下（-Z）',
+};
+
+export function sequenceDirLabel(dir) {
+  const key = String(dir == null ? '' : dir).trim().toUpperCase();
+  return SEQUENCE_DIR_LABELS[key] || (key || '—');
+}
+
+/**
+ * 归一化 step3/sequence.json（CONTRACT §3.5b）。
+ * 缺失返回 null；字段容错，stages[].parts / assembled_parts 会做结构清理。
+ */
+/** 判断 dir_vec 是否是单位轴向整数向量（如 [0,-1,0]/[1,0,0]，三轴绝对值和=1）。 */
+export function isUnitAxisVector(vec) {
+  if (!Array.isArray(vec) || vec.length !== 3) return false;
+  const nums = vec.map((v) => Number(v));
+  if (nums.some((v) => !Number.isFinite(v) || !Number.isInteger(v))) return false;
+  return Math.abs(nums[0]) + Math.abs(nums[1]) + Math.abs(nums[2]) === 1;
+}
+
+/** 归一化 sequence.validation.insertion_steps（逐件按插入方向扫掠校验结果）。 */
+export function normalizeInsertionSteps(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    out.push({
+      id: item.id != null ? String(item.id) : '',
+      dir: Array.isArray(item.dir) && item.dir.length === 3
+        ? item.dir.map((v) => (Number.isFinite(Number(v)) ? Number(v) : 0))
+        : null,
+      ok: item.ok === true ? true : item.ok === false ? false : null,
+      blocker: item.blocker != null ? String(item.blocker) : null,
+    });
+  }
+  return out;
+}
+
+export function normalizeSequence(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const orderRaw = Array.isArray(raw.order) ? raw.order : [];
+  const order = orderRaw.map((id) => (id == null ? '' : String(id))).filter(Boolean);
+  const stagesRaw = Array.isArray(raw.stages) ? raw.stages : [];
+  const stages = stagesRaw.map((stage, index) => {
+    const item = stage && typeof stage === 'object' ? stage : {};
+    const parts = Array.isArray(item.parts)
+      ? item.parts
+          .filter((part) => part && typeof part === 'object')
+          .map((part) => ({
+            id: part.id != null ? String(part.id) : '',
+            kind: typeof part.kind === 'string' ? part.kind : '',
+            dir: typeof part.dir === 'string' ? part.dir : '',
+            dirVec: Array.isArray(part.dir_vec) && part.dir_vec.length === 3
+              ? part.dir_vec.map((v) => (Number.isFinite(Number(v)) ? Number(v) : 0))
+              : null,
+            text: typeof part.text === 'string' ? part.text : '',
+          }))
+      : [];
+    const assembled = Array.isArray(item.assembled_parts)
+      ? item.assembled_parts.map((id) => (id == null ? '' : String(id))).filter(Boolean)
+      : [];
+    const stageIndex = Number.isFinite(Number(item.index)) ? Number(item.index) : index + 1;
+    return {
+      index: stageIndex,
+      title: typeof item.title === 'string' && item.title ? item.title : `第 ${stageIndex} 步`,
+      parts,
+      image: typeof item.image === 'string' ? item.image : '',
+      assembledParts: assembled,
+      assembledCount: assembled.length,
+    };
+  });
+  // order 缺失时用 stages 的 parts 并集兜底
+  if (!order.length) {
+    const seen = new Set();
+    for (const stage of stages) {
+      for (const part of stage.parts) {
+        if (part.id && !seen.has(part.id)) {
+          seen.add(part.id);
+          order.push(part.id);
+        }
+      }
+    }
+  }
+  const validationRaw = raw.validation && typeof raw.validation === 'object' ? raw.validation : {};
+  const boolOrNull = (value) => (value === true ? true : value === false ? false : null);
+  const warnings = Array.isArray(raw.warnings) ? raw.warnings.filter((w) => typeof w === 'string') : [];
+  const validationWarnings = Array.isArray(validationRaw.warnings)
+    ? validationRaw.warnings.filter((w) => typeof w === 'string')
+    : [];
+  // dir_vec 非单位轴向时记录问题（有 dirVec 但非法才报，老数据缺失不算）
+  const dirVecIssues = [];
+  for (const stage of stages) {
+    for (const part of stage.parts) {
+      if (part.dirVec && !isUnitAxisVector(part.dirVec)) {
+        dirVecIssues.push({ stage: stage.index, id: part.id, dir: part.dir, dirVec: part.dirVec });
+      }
+    }
+  }
+  return {
+    feasible: boolOrNull(raw.feasible),
+    principle: typeof raw.principle === 'string' ? raw.principle : '',
+    order,
+    stages,
+    dirVecIssues,
+    totalParts: order.length,
+    validation: {
+      orderOk: boolOrNull(validationRaw.order_ok),
+      noCollision: boolOrNull(validationRaw.no_collision),
+      allPartsCovered: boolOrNull(validationRaw.all_parts_covered),
+      insertionSteps: normalizeInsertionSteps(validationRaw.insertion_steps),
+      warnings: validationWarnings,
+    },
+    warnings,
+  };
+}
+
 /** exploded.json 的 camera（数据坐标）→ 渲染坐标。 */
 export function explodedCamera(explodedDoc) {
   const cam = explodedDoc && explodedDoc.camera;
@@ -967,7 +1136,40 @@ export function checkPartsAssembly(partsDoc, model) {
 export function artifactsForStep(meta, n) {
   const step = meta ? getStep(meta, n) : null;
   const fromServer = step && step.artifacts && Object.keys(step.artifacts).length ? step.artifacts : null;
-  return { ...(DEFAULT_ARTIFACTS[n] || {}), ...(fromServer || {}) };
+  const raw = { ...(DEFAULT_ARTIFACTS[n] || {}), ...(fromServer || {}) };
+  const aliases = ARTIFACT_ALIASES[n] || {};
+  const out = { ...raw };
+  const server = fromServer || {};
+  const matchSuffix = (source, suffixes) => {
+    for (const value of Object.values(source)) {
+      if (typeof value !== 'string' || !value) continue;
+      if (suffixes.some((suffix) => value.endsWith(suffix))) return value;
+    }
+    return '';
+  };
+  for (const [canonical, rule] of Object.entries(aliases)) {
+    // 优先后端 artifacts 的 key，其次后端路径后缀；最后才用默认兜底路径
+    let found = '';
+    for (const key of rule.keys || []) {
+      if (typeof server[key] === 'string' && server[key]) {
+        found = server[key];
+        break;
+      }
+    }
+    if (!found) found = matchSuffix(server, rule.suffixes || []);
+    if (!found) {
+      for (const key of rule.keys || []) {
+        if (typeof raw[key] === 'string' && raw[key]) {
+          found = raw[key];
+          break;
+        }
+      }
+    }
+    if (!found) found = matchSuffix(raw, rule.suffixes || []);
+    if (found) out[canonical] = found;
+  }
+  // view_files 是对象，保持原样
+  return out;
 }
 
 /**
@@ -982,12 +1184,15 @@ export function downloadEntries(meta) {
     const artifacts = artifactsForStep(meta, s.n);
     const labels = ARTIFACT_LABELS[s.n] || {};
     const items = [];
+    const seenPaths = new Set();
     for (const [key, relpath] of Object.entries(artifacts)) {
       if (!relpath || typeof relpath !== 'string') continue;
       if (key === 'views' || key === 'view_files') continue; // 三视图单独展开
       const metaInfo = labels[key] || {};
       if (metaInfo.dir) continue;
       const ext = metaInfo.ext || (relpath.split('.').pop() || 'file');
+      if (seenPaths.has(relpath)) continue;
+      seenPaths.add(relpath);
       items.push({ key, label: metaInfo.label || relpath, path: relpath, ext });
     }
     // 真实后端 step4.artifacts.view_files = {front,right,top,iso,exploded: "<相对路径>"}
@@ -995,6 +1200,8 @@ export function downloadEntries(meta) {
     if (viewFiles && typeof viewFiles === 'object' && !Array.isArray(viewFiles)) {
       for (const [view, relpath] of Object.entries(viewFiles)) {
         if (!relpath || typeof relpath !== 'string') continue;
+        if (seenPaths.has(relpath)) continue;
+        seenPaths.add(relpath);
         items.push({
           key: `views.${view}`,
           label: `三视图 · ${VIEW_FILE_LABELS[view] || view}`,

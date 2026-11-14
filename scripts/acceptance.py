@@ -117,12 +117,12 @@ def main() -> int:
                    {"settings": {"max_grid": args.max_grid, "depth": args.depth}})
     check("设置参数", st == 200 and sett.get("ok") is True, str(sett)[:300])
 
-    print("  ... run-all（四步，可能需要 10–60s）")
+    print("  ... run-all（五步，可能需要 10–90s）")
     t0 = time.time()
     st, run = req("POST", f"/api/project/{pid}/run-all", {}, timeout=600)
     dur = time.time() - t0
     ok_steps = [s.get("step") for s in (run.get("steps") or []) if s.get("ok")]
-    check("run-all 四步全成功", st == 200 and run.get("ok") is True and ok_steps == [1, 2, 3, 4],
+    check("run-all 五步全成功", st == 200 and run.get("ok") is True and ok_steps == [1, 2, 3, 4, 5],
           f"{dur:.1f}s steps={ok_steps} stopped={run.get('stopped_at')} " + str(run)[:400])
     for s in run.get("steps") or []:
         if not s.get("ok"):
@@ -444,13 +444,43 @@ def main() -> int:
     check("step2 H 卡至少 1 个 ≥5 颗、其余 ≥2 颗",
           bool(clip_sizes) and max(clip_sizes) >= 5 and all(n >= 2 for n in clip_sizes), f"{clip_sizes}")
 
-    # ---- 步骤3/4 产物 ----
-    st, raw3 = req("GET", f"/api/project/{pid}/artifact/step3/parts-sheet.pdf", raw=True)
+    # ---- 步骤3 拼接顺序图 ----
+    st, seq_raw = req("GET", f"/api/project/{pid}/artifact/step3/sequence.json", raw=True)
+    seq_doc = {}
+    if st == 200:
+        try:
+            seq_doc = json.loads(seq_raw.decode("utf-8"))
+        except Exception:
+            seq_doc = {}
+    check("step3 sequence.json 可读", bool(seq_doc), f"{st}")
+    seq_order = [str(x) for x in (seq_doc.get("order") or [])]
+    part_ids = [str(part.get("id")) for part in plist]
+    check("step3 顺序覆盖全部零件且不重不漏", sorted(seq_order) == sorted(part_ids) and len(seq_order) == len(part_ids),
+          f"order={len(seq_order)} parts={len(part_ids)}")
+    seq_stages = seq_doc.get("stages") or []
+    check("step3 阶段数 6–12", 6 <= len(seq_stages) <= 12, f"{len(seq_stages)}")
+    seq_val = seq_doc.get("validation") or {}
+    if seq_val:
+        check("step3 顺序物理可行（order_ok/no_collision）",
+              bool(seq_val.get("order_ok", True)) and bool(seq_val.get("no_collision", True)),
+              str(seq_val))
+        check("step3 全部零件都被安排", bool(seq_val.get("all_parts_covered", True)), str(seq_val))
+    stage_imgs = [stg.get("image") for stg in seq_stages if stg.get("image")]
+    if stage_imgs:
+        stv, rawv = req("GET", f"/api/project/{pid}/artifact/{stage_imgs[0]}", raw=True)
+        check("step3 阶段图可下载", stv == 200 and len(rawv) > 500, f"{stv} {len(rawv)}B")
+    st, raw3 = req("GET", f"/api/project/{pid}/artifact/step3/sequence-sheet.pdf", raw=True)
     pages3 = pdf_pages(raw3) if st == 200 else None
-    check("step3 PDF 可下载", st == 200 and len(raw3) > 1000, f"{st} {len(raw3)}B")
-    check("step3 PDF 单页", pages3 == 1, f"pages={pages3}")
+    check("step3 顺序图 PDF 可下载", st == 200 and len(raw3) > 1000, f"{st} {len(raw3)}B")
+    check("step3 顺序图 PDF 单页", pages3 == 1, f"pages={pages3}")
+
+    # ---- 步骤4 零件排版图 ----
+    st, raw3 = req("GET", f"/api/project/{pid}/artifact/step4/parts-sheet.pdf", raw=True)
+    pages3 = pdf_pages(raw3) if st == 200 else None
+    check("step4 PDF 可下载", st == 200 and len(raw3) > 1000, f"{st} {len(raw3)}B")
+    check("step4 PDF 单页", pages3 == 1, f"pages={pages3}")
     mb3 = pdf_mediabox(raw3) if st == 200 else None
-    st3, lay = req("GET", f"/api/project/{pid}/artifact/step3/layout.json", raw=True)
+    st3, lay = req("GET", f"/api/project/{pid}/artifact/step4/layout.json", raw=True)
     layout = {}
     if st3 == 200:
         try:
@@ -460,21 +490,21 @@ def main() -> int:
     paper_name = str((layout.get("paper") or {}).get("name") or "A3")
     expect_mm = {"A3": (420, 297), "A2": (594, 420), "A1": (841, 594)}.get(paper_name, (420, 297))
     expect_pt = (expect_mm[0] / 25.4 * 72, expect_mm[1] / 25.4 * 72)
-    check(f"step3 PDF 纸幅与 layout 一致（{paper_name}）",
+    check(f"step4 PDF 纸幅与 layout 一致（{paper_name}）",
           mb3 is not None and abs(mb3[0] - expect_pt[0]) < 8 and abs(mb3[1] - expect_pt[1]) < 8,
           f"mediabox(pt)={mb3} expect={tuple(round(v) for v in expect_pt)}")
     if paper_name != "A3":
-        ws3 = (run.get("steps") or [{}])[2].get("warnings") or []
-        check("step3 升档有 warning", any("纸幅" in str(w) or "A2" in str(w) or "A1" in str(w) for w in ws3), str(ws3)[:200])
+        ws3 = (run.get("steps") or [{}])[3].get("warnings") or []
+        check("step4 升档有 warning", any("纸幅" in str(w) or "A2" in str(w) or "A1" in str(w) for w in ws3), str(ws3)[:200])
 
-    st, raw4 = req("GET", f"/api/project/{pid}/artifact/step4/final-sheet.pdf", raw=True)
+    st, raw4 = req("GET", f"/api/project/{pid}/artifact/step5/final-sheet.pdf", raw=True)
     pages4 = pdf_pages(raw4) if st == 200 else None
-    check("step4 PDF 可下载", st == 200 and len(raw4) > 2000, f"{st} {len(raw4)}B")
-    check("step4 PDF 单页", pages4 == 1, f"pages={pages4}")
+    check("step5 PDF 可下载", st == 200 and len(raw4) > 2000, f"{st} {len(raw4)}B")
+    check("step5 PDF 单页", pages4 == 1, f"pages={pages4}")
     for view in ("front", "right", "top", "iso", "exploded"):
-        st, rawv = req("GET", f"/api/project/{pid}/artifact/step4/views/{view}.png", raw=True)
-        check(f"step4 view {view}.png", st == 200 and len(rawv) > 500, f"{st} {len(rawv)}B")
-    st, leg = req("GET", f"/api/project/{pid}/artifact/step4/legend.json", raw=True)
+        st, rawv = req("GET", f"/api/project/{pid}/artifact/step5/views/{view}.png", raw=True)
+        check(f"step5 view {view}.png", st == 200 and len(rawv) > 500, f"{st} {len(rawv)}B")
+    st, leg = req("GET", f"/api/project/{pid}/artifact/step5/legend.json", raw=True)
     legend = {}
     if st == 200:
         try:
@@ -486,15 +516,15 @@ def main() -> int:
     hollow_removed = (parts_doc.get("decomp") or {}).get("hollow_removed")
     asm_stats = (parts_doc.get("decomp") or {}).get("assemble_stats") or {}
     if shell_beads is not None:
-        check("step4 色表合计 = 装配体颗数", total == shell_beads, f"legend={total} vs assembled={shell_beads}")
-        check("step4 装配体+挖中空 = 模型颗数", shell_beads + int(hollow_removed or 0) == len(voxels),
+        check("step5 色表合计 = 装配体颗数", total == shell_beads, f"legend={total} vs assembled={shell_beads}")
+        check("step5 装配体+挖中空 = 模型颗数", shell_beads + int(hollow_removed or 0) == len(voxels),
               f"{shell_beads}+{hollow_removed} vs {len(voxels)}")
         if asm_stats.get("front_projection_match") is not None:
-            check("step4 装配体正视投影与模型一致", bool(asm_stats.get("front_projection_match")))
+            check("step5 装配体正视投影与模型一致", bool(asm_stats.get("front_projection_match")))
     else:
-        check("step4 色表合计 = 模型颗数", total == len(voxels), f"legend={total} vs {len(voxels)}")
+        check("step5 色表合计 = 模型颗数", total == len(voxels), f"legend={total} vs {len(voxels)}")
     symbols = [s.get("symbol") for s in (legend.get("symbols") or [])]
-    check("step4 色表符号唯一", len(symbols) == len(set(symbols)) and len(symbols) > 0, str(symbols[:10]))
+    check("step5 色表符号唯一", len(symbols) == len(set(symbols)) and len(symbols) > 0, str(symbols[:10]))
 
     # 项目 zip
     st, rawz = req("GET", f"/api/project/{pid}/download/all", raw=True)
@@ -532,7 +562,7 @@ def main() -> int:
             tru = {(x, y, z) for x, y, z, p in truth["voxels"]}
             iou = len(rec & tru) / max(1, len(rec | tru))
             check("三视图重建 IoU >= 0.95", iou >= 0.95, f"IoU={iou:.4f} rec={len(rec)} truth={len(tru)}")
-            st, raw42 = req("GET", f"/api/project/{pid2}/artifact/step4/final-sheet.pdf", raw=True)
+            st, raw42 = req("GET", f"/api/project/{pid2}/artifact/step5/final-sheet.pdf", raw=True)
             check("三视图总图 PDF 单页", st == 200 and pdf_pages(raw42) == 1, f"pages={pdf_pages(raw42) if st==200 else st}")
             print(f"   三视图项目：{pid2}（深度 {size2.get('d')} 层 vs 单图默认 4 层）")
 

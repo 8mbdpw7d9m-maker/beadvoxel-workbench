@@ -32,6 +32,8 @@ import {
   getStep,
   modelingDisplayState,
   modelingInfo,
+  normalizeSequence,
+  sequenceDirLabel,
   projectSources,
   sourceModeHint,
   VIEW_FILE_LABELS,
@@ -47,7 +49,7 @@ import {
 import { VoxelViewer, ExplodeViewer } from './js/viewer3d.js';
 
 const api = createApi('');
-const STEP_IDS = { 1: 'step1', 2: 'step2', 3: 'step3', 4: 'step4' };
+const STEP_IDS = { 1: 'step1', 2: 'step2', 3: 'step3', 4: 'step4', 5: 'step5' };
 
 /* ------------------------------------------------------------------ */
 /* DOM 缓存与基础工具                                                  */
@@ -152,6 +154,11 @@ const state = {
   modelRenderWarnings: [],
   partsDoc: null,
   explodedDoc: null,
+  sequenceDoc: null,
+  sequenceUrl: null,
+  sequenceError: null,
+  sequenceFetching: false,
+  sequenceStageIndex: null,
   layoutDoc: null,
   legendDoc: null,
   sourcePreviewUrls: { front: null, right: null, top: null },
@@ -257,6 +264,11 @@ function resetProjectData() {
   state.modelRenderWarnings = [];
   state.partsDoc = null;
   state.explodedDoc = null;
+  state.sequenceDoc = null;
+  state.sequenceUrl = null;
+  state.sequenceError = null;
+  state.sequenceFetching = false;
+  state.sequenceStageIndex = null;
   state.layoutDoc = null;
   state.legendDoc = null;
   state.layoutUrl = null;
@@ -283,8 +295,8 @@ function resetProjectData() {
   for (const key of Object.keys(state.imageViewers)) {
     state.imageViewers[key].clear();
   }
-  if (el('step4-views-card')) el('step4-views-card').hidden = true;
-  if (el('step4-views')) clear(el('step4-views'));
+  if (el('step5-views-card')) el('step5-views-card').hidden = true;
+  if (el('step5-views')) clear(el('step5-views'));
   resetRunLog();
   updateProgress(0, false);
 }
@@ -368,7 +380,7 @@ function urlIntent() {
   }
   return {
     project: project && project.trim() ? project.trim() : null,
-    step: Number.isInteger(step) && step >= 1 && step <= 4 ? step : null,
+    step: Number.isInteger(step) && step >= 1 && step <= STEPS.length ? step : null,
   };
 }
 
@@ -752,7 +764,7 @@ function setupUpload() {
   });
 }
 
-/** 上传/删除视图后：清空步骤状态、缓存与选中态，提示重跑步骤 1–4。 */
+/** 上传/删除视图后：清空步骤状态、缓存与选中态，提示重跑步骤 1–5。 */
 async function afterSourceChanged(message) {
   invalidateStepData(1);
   state.errors = {};
@@ -766,7 +778,7 @@ async function afterSourceChanged(message) {
   renderParamPanel();
   updateDownloadMenu();
   await selectStep(1, { reload: true });
-  toast(`${message}；四步状态已清空，请重新运行步骤 1–4`, 'ok', 7000);
+  toast(`${message}；五步状态已清空，请重新运行步骤 1–5`, 'ok', 7000);
   logLine(`${message}，步骤状态已清空`, 'warn');
   setStatus(`${message}，等待重跑`, 'ok');
 }
@@ -859,8 +871,8 @@ async function removeSource(role) {
     title: `删除${roleMeta.label}？`,
     desc:
       role === 'front'
-        ? '正面原图是步骤 1 的必填依据。删除后需要重新上传才能运行，现有四步产物会失效。'
-        : `删除${roleMeta.label}后，三视图模式将不再使用该视图；现有四步产物会失效，需要重新运行。`,
+        ? '正面原图是步骤 1 的必填依据。删除后需要重新上传才能运行，现有五步产物会失效。'
+        : `删除${roleMeta.label}后，三视图模式将不再使用该视图；现有五步产物会失效，需要重新运行。`,
     confirmText: '删除',
   });
   if (!confirmed) return;
@@ -1033,7 +1045,7 @@ function updatePaletteApplyState() {
   btn.textContent = parsed && parsed.total > 0 ? `应用 ${parsed.total} 个色号` : '应用到当前项目';
   if (hint) {
     hint.textContent = hasProject
-      ? '应用后需重新运行步骤 1–4，所有产物会按新色号表重算。'
+      ? '应用后需重新运行步骤 1–5，所有产物会按新色号表重算。'
       : '先创建 / 选择项目后才能应用。';
   }
 }
@@ -1102,7 +1114,7 @@ async function applyPalette() {
   }
   const confirmed = await showConfirm({
     title: '应用自定义色号表',
-    desc: `将用 ${parsed.total} 个色号覆盖项目色号表；应用后需要重跑步骤 1–4。`,
+    desc: `将用 ${parsed.total} 个色号覆盖项目色号表；应用后需要重跑步骤 1–5。`,
     confirmText: '应用',
   });
   if (!confirmed) return;
@@ -1115,8 +1127,8 @@ async function applyPalette() {
     for (const n of affected) state.staleSteps.add(n);
     await refreshProject({ quiet: true });
     renderPaletteSummary();
-    toast(`色号表已更新（${parsed.total} 色），请重跑步骤 1–4`, 'ok', 7000);
-    logLine(`已应用自定义色号表：${parsed.total} 色，需重跑步骤 1–4`, 'warn');
+    toast(`色号表已更新（${parsed.total} 色），请重跑步骤 1–5`, 'ok', 7000);
+    logLine(`已应用自定义色号表：${parsed.total} 色，需重跑步骤 1–5`, 'warn');
     closePaletteDrawer();
   } catch (err) {
     toast(`应用色号表失败：${errText(err)}`, 'error', 7000);
@@ -1317,9 +1329,16 @@ function renderParamPanel() {
           { value: '3', label: '3 根' },
         ],
       }),
-      fieldNote('销在「全深度列」中自动选取，影响拆件孔位与装配顺序；修改后需重跑步骤 2–4。爆炸滑杆只改显示位移，不改变整数格几何。'),
+      fieldNote('销在「全深度列」中自动选取，影响拆件孔位与装配顺序；修改后需重跑步骤 2–5。爆炸滑杆只改显示位移，不改变整数格几何。'),
     );
   } else if (n === 3) {
+    form.append(
+      fieldNote(
+        '拼接顺序由后端按「物理不可穿透反向拆卸法」自动计算：从装配体出发逐步移除可沿法向/轴向无碰撞抽出的零件，倒序即装配顺序；顺序原则是先内部/锁条骨架 → 主板（后→侧→前）→ 封边 → 卡子。没有可调参数。',
+      ),
+      fieldNote('不可行时 sequence.json 会如实给出 feasible=false 与 warnings，前端不会伪造顺序。'),
+    );
+  } else if (n === 4) {
     form.append(
       fieldSelect({
         key: 'paper',
@@ -1361,7 +1380,7 @@ function renderParamPanel() {
       }),
       fieldNote('单页货架装箱；放不下会自动升纸幅并写入 warnings。请按 100% 比例打印。'),
     );
-  } else {
+  } else if (n === 5) {
     form.append(
       fieldSelect({
         key: 'paper',
@@ -1509,14 +1528,14 @@ function updateRunControls() {
     const btn = el(id);
     if (!btn) continue;
     btn.disabled = busy || !allGate.ok;
-    btn.title = allGate.ok ? '顺序运行步骤 1–4，失败停在该步' : allGate.reason;
+    btn.title = allGate.ok ? '顺序运行步骤 1–5，失败停在该步' : allGate.reason;
   }
   const runState = el('run-state');
   if (runState) {
     let text = '就绪';
     let tone = '';
     if (busy) {
-      text = state.running.mode === 'all' ? '运行中（1–4）' : `运行中（步骤 ${state.running.step}）`;
+      text = state.running.mode === 'all' ? '运行中（1–5）' : `运行中（步骤 ${state.running.step}）`;
       tone = 'busy';
     } else if (state.lastRun && state.lastRun.failedAt) {
       text = `失败于步骤 ${state.lastRun.failedAt}`;
@@ -1532,7 +1551,7 @@ function updateRunControls() {
   if (sideBtnLabel) {
     sideBtnLabel.innerHTML = busy
       ? '<span>运行中…</span>'
-      : '<svg class="icon"><use href="#i-play"></use></svg><span>运行全部 4 步</span>';
+      : '<svg class="icon"><use href="#i-play"></use></svg><span>运行全部 5 步</span>';
   }
 }
 
@@ -1621,7 +1640,11 @@ async function ensureStepData(n, { force = false } = {}) {
     }
     return;
   }
-  if (n === 3 || n === 4) {
+  if (n === 3) {
+    await loadSequenceData(n, { force });
+    return;
+  }
+  if (n === 4 || n === 5) {
     await loadSheetData(n, { force });
   }
 }
@@ -1721,20 +1744,33 @@ function renderEmptyState(n) {
   if (n === 3) {
     const step2Done = getStatus(project, 2) === 'done';
     setEmptyState(3, {
-      title: getStatus(project, 3) === 'error' ? '步骤 3 运行失败' : '还没有零件排版图',
-      text: step2Done ? '运行步骤 3：把所有零件排到单页 A3 图纸。' : '需要先完成步骤 2（拆件）。',
+      title: getStatus(project, 3) === 'error' ? '步骤 3 运行失败' : '还没有拼接顺序图',
+      text: step2Done
+        ? '运行步骤 3：按物理不可穿透反向拆卸计算装配顺序，输出逐步图示与 sequence.json。'
+        : '需要先完成步骤 2（拆件/爆炸图）。',
       actionLabel: step2Done ? '运行步骤 3' : '先运行步骤 2',
       action: { handler: () => runStep(step2Done ? 3 : 2) },
     });
     return;
   }
-  const step2Done = getStatus(project, 2) === 'done';
-  setEmptyState(4, {
-    title: getStatus(project, 4) === 'error' ? '步骤 4 运行失败' : '还没有标准总图',
-    text: step2Done ? '运行步骤 4：生成含三视图、爆炸图、摆豆区与色号用量表的单页总图。' : '需要先完成步骤 2（拆件）。',
-    actionLabel: step2Done ? '运行步骤 4' : '先运行步骤 2',
-    action: { handler: () => runStep(step2Done ? 4 : 2) },
+  if (n === 4) {
+    const step3Done = getStatus(project, 3) === 'done';
+    setEmptyState(4, {
+      title: getStatus(project, 4) === 'error' ? '步骤 4 运行失败' : '还没有零件排版图',
+      text: step3Done ? '运行步骤 4：把所有零件排到单页图纸上，标注件号/尺寸/孔位/色号。' : '需要先完成步骤 3（拼接顺序图）。',
+      actionLabel: step3Done ? '运行步骤 4' : '先运行步骤 3',
+      action: { handler: () => runStep(step3Done ? 4 : 3) },
+    });
+    return;
+  }
+  const step4Done = getStatus(project, 4) === 'done';
+  setEmptyState(5, {
+    title: getStatus(project, 5) === 'error' ? '步骤 5 运行失败' : '还没有标准总图',
+    text: step4Done ? '运行步骤 5：生成含三视图、爆炸图、摆豆区与色号用量表的单页总图。' : '需要先完成步骤 4（零件排版图）。',
+    actionLabel: step4Done ? '运行步骤 5' : '先运行步骤 4',
+    action: { handler: () => runStep(step4Done ? 5 : 4) },
   });
+
 }
 
 function showViewError(n, message, kind = 'run') {
@@ -1924,10 +1960,17 @@ function ensureFrontViewer() {
   return state.frontViewer;
 }
 
+function sheetViewerEls(n) {
+  if (n === 3) return { container: 'sequence-viewer', img: 'sequence-img' };
+  if (n === 4) return { container: 'sheet-parts-viewer', img: 'sheet-parts-img' };
+  return { container: 'sheet-final-viewer', img: 'sheet-final-img' };
+}
+
 function ensureSheetViewer(n) {
   if (state.imageViewers[n]) return state.imageViewers[n];
-  const container = el(n === 3 ? 'sheet-parts-viewer' : 'sheet-final-viewer');
-  const img = el(n === 3 ? 'sheet-parts-img' : 'sheet-final-img');
+  const elsForStep = sheetViewerEls(n);
+  const container = el(elsForStep.container);
+  const img = el(elsForStep.img);
   const viewer = new ImageViewer(container, img, {
     onZoom: (scale) => {
       const level = el(`zoom-level-${n}`);
@@ -1935,8 +1978,6 @@ function ensureSheetViewer(n) {
     },
     onError: () => {
       showViewError(n, '图片加载失败，请重试或检查后端产物。', 'load');
-      const pane = el(`${STEP_IDS[n]}-view`);
-      if (pane) qs('.empty-state', pane).hidden = false;
       container.hidden = true;
     },
   });
@@ -2457,7 +2498,202 @@ async function loadArtifactJson(n, key) {
   }
 }
 
-async function loadSheetData(n, { force = false } = {}) {
+/* ---- 步骤3：拼接顺序图 ---- */
+
+function sequenceArtifactUrl(relpath) {
+  if (!relpath || !state.projectId) return '';
+  const version =
+    (state.project.steps && state.project.steps['3'] && state.project.steps['3'].finished_at) ||
+    state.project.updated_at ||
+    '';
+  return withCacheBust(artifactUrl(state.projectId, relpath), version);
+}
+
+function renderSequenceViewer() {
+  const project = state.project;
+  if (!project || getStatus(project, 3) !== 'done') return;
+  const viewer = ensureSheetViewer(3);
+  const { container } = sheetViewerEls(3);
+  const containerEl = el(container);
+  const seq = state.sequenceDoc;
+  const stage = seq && state.sequenceStageIndex != null
+    ? seq.stages.find((item) => item.index === state.sequenceStageIndex)
+    : null;
+  let url = '';
+  let label = '拼接顺序图';
+  if (stage && stage.image) {
+    url = sequenceArtifactUrl(stage.image);
+    label = `阶段 ${stage.index}/${seq.stages.length} · ${stage.title}`;
+  } else {
+    const artifacts = artifactsForStep(project, 3);
+    url = stepArtifactUrl(project, state.projectId, 3, 'png');
+    if (!url && artifacts.png) url = sequenceArtifactUrl(artifacts.png);
+  }
+  if (!url) {
+    showViewError(3, '步骤已完成，但后端没有返回拼接顺序图 PNG 产物路径。', 'load');
+    renderEmptyState(3);
+    return;
+  }
+  hideEmptyState(3);
+  hideViewError(3);
+  if (containerEl) containerEl.hidden = false;
+  const overlay = el('step3-overlay');
+  if (overlay) overlay.hidden = false;
+  viewer.setSrc(url);
+  const badge = el('step3-badge');
+  if (badge) {
+    badge.hidden = false;
+    badge.textContent = label;
+  }
+  // 阶段列表高亮
+  qsa('#sequence-stages .stage-card').forEach((card) => {
+    card.classList.toggle('active', Number(card.dataset.stageIndex) === state.sequenceStageIndex);
+  });
+}
+
+function renderSequenceStages() {
+  const list = el('sequence-stages');
+  if (!list) return;
+  clear(list);
+  const seq = state.sequenceDoc;
+  const countEl = el('sequence-count');
+  if (!seq) {
+    if (countEl) countEl.textContent = '';
+    list.appendChild(h('div', 'rail-empty muted', escapeHtml(state.sequenceError || '正在读取 sequence.json…')));
+    return;
+  }
+  if (countEl) countEl.textContent = `${seq.stages.length} 阶段 · ${formatNumber(seq.totalParts)} 件`;
+  if (!seq.stages.length) {
+    list.appendChild(h('div', 'rail-empty muted', 'sequence.json 没有阶段数据'));
+    return;
+  }
+  for (const stage of seq.stages) {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'stage-card';
+    card.dataset.stageIndex = String(stage.index);
+    if (state.sequenceStageIndex === stage.index) card.classList.add('active');
+    card.title = stage.parts.map((part) => `${part.id}${part.dir ? ` ${part.dir}` : ''}`).join('、') || stage.title;
+    const no = h('span', 'stage-no', escapeHtml(String(stage.index).padStart(2, '0')));
+    const body = h('span', 'stage-body');
+    const title = h('span', 'stage-title', escapeHtml(stage.title));
+    const partChips = h('span', 'stage-parts');
+    for (const part of stage.parts) {
+      const dir = part.dir ? sequenceDirLabel(part.dir) : '';
+      const chip = h('span', 'stage-part', escapeHtml(part.id || part.kind || '?'));
+      if (dir) chip.title = `装入方向：${dir}`;
+      partChips.appendChild(chip);
+      if (part.dir) partChips.appendChild(h('span', 'stage-dir', escapeHtml(part.dir)));
+    }
+    const stageTexts = stage.parts.map((part) => part.text).filter(Boolean);
+    const progressTotal = Math.max(seq.totalParts, 1);
+    const percent = Math.min(100, Math.round((stage.assembledCount / progressTotal) * 100));
+    const meta = h(
+      'span',
+      'stage-meta',
+      escapeHtml(`已装 ${formatNumber(stage.assembledCount)}/${formatNumber(progressTotal)}${stage.parts.length > 1 ? ` · 本步 ${stage.parts.length} 件` : ''}`),
+    );
+    const bar = h('span', 'stage-bar');
+    const fill = h('span', 'stage-bar-fill');
+    fill.style.width = `${percent}%`;
+    bar.appendChild(fill);
+    body.append(title, partChips);
+    if (stageTexts.length) {
+      const note = h('span', 'stage-note', escapeHtml(stageTexts.slice(0, 2).join('；')));
+      note.title = stageTexts.join('\n');
+      body.appendChild(note);
+    }
+    body.append(meta, bar);
+    card.append(no, body);
+    card.addEventListener('click', () => {
+      state.sequenceStageIndex = state.sequenceStageIndex === stage.index ? null : stage.index;
+      renderSequenceViewer();
+    });
+    list.appendChild(card);
+  }
+}
+
+function renderStep3Rail() {
+  const seq = state.sequenceDoc;
+  const project = state.project;
+  const step = getStep(project, 3);
+  const artifacts = artifactsForStep(project, 3);
+
+  const principleBox = el('step3-principle');
+  clear(principleBox);
+  if (seq) {
+    if (seq.feasible === true) principleBox.appendChild(checkRow('ok', '物理可行：按反向拆卸法计算装配顺序'));
+    else if (seq.feasible === false) principleBox.appendChild(checkRow('bad', '不可行：后端如实标注 feasible=false（见提示）'));
+    else principleBox.appendChild(checkRow('muted', '可行性：未知'));
+    if (seq.principle) principleBox.appendChild(h('div', 'rail-note', escapeHtml(seq.principle)));
+    if (seq.order.length) {
+      principleBox.appendChild(h('div', 'rail-note', `装配顺序：${seq.order.join(' → ')}`));
+    }
+    const stepStats = step.stats || {};
+    const statBits = [];
+    if (stepStats.stages != null) statBits.push(`${formatNumber(stepStats.stages)} 阶段`);
+    if (stepStats.steps != null) statBits.push(`${formatNumber(stepStats.steps)} 插入步`);
+    else if (seq.validation.insertionSteps.length) statBits.push(`${formatNumber(seq.validation.insertionSteps.length)} 插入步`);
+    if (stepStats.paper) statBits.push(`纸幅 ${stepStats.paper}`);
+    if (stepStats.pdf_pages != null) statBits.push(`PDF ${formatNumber(stepStats.pdf_pages)} 页`);
+    if (statBits.length) principleBox.appendChild(h('div', 'rail-note', statBits.join(' · ')));
+    if (stepStats.caption_fit_ok === false) principleBox.appendChild(checkRow('warn', '图纸说明文字可能超出版面（caption_fit_ok=false）'));
+  } else {
+    principleBox.appendChild(h('div', 'rail-empty muted', escapeHtml(state.sequenceError || '正在读取 sequence.json…')));
+  }
+
+  renderSequenceStages();
+
+  const checksBox = el('step3-checks');
+  clear(checksBox);
+  if (seq) {
+    const checkMeta = [
+      [seq.validation.orderOk, '顺序覆盖全部零件（order_ok）'],
+      [seq.validation.noCollision, '插入路径无碰撞（no_collision）'],
+      [seq.validation.allPartsCovered, '零件全部出现在顺序中（all_parts_covered）'],
+    ];
+    for (const [value, label] of checkMeta) {
+      if (value === true) checksBox.appendChild(checkRow('ok', label));
+      else if (value === false) checksBox.appendChild(checkRow('bad', label));
+      else checksBox.appendChild(checkRow('muted', `${label}：未知`));
+    }
+    const insertionSteps = seq.validation.insertionSteps;
+    if (insertionSteps.length) {
+      const failed = insertionSteps.filter((item) => item.ok === false);
+      checksBox.appendChild(
+        failed.length
+          ? checkRow('bad', `逐件插入校验：${insertionSteps.length} 步，${failed.length} 步受阻（${failed.map((item) => `${item.id}${item.blocker ? `（${item.blocker}）` : ''}`).join('、')}）`)
+          : checkRow('ok', `逐件插入校验：${insertionSteps.length} 步全部可无碰撞插入`),
+      );
+    }
+    if (Array.isArray(seq.dirVecIssues) && seq.dirVecIssues.length) {
+      const sample = seq.dirVecIssues
+        .slice(0, 3)
+        .map((item) => `${item.id} ${item.dir || ''} [${(item.dirVec || []).join(',')}]`)
+        .join('、');
+      checksBox.appendChild(checkRow('warn', `方向向量异常：${seq.dirVecIssues.length} 件（${sample}…）`));
+    }
+    const validationWarnings = seq.validation.warnings;
+    for (const warning of validationWarnings.slice(0, 3)) checksBox.appendChild(checkRow('warn', warning));
+  } else {
+    checksBox.appendChild(h('div', 'rail-empty muted', state.sequenceError || '暂无数据'));
+  }
+
+  const warnings = dedupeStrings([...(seq ? [...seq.warnings, ...seq.validation.warnings] : []), ...(step.warnings || [])]);
+  const warnCard = el('step3-warn-card');
+  const warnList = el('step3-warnings');
+  clear(warnList);
+  if (warnings.length) {
+    warnCard.hidden = false;
+    for (const warning of warnings.slice(0, 8)) warnList.appendChild(h('li', null, escapeHtml(warning)));
+  } else {
+    warnCard.hidden = true;
+  }
+
+  renderDownloadList(el('step3-downloads'), 3, artifacts);
+}
+
+async function loadSequenceData(n = 3, { force = false } = {}) {
   const project = state.project;
   const step = getStep(project, n);
   if (!project || step.status !== 'done') {
@@ -2466,8 +2702,75 @@ async function loadSheetData(n, { force = false } = {}) {
   }
   hideViewError(n);
   hideEmptyState(n);
+  setSequenceStage(null);
+  renderSequenceViewer();
+
+  const artifacts = artifactsForStep(project, n);
+  const relpath = artifacts.sequence;
+  if (!relpath) {
+    state.sequenceDoc = null;
+    state.sequenceError = '后端没有返回 sequence.json 产物路径';
+    renderStep3Rail();
+    return;
+  }
+  if (force || state.sequenceUrl !== relpath || (!state.sequenceDoc && !state.sequenceError && !state.sequenceFetching)) {
+    state.sequenceFetching = true;
+    state.sequenceError = null;
+    if (force || state.sequenceUrl !== relpath) state.sequenceDoc = null;
+    const res = await loadArtifactJson(n, 'sequence');
+    state.sequenceFetching = false;
+    state.sequenceUrl = relpath;
+    if (res.ok) state.sequenceDoc = normalizeSequence(res.value);
+    else state.sequenceError = res.error;
+    if (res.ok && !state.sequenceDoc) state.sequenceError = 'sequence.json 结构无法识别';
+  }
+  renderStep3Rail();
+  renderSequenceViewer();
+}
+
+function setSequenceStage(index) {
+  state.sequenceStageIndex = index == null ? null : Number(index);
+}
+
+/* ---- 步骤4/5：图片型产物（零件排版图 / 标准总图） ---- */
+
+function sheetStepConfig(n) {
+  if (n === 4) {
+    return {
+      jsonKey: 'layout',
+      jsonName: 'layout.json',
+      docKey: 'layoutDoc',
+      fetchKey: 'layoutFetching',
+      urlKey: 'layoutUrl',
+      errorKey: 'layoutError',
+      container: 'sheet-parts-viewer',
+      overlay: 'step4-overlay',
+    };
+  }
+  return {
+    jsonKey: 'legend',
+    jsonName: 'legend.json',
+    docKey: 'legendDoc',
+    fetchKey: 'legendFetching',
+    urlKey: 'legendUrl',
+    errorKey: 'legendError',
+    container: 'sheet-final-viewer',
+    overlay: 'step5-overlay',
+  };
+}
+
+async function loadSheetData(n, { force = false } = {}) {
+  const project = state.project;
+  const step = getStep(project, n);
+  if (!project || step.status !== 'done') {
+    renderEmptyState(n);
+    return;
+  }
+  const cfg = sheetStepConfig(n);
+  hideViewError(n);
+  hideEmptyState(n);
   const viewer = ensureSheetViewer(n);
-  const container = n === 3 ? el('sheet-parts-viewer') : el('sheet-final-viewer');
+  const container = el(cfg.container);
   const url = stepArtifactUrl(project, state.projectId, n, 'png');
   if (!url) {
     showViewError(n, '步骤已完成，但后端没有返回 PNG 产物路径。', 'load');
@@ -2476,28 +2779,22 @@ async function loadSheetData(n, { force = false } = {}) {
   }
   container.hidden = false;
   viewer.setSrc(url, { force });
-  const overlay = el(n === 3 ? 'step3-overlay' : 'step4-overlay');
+  const overlay = el(cfg.overlay);
   if (overlay) overlay.hidden = false;
 
-  // 文字信息（layout.json / legend.json）同样来自后端产物，读取失败只影响信息面板
-  const jsonKey = n === 3 ? 'layout' : 'legend';
-  const docKey = n === 3 ? 'layoutDoc' : 'legendDoc';
-  const fetchKey = n === 3 ? 'layoutFetching' : 'legendFetching';
-  const urlKey = n === 3 ? 'layoutUrl' : 'legendUrl';
-  const errorKey = n === 3 ? 'layoutError' : 'legendError';
-  const relpath = artifactsForStep(project, n)[jsonKey];
+  const relpath = artifactsForStep(project, n)[cfg.jsonKey];
   if (!relpath) {
-    state[docKey] = null;
-    state[errorKey] = `后端没有返回 ${jsonKey === 'layout' ? 'layout.json' : 'legend.json'} 产物路径`;
-  } else if (force || state[urlKey] !== relpath || (!state[docKey] && !state[errorKey] && !state[fetchKey])) {
-    state[fetchKey] = true;
-    state[errorKey] = null;
-    if (force || state[urlKey] !== relpath) state[docKey] = null;
-    const res = await loadArtifactJson(n, jsonKey);
-    state[fetchKey] = false;
-    state[urlKey] = relpath;
-    if (res.ok) state[docKey] = res.value;
-    else state[errorKey] = res.error;
+    state[cfg.docKey] = null;
+    state[cfg.errorKey] = `后端没有返回 ${cfg.jsonName} 产物路径`;
+  } else if (force || state[cfg.urlKey] !== relpath || (!state[cfg.docKey] && !state[cfg.errorKey] && !state[cfg.fetchKey])) {
+    state[cfg.fetchKey] = true;
+    state[cfg.errorKey] = null;
+    if (force || state[cfg.urlKey] !== relpath) state[cfg.docKey] = null;
+    const res = await loadArtifactJson(n, cfg.jsonKey);
+    state[cfg.fetchKey] = false;
+    state[cfg.urlKey] = relpath;
+    if (res.ok) state[cfg.docKey] = res.value;
+    else state[cfg.errorKey] = res.error;
   }
   renderSheet(n);
 }
@@ -2508,21 +2805,22 @@ function renderSheet(n) {
     renderEmptyState(n);
     return;
   }
+  const cfg = sheetStepConfig(n);
   hideEmptyState(n);
-  const container = n === 3 ? el('sheet-parts-viewer') : el('sheet-final-viewer');
+  const container = el(cfg.container);
   if (container) container.hidden = false;
-  const overlay = el(n === 3 ? 'step3-overlay' : 'step4-overlay');
+  const overlay = el(cfg.overlay);
   if (overlay) overlay.hidden = false;
-  if (n === 3) renderStep3Rail();
-  else renderStep4Rail();
+  if (n === 4) renderStep4Rail();
+  else renderStep5Rail();
 }
 
-function renderStep3Rail() {
-  const box = el('step3-info');
+function renderStep4Rail() {
+  const box = el('step4-info');
   clear(box);
-  const step = getStep(state.project, 3);
+  const step = getStep(state.project, 4);
   const layout = state.layoutDoc;
-  const artifacts = artifactsForStep(state.project, 3);
+  const artifacts = artifactsForStep(state.project, 4);
   if (layout) {
     const paper = layout.paper || {};
     box.append(
@@ -2538,16 +2836,16 @@ function renderStep3Rail() {
   } else {
     box.appendChild(h('div', 'rail-empty muted', escapeHtml(state.layoutError || '正在读取 layout.json…')));
   }
-  renderDownloadList(el('step3-downloads'), 3, artifacts);
+  renderDownloadList(el('step4-downloads'), 4, artifacts);
 }
 
-/** step4.artifacts.view_files = {front,right,top,iso,exploded} → 可点击下载的缩略图。 */
+/** step5.artifacts.view_files = {front,right,top,iso,exploded} → 可点击下载的缩略图。 */
 function renderStepViewFiles() {
-  const card = el('step4-views-card');
-  const box = el('step4-views');
+  const card = el('step5-views-card');
+  const box = el('step5-views');
   if (!card || !box) return;
   clear(box);
-  const artifacts = state.project ? artifactsForStep(state.project, 4) : {};
+  const artifacts = state.project ? artifactsForStep(state.project, 5) : {};
   const viewFiles = artifacts.view_files;
   if (!viewFiles || typeof viewFiles !== 'object' || Array.isArray(viewFiles) || !Object.keys(viewFiles).length) {
     card.hidden = true;
@@ -2555,7 +2853,7 @@ function renderStepViewFiles() {
   }
   card.hidden = false;
   const version =
-    (state.project.steps && state.project.steps['4'] && state.project.steps['4'].finished_at) ||
+    (state.project.steps && state.project.steps['5'] && state.project.steps['5'].finished_at) ||
     state.project.updated_at ||
     '';
   for (const [view, relpath] of Object.entries(viewFiles)) {
@@ -2573,7 +2871,7 @@ function renderStepViewFiles() {
     img.loading = 'lazy';
     img.onerror = () => {
       img.onerror = null;
-      img.src = url; // 缓存戳导致 404 时退回无参数 URL（兼容简单静态路由）
+      img.src = url;
     };
     img.src = withCacheBust(url, version);
     btn.appendChild(img);
@@ -2582,13 +2880,13 @@ function renderStepViewFiles() {
   }
 }
 
-function renderStep4Rail(symbolsFallback = []) {
-  const checksBox = el('step4-checks');
-  const legendBox = el('step4-legend');
-  const totalEl = el('step4-total');
-  const warnCard = el('step4-warn-card');
-  const warnList = el('step4-warnings');
-  const step = getStep(state.project, 4);
+function renderStep5Rail(symbolsFallback = []) {
+  const checksBox = el('step5-checks');
+  const legendBox = el('step5-legend');
+  const totalEl = el('step5-total');
+  const warnCard = el('step5-warn-card');
+  const warnList = el('step5-warnings');
+  const step = getStep(state.project, 5);
   clear(checksBox);
   clear(legendBox);
   if (totalEl) totalEl.textContent = '';
@@ -2610,8 +2908,29 @@ function renderStep4Rail(symbolsFallback = []) {
     else if (value === false) checksBox.appendChild(checkRow('bad', label));
     else checksBox.appendChild(checkRow('muted', `${label}：${value == null ? '未知' : String(value)}`));
   }
+  // v5 新增结构/互锁/投影校验（有字段才展示，不伪造）
+  const extraChecks = [
+    ['single_plane_ok', '单平面校验'],
+    ['six_face_ok', '六面完整'],
+    ['comb_ok', '梳齿互锁'],
+    ['edge_lock_ok', '封边锁定'],
+    ['front_projection_ok', '正视投影与模型一致'],
+    ['side_projection_ok', '侧/俯视投影偏差 ≤ 容差'],
+    ['interlock_graph_ok', '互锁图连通'],
+    ['coverage_ok', '壳体覆盖'],
+    ['planar_ok', '零件平面性'],
+    ['connected_ok', '零件连通性'],
+    ['insertion_ok', '装入路径可行'],
+    ['assembled_ok', '装配体一致'],
+  ];
+  for (const [key, label] of extraChecks) {
+    const value = checks[key];
+    if (value === true) checksBox.appendChild(checkRow('ok', label));
+    else if (value === false) checksBox.appendChild(checkRow('bad', label));
+  }
   if (checks.legend_total_matches_model === true) checksBox.appendChild(checkRow('ok', '色号表合计 = 模型颗数'));
   else if (checks.legend_total_matches_model === false) checksBox.appendChild(checkRow('bad', '色号表合计与模型颗数不一致'));
+  else if (checks.legend_total_matches_shell === true) checksBox.appendChild(checkRow('ok', '色号表合计 = 装配体颗数'));
   if (checks.conservation === true) checksBox.appendChild(checkRow('ok', '拆件颗数守恒'));
   else if (checks.conservation === false) checksBox.appendChild(checkRow('bad', '拆件颗数不守恒'));
   const details = checks.details && typeof checks.details === 'object' ? checks.details : null;
@@ -2626,6 +2945,26 @@ function renderStep4Rail(symbolsFallback = []) {
   }
   if (Array.isArray(checks.assembly_problems) && checks.assembly_problems.length) {
     for (const problem of checks.assembly_problems.slice(0, 3)) checksBox.appendChild(checkRow('warn', `装配校验：${problem}`));
+  }
+  if (checks.shell_coverage_ratio != null) {
+    const ratio = Number(checks.shell_coverage_ratio);
+    checksBox.appendChild(
+      checkRow('muted', `壳体覆盖率：${Number.isFinite(ratio) ? `${(ratio * 100).toFixed(1)}%` : '—'}${checks.hollow_removed != null ? ` · 挖空 ${formatNumber(checks.hollow_removed)} 颗` : ''}`),
+    );
+  }
+  if (checks.comb && typeof checks.comb === 'object') {
+    checksBox.appendChild(
+      checkRow('muted', `梳齿：${formatNumber(checks.comb.pairs || 0)} 对 / ${formatNumber(checks.comb.teeth || 0)} 齿 / ${formatNumber(checks.comb.slots || 0)} 槽 / ${formatNumber(checks.comb.edges || 0)} 条缝`),
+    );
+  }
+  if (checks.right_deviation != null || checks.top_deviation != null) {
+    const pct = (v) => (Number.isFinite(Number(v)) ? `${(Number(v) * 100).toFixed(1)}%` : '—');
+    checksBox.appendChild(
+      checkRow('muted', `侧/俯视投影偏差：右视 ${pct(checks.right_deviation)} · 俯视 ${pct(checks.top_deviation)}`),
+    );
+  }
+  if (Array.isArray(checks.inferred_views) && checks.inferred_views.length) {
+    checksBox.appendChild(checkRow('warn', `推定视图：${checks.inferred_views.join('、')}（见 warnings）`));
   }
   if (checks.physical_test) checksBox.appendChild(checkRow('muted', `实物测试：${checks.physical_test}`));
   if (checks.bead_calc) checksBox.appendChild(checkRow('muted', `颗数计算：${checks.bead_calc}`));
@@ -2652,15 +2991,16 @@ function renderStep4Rail(symbolsFallback = []) {
       legendBox.appendChild(row);
     }
   }
-  renderDownloadList(el('step4-downloads'), 4, artifactsForStep(state.project, 4));
+  renderDownloadList(el('step5-downloads'), 5, artifactsForStep(state.project, 5));
 }
 
 function renderDownloadList(container, n, artifacts) {
   if (!container) return;
   clear(container);
   const labels = {
-    3: { png: '零件排版图 PNG', pdf: '零件排版图 PDF', layout: '排版数据 layout.json' },
-    4: { png: '标准总图 PNG', pdf: '标准总图 PDF', legend: '色号表 legend.json' },
+    3: { png: '拼接顺序图 PNG', pdf: '拼接顺序图 PDF', sequence: '顺序数据 sequence.json' },
+    4: { png: '零件排版图 PNG', pdf: '零件排版图 PDF', layout: '排版数据 layout.json' },
+    5: { png: '标准总图 PNG', pdf: '标准总图 PDF', legend: '色号表 legend.json' },
   }[n] || {};
   const items = Object.entries(artifacts || {}).filter(([key, path]) => path && key !== 'views');
   const usable = items.filter(([key]) => labels[key]);
@@ -2770,12 +3110,21 @@ function invalidateStepData(n) {
     if (state.viewers.explode) state.viewers.explode.clearContent();
   }
   if (n <= 3) {
+    state.sequenceDoc = null;
+    state.sequenceUrl = null;
+    state.sequenceError = null;
+    state.sequenceFetching = false;
+    state.sequenceStageIndex = null;
+    const seqViewer = state.imageViewers[3];
+    if (seqViewer) seqViewer.clear();
+  }
+  if (n <= 4) {
     state.layoutDoc = null;
     state.layoutUrl = null;
     state.layoutError = null;
     state.layoutFetching = false;
   }
-  if (n <= 4) {
+  if (n <= 5) {
     state.legendDoc = null;
     state.legendUrl = null;
     state.legendError = null;
@@ -2813,6 +3162,8 @@ function showRunningPlaceholder(n, text) {
   } else if (n === 2) {
     setEmptyLoading(2, text);
     if (state.viewers.explode) state.viewers.explode.stop();
+  } else if (n === 3) {
+    setEmptyLoading(3, text);
   }
 }
 
@@ -2946,11 +3297,11 @@ async function runAll({ sequentialFallback = true } = {}) {
   state.statusSnapshot = {};
   for (const s of STEPS) state.statusSnapshot[s.n] = getStatus(state.project, s.n);
   resetRunLog();
-  logLine('开始运行全部 4 步…', 'info');
-  setStatus('正在运行全部 4 步…', 'busy');
+  logLine('开始运行全部 5 步…', 'info');
+  setStatus('正在运行全部 5 步…', 'busy');
   updateProgress(progressFromProject(), true);
   if (state.selectedStep === 1 || state.selectedStep === 2) {
-    showRunningPlaceholder(state.selectedStep, '正在运行全部 4 步…');
+    showRunningPlaceholder(state.selectedStep, '正在运行全部 5 步…');
   }
   const pollTimer = window.setInterval(pollDuringRun, 1200);
   let failedAt = null;
@@ -3000,7 +3351,7 @@ async function runAll({ sequentialFallback = true } = {}) {
       setStatus(`运行在步骤 ${failedAt} 停止`, 'error');
       toast(`步骤 ${failedAt} 失败：${message}`, 'error', 8500);
     } else {
-      logLine('全部 4 步完成 ✓', 'ok');
+      logLine('全部 5 步完成 ✓', 'ok');
       setStatus('全部完成', 'ok');
       toast('4 个步骤全部完成', 'ok');
     }
@@ -3029,7 +3380,7 @@ async function runAll({ sequentialFallback = true } = {}) {
     updateDownloadMenu();
     renderSourceCard();
     renderParamPanel();
-    const target = failedAt || (thrown ? state.selectedStep : 4);
+    const target = failedAt || (thrown ? state.selectedStep : 5);
     await selectStep(target, { reload: true });
     updateRunControls();
   }
@@ -3115,6 +3466,10 @@ function setupStaticEvents() {
 
   el('btn-reset-view1').addEventListener('click', () => state.viewers.voxel && state.viewers.voxel.resetCamera());
   el('btn-reset-view2').addEventListener('click', () => state.viewers.explode && state.viewers.explode.resetCamera());
+  el('btn-sequence-overview').addEventListener('click', () => {
+    state.sequenceStageIndex = null;
+    renderSequenceViewer();
+  });
 
   el('explode-slider').addEventListener('input', (event) => {
     const value = Number(event.target.value);
@@ -3219,6 +3574,7 @@ function handleDelegatedClick(event) {
       hideViewError(n);
       if (n === 1) loadModelData();
       else if (n === 2) loadPartsData();
+      else if (n === 3) loadSequenceData(3, { force: true });
       else loadSheetData(n, { force: true });
     } else {
       runStep(n);

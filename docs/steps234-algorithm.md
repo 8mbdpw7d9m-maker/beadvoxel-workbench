@@ -48,6 +48,26 @@ CONTRACT.md §3.5a 冻结 v2「盒式壳体拆件」；几何核心由 `server/p
 - Blender 连接器对 parts.json/exploded.json 的 v2 三平面与三维 offset 支持由 connector 侧
   （task-11）适配；step4 默认仍用内置确定性渲染，`render_engine=blender` 时覆盖 `views/*.png`。
 
+### 0.0 五步流水线与新步骤3「拼接顺序图」
+
+流程：1 原图→3D 模型 → 2 拆件/爆炸图 → **3 拼接顺序图** → 4 零件排版图 → 5 标准拼豆总图
+（`paths.STEP_MODULES`；main.py 门禁 step3←2、step4←3、step5←4，run-all 1–5）。
+
+- **步骤3 `sequence_build.run_step3`**（产物目录 `step3/`）：
+  * 优先读 `step2/parts.json -> decomp.sequence`（voxel-builder 反向拆卸法：`order/insert_dir/stages/validation`）；
+    缺失时用本地反向拆卸法兜底（整数格 6 轴向刚性平移碰撞扫掠；失败如实 `feasible=false` + warnings，不静默）。
+  * `sequence.json`（CONTRACT §3.5b）：version/feasible/principle/order/stages[]/validation/warnings；
+    `stages[].parts[{id,kind,dir,dir_vec,text}]`、`assembled_parts` 累计件号、`image`。
+  * 逐步 `stage_XX.png`：等轴渲染（已装件原色、本步新件橙色高亮、插入方向红箭头），Pillow 整数格确定性。
+  * `sequence-sheet.png/.pdf`：A3 300dpi 单页——标题+顺序原则（反向拆卸法）+ 6–12 阶段缩略网格
+    （标题/件号按列宽单行截断，不压字）+ 完整步骤清单（第 k 步 装入 Pxx（kind）·方向±X/±Y/±Z·与 Pxx 咬合）+
+    方向图例 + 统一校验状态（以 decomp.sequence.validation 为准，本地扫掠只写 log，避免图纸矛盾）。
+- **原步骤迁移**：`sheet_parts.run_step4`（产物 `step4/`：parts-sheet/layout）、
+  `sheet_final.run_step5`（产物 `step5/`：final-sheet/legend/views；新增「拼接顺序摘要」带，
+  前 3 阶段缩略 + 「完整顺序见步骤3」）。旧函数名保留薄别名（产物仍写新目录）。
+- 实测（两真实项目）：薄 25 步/11 阶段、深 60 步/12 阶段，均 feasible=true、warnings=[]；
+  sequence-sheet A3 单页；step4 A2（6.27/4.57mm）；step5 A3 单页。
+
 ### 0.1 装配体口径（v5 六面壳板 + 单平面件 + 交错梳齿，最终版）
 
 - decompose 方向：每个面类把表面格按法向坐标压成 1–3 个带、每带一块平坦大面板

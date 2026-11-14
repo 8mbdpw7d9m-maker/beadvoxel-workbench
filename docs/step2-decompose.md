@@ -300,3 +300,65 @@ v4 在 v3 基础上只改 decompose：
 > `decomp.thresholds` / `assemble_stats.thresholds` 均按此输出，acceptance 直接读取。
 > 严格「全壳覆盖 + 单平面 + 无吸附位移」下零件数由几何决定（每个面-层-连通块=一块独立平板），
 > 因此深模型 60 件、薄模型 25 件；若压平合并大面板会丢壳格（正是本次缺面 bug 的成因），不可取。
+
+---
+
+## 9. v6：物理可行装配顺序（sequence，task-13，步骤3「拼接顺序图」数据层）
+
+用户新增步骤「拼接顺序图」，要求写清先拼哪个后拼哪个，且**零件不能穿过彼此**。
+
+### 9.1 算法（反向拆卸法）
+
+1. 从 `assembled_model`（全部件已装）出发，重复：在剩余件中找一个能沿某轴向「无碰撞抽出」的件——
+   把该件所有世界格沿方向 ±X/±Y/±Z 逐格平移，扫过体积不得与其余剩余件相交，直到完全离开包围盒。
+2. 方向候选顺序：面板先试外法向（F=-Y/B=+Y/L=-X/R=+X/T=+Z/D=-Z），再 ±法向轴，再全部 6 轴；
+   `tie` 先试插入轴，`edge/clip` 先试法向轴；同向/同类用于确定性优先级。
+3. 反向拆卸优先拆**外层壳板**（装配时最后装），内部 `tie/edge/clip` 后拆（装配时先装）——
+   得到「先穿通条 → 压封边 → 压卡子 → 插侧/顶/底/背板 → 最后上正面板」的顺序。
+4. 倒序 = 装配顺序 `order`；`insert_dir` = 抽出方向的反向（装配插入方向，单位轴向整数）。
+5. 独立复核：按 `order` 逐件沿 `insert_dir` 从外部滑入，扫掠与已装件不相交；冲突时在**同类件内做有限交换**
+   （最多 3 轮），仍失败则 `feasible=false` + `blocked` 列表（不假绿）。
+6. `stages`：按 kind/face 分类 → 沿 `order` 分组 → 合并/拆分收敛到 **6–12 段**，每段
+   `{index,title,parts:[{id,kind,dir,text}],assembled_parts(累计件号)}`。
+7. 确定性：候选顺序/分组全部用固定优先级与件号排序，不使用对象 id。
+
+### 9.2 输出（`decomp["sequence"]`）
+
+```json
+{
+  "version": 1, "method": "reverse_disassembly", "feasible": true,
+  "principle": "反向拆卸法：……先里后外、先穿内部通条再封端、同向件后装",
+  "order": ["T01","T02","E01","...","P01"],
+  "insert_dir": {"P01": [0,1,0], "E01": [1,0,0], "T01": [0,1,0]},
+  "removal_check": {
+    "feasible": true, "blocked": [],
+    "steps": [{"id":"C01","removal_dir":[0,1,0],"insert_dir":[0,-1,0],"steps_out":2}]
+  },
+  "stages": [
+    {"index":1,"title":"穿内部贯穿条（先穿通条后封端）",
+     "parts":[{"id":"T01","kind":"tie","dir":"+Y","text":"装入 T01（tie）方向 +Y"}],
+     "assembled_parts":["T01","T02"]}
+  ],
+  "validation": {"order_ok": true, "all_parts_covered": true, "no_collision": true,
+                 "insertion_steps": [{"id":"T01","dir":[0,1,0],"ok":true}]},
+  "warnings": []
+}
+```
+
+- 同时回填每件 `parts[].insert_dir`（装配运动方向）与 `decomp.explode` 方向（沿插入方向外移）；
+  `decomp.assembly` / `res.assembly` 改为**与 stages 一一对应**的装配步骤（12 步，text=段标题，parts=该段件号）。
+- `validation.insertion_ok` = `sequence.feasible && validation.no_collision && order_ok`（自洽）。
+
+### 9.3 v6 实测
+
+| fixture | order 长度 | 前 8 件 | stages | feasible | no_collision | blocked |
+|---|---|---|---|---|---|---|
+| 薄 27×29×4 | 25（全件；2 颗小件也含） | T02,T01,P25,C02,C01,E04,E03,E02 | **11** | true | true | 0 |
+| 深 24×30×10 | 60（全件） | T02,T01,C02,C01,E04,E03,E02,E01 | **12** | true | true | 0 |
+
+深模型 stage 标题示例：①穿内部贯穿条；②对准凸齿压入 H 卡/错位压入封边条；③补装凹坑壁/内侧小片；
+④～⑪按顺序装入外壳板（底板、背板、顶板、右侧板、左侧板…）；最后「装入外壳板（正面板）」。
+每件 `insert_dir` 为装配运动方向（如 T01/T02 [0,-1,0]、左侧板 [-1,0,0]），`explode` 与 `parts[].insert_dir` 已同步回填。
+
+**限制（如实说明）**：碰撞按整数体素格 + 6 轴向刚性平移判定（不含旋转/斜插）；若未来出现仅靠旋转才能装的结构，
+会 `feasible=false` + 明确 blocked（当前两 fixture 均可行；reverse removal 的全部步骤在测试中做独立复核）。

@@ -571,6 +571,51 @@ function makeSamplePartsV2(model) {
   };
 }
 
+/** 步骤3 mock：拼接顺序图 sequence.json（stages + 方向 + 累计已装 + 校验）。 */
+function makeSampleSequence(partsDoc) {
+  const parts = partsDoc.parts;
+  const dirs = ['+Z', '-Z', '-Y', '+X', '-X', '+Y', '+Z', '-Z', '+X', '-Y'];
+  const stages = [];
+  const assembled = [];
+  parts.forEach((part, index) => {
+    assembled.push(part.id);
+    stages.push({
+      index: index + 1,
+      title: index === 0 ? '先放底板' : index === parts.length - 1 ? '最后封边/卡子' : `对齐梳齿装入 ${part.id}`,
+      parts: [
+        {
+          id: part.id,
+          kind: part.kind || 'panel',
+          dir: dirs[index % dirs.length],
+          text: `装入${part.name || part.id}（${dirs[index % dirs.length]}）`,
+        },
+      ],
+      image: `step3/stage_${String(index + 1).padStart(2, '0')}.png`,
+      assembled_parts: [...assembled],
+    });
+  });
+  return {
+    version: 1,
+    feasible: true,
+    principle: '反向拆卸法：从装配体出发，每一步移除一个可沿其法向/轴向无碰撞抽出的零件，倒序即装配顺序；同向件优先后装（先里后外）',
+    order: parts.map((part) => part.id),
+    stages,
+    validation: {
+      order_ok: true,
+      no_collision: true,
+      all_parts_covered: true,
+      insertion_steps: parts.map((part, index) => ({
+        id: part.id,
+        dir: dirs[index % dirs.length] === '+Z' ? [0, 0, 1] : [0, -1, 0],
+        ok: true,
+        blocker: null,
+      })),
+      warnings: [],
+    },
+    warnings: [],
+  };
+}
+
 function makeSampleLayout(partsDoc) {
   return {
     version: 1,
@@ -678,7 +723,7 @@ function createMockServer() {
       palette_used: { name: PALETTE_FILE.name, count: PALETTE_FILE.colors.length, file: 'palette.json', custom: false },
       settings: { ...DEFAULT_SETTINGS },
       steps: Object.fromEntries(
-        [1, 2, 3, 4].map((n) => [
+        [1, 2, 3, 4, 5].map((n) => [
           String(n),
           {
             status: 'idle',
@@ -704,7 +749,7 @@ function createMockServer() {
 
   function resetSteps(project) {
     project.steps = Object.fromEntries(
-      [1, 2, 3, 4].map((n) => [
+      [1, 2, 3, 4, 5].map((n) => [
         String(n),
         {
           status: 'idle',
@@ -733,7 +778,8 @@ function createMockServer() {
       1: () => (project.sources && project.sources.front && project.sources.front.file ? null : '缺少正面原图 source_front.png（请先上传正面原图）'),
       2: () => (steps['1'].status === 'done' ? null : '需要先完成步骤 1'),
       3: () => (steps['2'].status === 'done' ? null : '需要先完成步骤 2'),
-      4: () => (steps['2'].status === 'done' ? null : '需要先完成步骤 2'),
+      4: () => (steps['3'].status === 'done' ? null : '需要先完成步骤 3'),
+      5: () => (steps['4'].status === 'done' ? null : '需要先完成步骤 4'),
     };
     const problem = missing[n] ? missing[n]() : null;
     if (problem) {
@@ -800,11 +846,25 @@ function createMockServer() {
       warnings = ['测试样本：盒式壳体 v2（混合 plane + 3D 多方向爆炸）'];
     } else if (n === 3) {
       if (!project._parts) throw new Error('mock 内部状态缺失 parts');
+      const sequence = makeSampleSequence(project._parts);
+      // 阶段示意图
+      for (const stage of sequence.stages) {
+        writeArtifact(project.id, stage.image, PNG_1X1);
+      }
+      artifacts = {
+        png: writeArtifact(project.id, 'step3/sequence-sheet.png', PNG_1X1),
+        pdf: writeArtifact(project.id, 'step3/sequence-sheet.pdf', PDF_BYTES),
+        sequence: writeArtifact(project.id, 'step3/sequence.json', JSON.stringify(sequence)),
+      };
+      stats = { stages: sequence.stages.length, order: sequence.order.length, feasible: sequence.feasible };
+      warnings = [];
+    } else if (n === 4) {
+      if (!project._parts) throw new Error('mock 内部状态缺失 parts');
       const layout = makeSampleLayout(project._parts);
       artifacts = {
-        png: writeArtifact(project.id, 'step3/parts-sheet.png', PNG_1X1),
-        pdf: writeArtifact(project.id, 'step3/parts-sheet.pdf', PDF_BYTES),
-        layout: writeArtifact(project.id, 'step3/layout.json', JSON.stringify(layout)),
+        png: writeArtifact(project.id, 'step4/parts-sheet.png', PNG_1X1),
+        pdf: writeArtifact(project.id, 'step4/parts-sheet.pdf', PDF_BYTES),
+        layout: writeArtifact(project.id, 'step4/layout.json', JSON.stringify(layout)),
       };
       stats = { pieces: layout.pieces.length, pages: layout.pages, paper: layout.paper.name };
       warnings = [];
@@ -813,13 +873,13 @@ function createMockServer() {
       const legend = makeSampleLegend(project._model);
       const viewFiles = {};
       for (const view of ['front', 'right', 'top', 'iso', 'exploded']) {
-        const rel = writeArtifact(project.id, `step4/views/${view}.png`, PNG_1X1);
+        const rel = writeArtifact(project.id, `step5/views/${view}.png`, PNG_1X1);
         viewFiles[view] = rel;
       }
       artifacts = {
-        png: writeArtifact(project.id, 'step4/final-sheet.png', PNG_1X1),
-        pdf: writeArtifact(project.id, 'step4/final-sheet.pdf', PDF_BYTES),
-        legend: writeArtifact(project.id, 'step4/legend.json', JSON.stringify(legend)),
+        png: writeArtifact(project.id, 'step5/final-sheet.png', PNG_1X1),
+        pdf: writeArtifact(project.id, 'step5/final-sheet.pdf', PDF_BYTES),
+        legend: writeArtifact(project.id, 'step5/legend.json', JSON.stringify(legend)),
         views: viewFiles.front,
         view_files: viewFiles,
       };
@@ -1016,7 +1076,7 @@ function createMockServer() {
     if (restParts[0] === 'run-all' && method === 'POST') {
       const results = [];
       let stoppedAt = null;
-      for (const n of [1, 2, 3, 4]) {
+      for (const n of [1, 2, 3, 4, 5]) {
         const result = runStep(project, n);
         results.push({ step: n, ok: Boolean(result.ok), duration_ms: result.duration_ms || 0, error: result.error || null });
         if (!result.ok) {
@@ -1118,10 +1178,12 @@ async function main() {
     assert.ok(res.text.includes('BeadVoxel'));
     assert.ok(res.text.includes('立体拼豆工作台'));
     assert.ok(res.text.includes('原图 → 3D 立体模型'));
-    // 四个步骤标题定义在 core.js 的 STEPS，由 app.js 渲染导航
-    assert.ok(coreJs.includes('拆件 · 爆炸图'));
-    assert.ok(coreJs.includes('零件排版图'));
-    assert.ok(coreJs.includes('标准拼豆总图'));
+    // 五个步骤标题定义在 core.js 的 STEPS，由 app.js 渲染导航
+    for (const title of ['原图 → 3D 立体模型', '拆件 · 爆炸图', '拼接顺序图', '零件排版图', '标准拼豆总图']) {
+      assert.ok(coreJs.includes(title), `core.js 缺少步骤标题 ${title}`);
+    }
+    assert.ok(indexHtml.includes('五步工作流程'));
+    assert.ok(indexHtml.includes('运行全部 5 步'));
   });
 
   await test('index.html 使用 importmap 映射本地 three（无 CDN）', async () => {
@@ -1172,6 +1234,7 @@ async function main() {
       'step2-view',
       'step3-view',
       'step4-view',
+      'step5-view',
       'viewer-3d',
       'front-view-wrap',
       'front-img',
@@ -1184,15 +1247,28 @@ async function main() {
       'parts-list',
       'assembly-list',
       'step2-checks',
+      'sequence-viewer',
+      'sequence-img',
+      'step3-empty',
+      'step3-empty-text',
+      'step3-principle',
+      'sequence-stages',
+      'sequence-count',
+      'step3-checks',
+      'step3-downloads',
+      'step3-warn-card',
       'sheet-parts-viewer',
       'sheet-parts-img',
-      'step3-info',
-      'step3-downloads',
+      'step4-info',
+      'step4-downloads',
       'sheet-final-viewer',
       'sheet-final-img',
-      'step4-checks',
-      'step4-legend',
-      'step4-downloads',
+      'step5-views-card',
+      'step5-views',
+      'step5-checks',
+      'step5-legend',
+      'step5-total',
+      'step5-downloads',
       'palette-drawer',
       'palette-text',
       'btn-apply-palette',
@@ -1286,6 +1362,20 @@ async function main() {
     for (const needle of ['decompInfo', 'countPartKinds', 'checkInterlockGraph', '内部中空已挖掉', '互锁图连通', '主板 / 锁条', '卡子 / 封边 / 键']) {
       assert.ok(app.text.includes(needle), `app.js 缺少 v2 拆件逻辑 ${needle}`);
     }
+    // 步骤3 拼接顺序图 / 5 步
+    for (const needle of ['loadSequenceData', 'normalizeSequence', 'sequenceDirLabel', 'stage-card', '反向拆卸', '运行全部 5 步']) {
+      assert.ok(app.text.includes(needle), `app.js 缺少 5 步/顺序图逻辑 ${needle}`);
+    }
+    assert.ok(indexHtml.includes('顺序总图'));
+    // v5/sequence 细粒度校验展示
+    for (const needle of ['逐件插入校验', '方向向量异常', 'single_plane_ok', '壳体覆盖率', '梳齿：', 'right_deviation', 'inferred_views', 'stage-note']) {
+      assert.ok(app.text.includes(needle), `app.js 缺少展示字段 ${needle}`);
+    }
+    assert.ok(app.text.includes('btn-sequence-overview'));
+    // 深链 ?project=...&step=N 范围必须跟随 5 步（回归：曾写死 step <= 4 导致 step=5 回落步骤1）
+    assert.ok(app.text.includes('step >= 1 && step <= STEPS.length'), '深链步骤上限应使用 STEPS.length');
+    assert.ok(!/step\s*<=\s*4/.test(app.text), 'app.js 中不应再出现写死的 step <= 4');
+    assert.ok(app.text.includes('STEP_BY_N[requested]'));
     assert.ok(indexHtml.includes('锁条/卡子/封边/键'));
     assert.ok(indexHtml.includes('各零件沿自身法向/轴向外移'));
     const loadModelStart = app.text.indexOf('async function loadModelData');
@@ -1297,6 +1387,22 @@ async function main() {
     }
     assert.ok(stylesCss.includes('--bg'));
     assert.ok(stylesCss.includes('three-viewport'));
+  });
+
+  await test('iframe 面板铺满：html/body → #app → #workspace 100% 高度链 + client ResizeObserver', async () => {
+    // 前端自己的高度链
+    assert.ok(/html,\s*body\s*\{[^}]*height:\s*100%/s.test(stylesCss), 'html/body 需要 height:100%');
+    assert.ok(/#app\s*\{[^}]*height:\s*100dvh/s.test(stylesCss), '#app 需要 100dvh');
+    assert.ok(/#app\s*\{[^}]*min-height:\s*100%/s.test(stylesCss), '#app 需要 min-height:100% 兜底');
+    assert.ok(/#workspace\s*\{[^}]*flex:\s*1/s.test(stylesCss), '#workspace 需要 flex:1');
+    assert.ok(/#workspace\s*\{[^}]*min-height:\s*0/s.test(stylesCss), '#workspace 需要 min-height:0（防溢出空白）');
+    assert.ok(/#sidebar\s*\{[^}]*overflow-y:\s*auto/s.test(stylesCss), '#sidebar 需要内部滚动');
+    // DSH 插件面板（lib/client.js）用 ResizeObserver 量父容器高度并撑满 iframe
+    const clientJs = readText('lib/client.js');
+    assert.ok(clientJs.includes('ResizeObserver'), 'client.js 需要 ResizeObserver 测量父容器');
+    assert.ok(clientJs.includes('fitHeight'), 'client.js 需要 fitHeight 自适应高度');
+    assert.ok(/\.bvx-frame\{[^}]*width:100%;height:100%/s.test(clientJs), 'iframe 需要 100% 宽高');
+    assert.ok(clientJs.includes('minHeight'), 'client.js 需要最小高度兜底');
   });
 
   await test('前端资源无外部 CDN / 绝对域名请求', async () => {
@@ -1946,8 +2052,10 @@ async function main() {
     assert.equal(core.DEFAULT_SETTINGS.top_flip, false);
   });
 
-  await test('门禁：step2←step1，step3/4←step2，step1 需要正面原图', async () => {
-    const empty = { steps: { 1: { status: 'idle' }, 2: { status: 'idle' }, 3: { status: 'idle' }, 4: { status: 'idle' } } };
+  await test('门禁：step3←2、4←3、5←4，step1 需要正面原图', async () => {
+    const idleSteps = () =>
+      Object.fromEntries([1, 2, 3, 4, 5].map((n) => [String(n), { status: 'idle' }]));
+    const empty = { steps: idleSteps() };
     assert.equal(core.stepGate(empty, 1).ok, false);
     assert.match(core.stepGate(empty, 1).reason, /正面原图/);
     const withSource = { ...empty, source: { file: 'source.png' } };
@@ -1960,18 +2068,46 @@ async function main() {
     const step1Done = { ...withSource, steps: { ...withSource.steps, 1: { status: 'done' } } };
     assert.equal(core.stepGate(step1Done, 2).ok, true);
     assert.equal(core.stepGate(step1Done, 3).ok, false);
-    const step2Done = {
-      ...step1Done,
-      steps: { ...step1Done.steps, 2: { status: 'done' } },
-    };
+    const step2Done = { ...step1Done, steps: { ...step1Done.steps, 2: { status: 'done' } } };
     assert.equal(core.stepGate(step2Done, 3).ok, true);
-    assert.equal(core.stepGate(step2Done, 4).ok, true);
+    assert.equal(core.stepGate(step2Done, 4).ok, false);
+    assert.match(core.stepGate(step2Done, 4).reason, /步骤 3/);
+    const step3Done = { ...step2Done, steps: { ...step2Done.steps, 3: { status: 'done' } } };
+    assert.equal(core.stepGate(step3Done, 4).ok, true);
+    assert.equal(core.stepGate(step3Done, 5).ok, false);
+    assert.match(core.stepGate(step3Done, 5).reason, /步骤 4/);
+    const step4Done = { ...step3Done, steps: { ...step3Done.steps, 4: { status: 'done' } } };
+    assert.equal(core.stepGate(step4Done, 5).ok, true);
     assert.equal(core.runAllGate(empty).ok, false);
-    assert.equal(core.runAllGate(step2Done).ok, true);
-    assert.equal(core.firstIncompleteStep(step2Done), 3);
-    assert.deepEqual(core.doneDownstreamSteps(step2Done, 2), []);
+    assert.equal(core.runAllGate(step4Done).ok, true);
+    assert.equal(core.firstIncompleteStep(step3Done), 4);
     assert.deepEqual(core.doneDownstreamSteps(step2Done, 1), [2]);
     assert.deepEqual(core.doneDownstreamSteps(step1Done, 1), []);
+    assert.deepEqual(core.doneDownstreamSteps(step4Done, 1), [2, 3, 4]);
+    assert.equal(core.STEPS.length, 5);
+    assert.deepEqual(core.STEPS.map((step) => step.n), [1, 2, 3, 4, 5]);
+  });
+
+  await test('深链步骤解析：step=1..5 均有效，step=5 落到第 5 步', async () => {
+    // app.js urlIntent 用 STEPS.length 做上限；这里校验前端步骤表与 lookup 均支持 5
+    assert.equal(core.STEPS.length, 5);
+    for (const n of [1, 2, 3, 4, 5]) {
+      assert.ok(core.STEP_BY_N[n], `缺少步骤 ${n}`);
+      assert.equal(core.STEP_BY_N[n].n, n);
+    }
+    assert.equal(core.STEP_BY_N[3].title, '拼接顺序图');
+    assert.equal(core.STEP_BY_N[4].title, '零件排版图');
+    assert.equal(core.STEP_BY_N[5].title, '标准拼豆总图');
+    // 模拟 openProject 的 initialStep 逻辑：合法步骤直接用，非法回落 firstIncompleteStep
+    const allDoneMeta = {
+      steps: Object.fromEntries([1, 2, 3, 4, 5].map((n) => [String(n), { status: 'done' }])),
+    };
+    const resolve = (requested) => (core.STEP_BY_N[requested] ? requested : core.firstIncompleteStep(allDoneMeta));
+    assert.equal(resolve(3), 3);
+    assert.equal(resolve(4), 4);
+    assert.equal(resolve(5), 5);
+    assert.equal(resolve(6), 1); // 超界回落到第一个未完成（全 done 时步骤1）
+    assert.ok(!core.STEP_BY_N[6]);
   });
 
   await test('色号表解析：行/CSV/全角逗号/表头/重复/非法 HEX', async () => {
@@ -2013,22 +2149,56 @@ async function main() {
     assert.equal(palette.colors.length, 1);
   });
 
-  await test('产物路径 / 下载清单 / 缓存戳', async () => {
+  await test('产物路径 / 下载清单 / 缓存戳（5 步新 artifacts 键）', async () => {
     const meta = {
-      updated_at: '2026-11-14T20:00:00+08:00',
-      source: { file: 'source.png' },
+      updated_at: '2026-11-15T00:00:00+08:00',
+      source: { file: 'source_front.png' },
+      sources: { front: { file: 'source_front.png' } },
       steps: {
-        1: { status: 'done', finished_at: '2026-11-14T20:00:10+08:00', artifacts: { model: 'step1/model.json', front: 'step1/front.png', vox: 'step1/model.vox', stats: 'step1/stats.json' } },
+        1: { status: 'done', finished_at: '2026-11-15T00:00:10+08:00', artifacts: { model: 'step1/model.json', front: 'step1/front.png', vox: 'step1/model.vox', stats: 'step1/stats.json' } },
         2: { status: 'done', artifacts: { parts: 'step2/parts.json', exploded: 'step2/exploded.json', preview: 'step2/parts-preview.png' } },
-        3: { status: 'done', artifacts: { png: 'step3/parts-sheet.png', pdf: 'step3/parts-sheet.pdf', layout: 'step3/layout.json' } },
-        4: { status: 'done', artifacts: { png: 'step4/final-sheet.png', pdf: 'step4/final-sheet.pdf', legend: 'step4/legend.json', views: 'step4/views/' } },
+        3: { status: 'done', artifacts: { png: 'step3/sequence-sheet.png', pdf: 'step3/sequence-sheet.pdf', json: 'step3/sequence.json' } },
+        4: { status: 'done', artifacts: { png: 'step4/parts-sheet.png', pdf: 'step4/parts-sheet.pdf', layout: 'step4/layout.json' } },
+        5: {
+          status: 'done',
+          artifacts: {
+            png: 'step5/final-sheet.png',
+            pdf: 'step5/final-sheet.pdf',
+            legend: 'step5/legend.json',
+            views: 'step5/views/front.png',
+            view_files: { front: 'step5/views/front.png', right: 'step5/views/right.png' },
+          },
+        },
       },
     };
+    // artifacts 键名归一化：sequence.json 无论后端叫 json 还是 sequence 都能解析
+    const step3Artifacts = core.artifactsForStep(meta, 3);
+    assert.equal(step3Artifacts.sequence, 'step3/sequence.json');
+    assert.equal(step3Artifacts.png, 'step3/sequence-sheet.png');
+    assert.equal(core.artifactsForStep(meta, 4).layout, 'step4/layout.json');
+    assert.equal(core.artifactsForStep(meta, 5).legend, 'step5/legend.json');
+    // 后端 key 命名不同（json 其他文件名）时优先用后端路径
+    const customKeyMeta = {
+      steps: { 3: { status: 'done', artifacts: { png: 'step3/sequence-sheet.png', json: 'step3/seq.json' } } },
+    };
+    assert.equal(core.artifactsForStep(customKeyMeta, 3).sequence, 'step3/seq.json');
+    // 默认兜底（v1 旧 meta 只给 png/pdf 时，sequence 走默认路径）
+    const legacyMeta = {
+      steps: { 3: { status: 'done', artifacts: { png: 'step3/sequence-sheet.png', pdf: 'step3/sequence-sheet.pdf' } } },
+    };
+    assert.equal(core.artifactsForStep(legacyMeta, 3).sequence, 'step3/sequence.json');
+    // 下载清单 5 组；step5 的 view_files 展开为 5 张（这里 2 张）；views 目录键跳过
     const groups = core.downloadEntries(meta);
-    assert.equal(groups.length, 4);
+    assert.equal(groups.length, 5);
+    assert.deepEqual(groups.map((g) => g.step), [1, 2, 3, 4, 5]);
     assert.ok(groups[0].items.some((item) => item.path === 'step1/model.vox'));
-    assert.ok(!groups[3].items.some((item) => item.path.endsWith('views/')));
-    assert.equal(core.artifactBasename('step3/parts-sheet.pdf'), 'parts-sheet.pdf');
+    assert.ok(groups[2].items.some((item) => item.path === 'step3/sequence.json'));
+    assert.ok(groups[3].items.some((item) => item.path === 'step4/parts-sheet.pdf'));
+    assert.ok(groups[4].items.some((item) => item.path === 'step5/final-sheet.pdf'));
+    assert.ok(groups[4].items.some((item) => item.path === 'step5/views/front.png'));
+    assert.equal(groups[4].items.filter((item) => item.path.startsWith('step5/views/')).length, 2);
+    assert.ok(!groups.some((group) => group.items.some((item) => item.path.endsWith('views/'))));
+    assert.equal(core.artifactBasename('step4/parts-sheet.pdf'), 'parts-sheet.pdf');
     const url = core.artifactUrl('p 1/测试', 'step3/带 空格.png');
     assert.ok(url.startsWith('/api/project/p%201%2F%E6%B5%8B%E8%AF%95/artifact/'));
     assert.ok(url.includes('step3/%E5%B8%A6%20%E7%A9%BA%E6%A0%BC.png'));
@@ -2036,6 +2206,111 @@ async function main() {
     assert.ok(core.withCacheBust('/x.png', 'v1').endsWith('?v=v1'));
     const stepUrl = core.stepArtifactUrl(meta, 'p1', 1, 'front');
     assert.ok(stepUrl.startsWith('/api/project/p1/artifact/step1/front.png?v='));
+    const seqUrl = core.stepArtifactUrl(meta, 'p1', 3, 'png');
+    assert.ok(seqUrl.includes('step3/sequence-sheet.png'));
+  });
+
+  await test('isUnitAxisVector / dirVecIssues：方向向量必须是单位轴向', async () => {
+    assert.equal(core.isUnitAxisVector([0, -1, 0]), true);
+    assert.equal(core.isUnitAxisVector([1, 0, 0]), true);
+    assert.equal(core.isUnitAxisVector([0, 0, 1]), true);
+    assert.equal(core.isUnitAxisVector([0, 0, 0]), false);
+    assert.equal(core.isUnitAxisVector([1, 1, 0]), false);
+    assert.equal(core.isUnitAxisVector([0, -1]), false);
+    assert.equal(core.isUnitAxisVector([0, 0.5, 0]), false);
+    assert.equal(core.isUnitAxisVector(null), false);
+    const seq = core.normalizeSequence({
+      stages: [
+        {
+          index: 1,
+          parts: [
+            { id: 'P01', dir: '-Y', dir_vec: [0, -1, 0] },
+            { id: 'P02', dir: '?', dir_vec: [0, 0, 0] },
+          ],
+        },
+      ],
+    });
+    assert.equal(seq.dirVecIssues.length, 1);
+    assert.equal(seq.dirVecIssues[0].id, 'P02');
+    // 老数据无 dir_vec 不算异常（兼容）
+    const oldSeq = core.normalizeSequence({ stages: [{ index: 1, parts: [{ id: 'P01', dir: '+Z' }] }] });
+    assert.equal(oldSeq.dirVecIssues.length, 0);
+  });
+
+  await test('normalizeInsertionSteps：逐件插入校验（dir/ok/blocker）容错', async () => {
+    const steps = core.normalizeInsertionSteps([
+      { id: 'T02', dir: [0, 1, 0], ok: true, blocker: null },
+      { id: 'P01', dir: [1, 0], ok: false, blocker: 'P02' },
+      null,
+      'bad',
+    ]);
+    assert.equal(steps.length, 2);
+    assert.deepEqual(steps[0].dir, [0, 1, 0]);
+    assert.equal(steps[0].ok, true);
+    assert.deepEqual(steps[1].dir, null);
+    assert.equal(steps[1].ok, false);
+    assert.equal(steps[1].blocker, 'P02');
+    assert.deepEqual(core.normalizeInsertionSteps(undefined), []);
+  });
+
+  await test('normalizeSequence：stages/order/方向/进度/校验容错', async () => {
+    assert.equal(core.normalizeSequence(null), null);
+    const seq = core.normalizeSequence({
+      feasible: false,
+      principle: '反向拆卸法',
+      order: ['P02', 'P01'],
+      stages: [
+        {
+          index: 1,
+          title: '先放底板',
+          parts: [{ id: 'P02', kind: 'panel', dir: '+Z', text: '装入底板' }],
+          image: 'step3/stage_01.png',
+          assembled_parts: ['P02'],
+        },
+        {
+          index: 2,
+          title: '插入主片',
+          parts: [{ id: 'P01', kind: 'tie', dir: '-Y', dir_vec: [0, -1, 0], text: '装入 P01，与 P02 咬合' }, { id: 'P03' }],
+          image: 'step3/stage_02.png',
+          assembled_parts: ['P02', 'P01'],
+        },
+      ],
+      validation: {
+        order_ok: true,
+        no_collision: false,
+        all_parts_covered: true,
+        insertion_steps: [
+          { id: 'P02', dir: [0, 0, 1], ok: true, blocker: null },
+          { id: 'P01', dir: [0, -1, 0], ok: false, blocker: 'P02' },
+        ],
+        warnings: ['存在阻挡'],
+      },
+      warnings: ['测试 warning'],
+    });
+    assert.ok(seq);
+    assert.equal(seq.feasible, false);
+    assert.equal(seq.totalParts, 2);
+    assert.equal(seq.stages.length, 2);
+    assert.equal(seq.stages[0].assembledCount, 1);
+    assert.equal(seq.stages[1].assembledCount, 2);
+    assert.equal(seq.stages[1].parts[1].id, 'P03');
+    assert.deepEqual(seq.stages[1].parts[0].dirVec, [0, -1, 0]);
+    assert.equal(seq.stages[1].parts[0].text, '装入 P01，与 P02 咬合');
+    assert.equal(seq.validation.insertionSteps.length, 2);
+    assert.equal(seq.validation.insertionSteps[1].ok, false);
+    assert.equal(seq.validation.insertionSteps[1].blocker, 'P02');
+    assert.equal(seq.validation.orderOk, true);
+    assert.equal(seq.validation.noCollision, false);
+    assert.equal(seq.validation.allPartsCovered, true);
+    assert.deepEqual(seq.warnings, ['测试 warning']);
+    // order 缺失时用 stages.parts 并集兜底
+    const fallback = core.normalizeSequence({ stages: [{ parts: [{ id: 'A' }, { id: 'B' }] }, { parts: [{ id: 'A' }] }] });
+    assert.deepEqual(fallback.order, ['A', 'B']);
+    assert.equal(fallback.validation.orderOk, null);
+    // 方向中文标签
+    assert.equal(core.sequenceDirLabel('+Z'), '上（+Z）');
+    assert.equal(core.sequenceDirLabel('-Y'), '前（-Y）');
+    assert.equal(core.sequenceDirLabel('bad'), 'BAD');
   });
 
   await test('formatNumber / formatDuration', async () => {
@@ -2080,6 +2355,7 @@ async function main() {
     assert.equal(fetched.project.settings.top_flip, false);
     assert.deepEqual(fetched.project.sources, {});
     assert.equal(fetched.project.steps['1'].status, 'idle');
+    assert.equal(fetched.project.steps['5'].status, 'idle');
     const list = await api.listProjects();
     assert.equal(list.projects.length, 1);
   });
@@ -2162,10 +2438,10 @@ async function main() {
     assert.equal(res.mode_hint, 'three_view');
     assert.deepEqual(res.views, ['front', 'right']);
     // 服务端清空步骤状态
-    for (const n of [1, 2, 3, 4]) assert.equal(res.project.steps[String(n)].status, 'idle');
+    for (const n of [1, 2, 3, 4, 5]) assert.equal(res.project.steps[String(n)].status, 'idle');
     assert.equal(res.project.sources.right.w, 512);
     const meta = await api.getProject(projectId);
-    for (const n of [1, 2, 3, 4]) assert.equal(meta.project.steps[String(n)].status, 'idle');
+    for (const n of [1, 2, 3, 4, 5]) assert.equal(meta.project.steps[String(n)].status, 'idle');
     await assert.rejects(() => api.getModel(projectId), (err) => /步骤 1/.test(err.message));
     const rightThumb = await api.downloadArtifact(projectId, 'source_right.png');
     assert.ok(rightThumb.size > 0);
@@ -2182,7 +2458,7 @@ async function main() {
     const meta = await api.getProject(projectId);
     assert.equal(meta.project.sources.right, undefined);
     assert.equal(meta.project.sources.top.file, 'source_top.png');
-    for (const n of [1, 2, 3, 4]) assert.equal(meta.project.steps[String(n)].status, 'idle');
+    for (const n of [1, 2, 3, 4, 5]) assert.equal(meta.project.steps[String(n)].status, 'idle');
     // 重新补回右视图，供后续三视图步骤1 使用
     res = await api.uploadSource(projectId, '右视图.png', PNG_1X1.toString('base64'), { role: 'right' });
     assert.equal(res.mode_hint, 'three_view');
@@ -2271,39 +2547,65 @@ async function main() {
     assert.ok(graph.edges >= 1);
   });
 
-  await test('运行步骤 3 / 4 → layout.json、legend.json、PNG/PDF 产物', async () => {
+  await test('运行步骤 3 → 拼接顺序图 sequence.json / PNG / PDF / 阶段图', async () => {
     const step3 = await api.runStep(projectId, 3);
     assert.equal(step3.ok, true);
-    const layoutText = await api.getArtifactText(projectId, 'step3/layout.json');
-    const layout = JSON.parse(layoutText);
+    assert.equal(step3.step, 3);
+    const sequenceText = await api.getArtifactText(projectId, 'step3/sequence.json');
+    const sequence = JSON.parse(sequenceText);
+    assert.equal(sequence.feasible, true);
+    assert.ok(sequence.order.length === sequence.stages.length);
+    assert.ok(sequence.stages.length >= 2);
+    assert.ok(sequence.stages.every((stage) => stage.image.startsWith('step3/stage_')));
+    const sequencePng = await api.downloadArtifact(projectId, 'step3/sequence-sheet.png');
+    assert.ok(sequencePng.size > 0);
+    const sequencePdf = await api.downloadArtifact(projectId, 'step3/sequence-sheet.pdf');
+    assert.ok(sequencePdf.size > 0);
+    const stagePng = await api.downloadArtifact(projectId, sequence.stages[0].image);
+    assert.ok(stagePng.size > 0);
+    // 前端纯函数解析
+    const normalized = core.normalizeSequence(sequence);
+    assert.ok(normalized);
+    assert.equal(normalized.stages.length, sequence.stages.length);
+    assert.equal(normalized.validation.orderOk, true);
+    // artifacts 键归一化
+    const meta = (await api.getProject(projectId)).project;
+    assert.equal(core.artifactsForStep(meta, 3).sequence, 'step3/sequence.json');
+  });
+
+  await test('运行步骤 4 / 5 → layout.json、legend.json、PNG/PDF/三视图产物', async () => {
+    const step4 = await api.runStep(projectId, 4);
+    assert.equal(step4.ok, true);
+    assert.equal(step4.step, 4);
+    const layout = JSON.parse(await api.getArtifactText(projectId, 'step4/layout.json'));
     assert.equal(layout.pages, 1);
     assert.equal(layout.paper.name, 'A3');
     assert.ok(layout.pieces.length >= 2);
 
-    const step4 = await api.runStep(projectId, 4);
-    assert.equal(step4.ok, true);
-    const legend = JSON.parse(await api.getArtifactText(projectId, 'step4/legend.json'));
+    const step5 = await api.runStep(projectId, 5);
+    assert.equal(step5.ok, true);
+    assert.equal(step5.step, 5);
+    const legend = JSON.parse(await api.getArtifactText(projectId, 'step5/legend.json'));
     assert.equal(legend.checks.geometry_verified, true);
     assert.ok(legend.symbols.length >= 1);
-    assert.equal(legend.total, layout.pieces.length > 0 ? legend.total : 0);
     const model = (await api.getModel(projectId)).model;
     assert.equal(legend.total, model.stats.beads_total);
 
-    const png = await api.downloadArtifact(projectId, 'step4/final-sheet.png');
+    const png = await api.downloadArtifact(projectId, 'step5/final-sheet.png');
     assert.ok(png.size > 0);
-    const pdf = await api.downloadArtifact(projectId, 'step3/parts-sheet.pdf');
+    const pdf = await api.downloadArtifact(projectId, 'step4/parts-sheet.pdf');
     assert.ok(pdf.size > 0);
     const meta = await api.getProject(projectId);
-    assert.equal(meta.project.steps['4'].status, 'done');
-    for (const n of [1, 2, 3, 4]) assert.equal(meta.project.steps[String(n)].status, 'done');
+    for (const n of [1, 2, 3, 4, 5]) assert.equal(meta.project.steps[String(n)].status, 'done');
     const entries = core.downloadEntries(meta.project);
-    assert.equal(entries.length, 4);
+    assert.equal(entries.length, 5);
+    assert.deepEqual(entries.map((group) => group.step), [1, 2, 3, 4, 5]);
   });
 
-  await test('再次运行全部 → 4 步全部成功、stopped_at 为空', async () => {
+  await test('再次运行全部 → 5 步全部成功、stopped_at 为空', async () => {
     const res = await api.runAll(projectId);
     assert.equal(res.stopped_at, null);
-    assert.equal(res.steps.length, 4);
+    assert.equal(res.steps.length, 5);
     assert.ok(res.steps.every((s) => s.ok === true));
     assert.ok(res.steps.every((s) => typeof s.duration_ms === 'number'));
   });
@@ -2411,18 +2713,20 @@ async function main() {
     assert.equal(graph.connected, true);
   });
 
-  await test('mock 样本的下载菜单包含四步产物且不含目录项', async () => {
+  await test('mock 样本的下载菜单包含五步产物且不含目录项', async () => {
     const meta = (await api.getProject(projectId)).project;
     const groups = core.downloadEntries(meta);
-    assert.equal(groups.length, 4);
+    assert.equal(groups.length, 5);
     const allPaths = groups.flatMap((group) => group.items.map((item) => item.path));
     assert.ok(allPaths.includes('step1/model.vox'));
-    assert.ok(allPaths.includes('step3/parts-sheet.pdf'));
-    assert.ok(allPaths.includes('step4/final-sheet.pdf'));
+    assert.ok(allPaths.includes('step3/sequence.json'));
+    assert.ok(allPaths.includes('step3/sequence-sheet.pdf'));
+    assert.ok(allPaths.includes('step4/parts-sheet.pdf'));
+    assert.ok(allPaths.includes('step5/final-sheet.pdf'));
     // 真实后端 step4 会提供 view_files.{front,right,top,iso,exploded}
-    assert.ok(allPaths.includes('step4/views/front.png'));
-    assert.ok(allPaths.includes('step4/views/exploded.png'));
-    assert.equal(allPaths.filter((p) => p.startsWith('step4/views/')).length, 5);
+    assert.ok(allPaths.includes('step5/views/front.png'));
+    assert.ok(allPaths.includes('step5/views/exploded.png'));
+    assert.equal(allPaths.filter((p) => p.startsWith('step5/views/')).length, 5);
     assert.ok(!allPaths.some((p) => p.endsWith('/')));
   });
 

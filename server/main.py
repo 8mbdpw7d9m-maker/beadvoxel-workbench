@@ -47,7 +47,7 @@ _CAPS_CACHE: dict = {"ts": 0.0, "data": None}
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
 _HEX_RE = re.compile(r"^#?[0-9a-fA-F]{6}$")
 _PID_RE = re.compile(r"^p\d{8}-\d{6}-[0-9a-f]{4}$")
-_STEP_KEYS = ("1", "2", "3", "4")
+_STEP_KEYS = ("1", "2", "3", "4", "5")
 
 
 # ───────────────────────────────────────────────────────────── 基础工具 ──
@@ -363,7 +363,7 @@ def _gate(meta: dict, n: int) -> str | None:
         if not (pdir / "palette.json").is_file():
             return "色号表未就绪：请先导入或等待默认 MARD 291 色号表生成"
         return None
-    need = 1 if n == 2 else 2
+    need = {2: 1, 3: 2, 4: 3, 5: 4}.get(n, 1)
     if meta["steps"][str(need)]["status"] != "done":
         return f"需要先完成步骤 {need}（{STEP_TITLES[need]}）"
     return None
@@ -379,6 +379,11 @@ def run_step(pid: str, n: int) -> dict:
         err = _gate(meta, n)
         if err:
             return {"ok": False, "step": n, "error": err}
+        # 每次运行前清空该步产物目录，避免旧版本（如 4 步→5 步迁移）的残留文件混淆
+        try:
+            shutil.rmtree(pdir / f"step{n}", ignore_errors=True)
+        except Exception:
+            pass
         step = meta["steps"][str(n)]
         step.update({"status": "running", "started_at": now_iso(), "finished_at": None,
                      "duration_ms": None, "error": None, "warnings": []})
@@ -441,7 +446,7 @@ def run_step(pid: str, n: int) -> dict:
 def run_all(pid: str) -> dict:
     steps = []
     stopped_at = None
-    for n in (1, 2, 3, 4):
+    for n in (1, 2, 3, 4, 5):
         res = run_step(pid, n)
         steps.append(res)
         if not res.get("ok"):
@@ -634,7 +639,7 @@ class Handler(BaseHTTPRequestHandler):
             data = self._body_json()
             meta = create_project(str(data.get("name") or "未命名项目"))
             return self._send_json({"ok": True, "project": meta})
-        m = re.match(r"^/api/project/([^/]+)/(upload|settings|palette|run-all|step/([1-4]))$", path)
+        m = re.match(r"^/api/project/([^/]+)/(upload|settings|palette|run-all|step/([1-5]))$", path)
         if not m:
             return self._err("未知接口", 404)
         pid, action, step = m.group(1), m.group(2), m.group(3)
