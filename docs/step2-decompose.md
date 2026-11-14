@@ -257,3 +257,46 @@ v4 在 v3 基础上只改 decompose：
 | 前后壳 both | 98.5% | 97.8% |
 | comb 对/齿/槽 | 13 / 445 / 445 | 21 / 116 / 116 |
 | single_plane_ok / comb_ok / edge_lock_ok | 全 true | 全 true |
+
+---
+
+## 8. v5：六面全覆盖修复（task-13，2026-11-14 用户反馈「只给右视图，左边建模缺失」）
+
+**根因**：v3/v4 为压件数/抬主片占比，在深模型刻意跳过了 L / D 两个面类的板件生成（代码 `if face in ("L","D") and D>=6: continue`），
+导致组装体完全没有左壳、底壳（示例 B 深模型左侧=空）。**已删除该跳过逻辑，六面 F/B/L/R/T/D 全部进入带压平与零件生成。**
+
+### 8.1 v5 修复内容
+
+1. **六面全覆盖**：六类外壳都生成面板/封边；深模型六面全部使用自然层（零吸附位移），保证壳格位置不丢。
+2. **全壳层覆盖基准**：
+   - `shell = {c | c 的 6 邻域存在空格}`（所有表面体素，含内部空腔壁）；
+   - `outer_shell = {c | c 面向外部空气}`（可施工外表面，排除内部空腔壁）；
+   - `decomp.face_cells = {F/B/L/R/T/D: n}`（按暴露方向统计，多暴露格会计入多个方向）、`decomp.outer_face_cells`；
+   - `decomp.shell_cells / outer_shell_cells / shell_coverage_ratio / outer_shell_coverage_ratio / dropped_cells / missing_shell_cells`；
+   - 新增 `validation.shell_coverage_ok`（全壳缺失 ≤0.3% 且 outer 缺失=0）、`six_face_ok`、`left_right_ok`、`bottom_ok`（L/R/D 保留率 ≥99%）。
+3. **壳层补片**：六向投影覆盖不到的外侧壳格（凹坑壁等）自动补成单平面平板件（`_fill_shell_gaps`，≥2 颗/件，记录 warning）。
+4. **投影 repair 禁止删除结构壳格**：只允许删除非壳层格；不破坏 L/D 等结构面。
+5. **step1 镜像推定**：只上传右视（无左视槽）且走三视图建模时，`model.modeling.inferred_views=["left_from_right"]`，并在 warnings 写「左侧按右视镜像推定（仅上传右视图…）」。
+
+### 8.2 v5 实测（两 fixture）
+
+| 指标 | 薄模型 | 深模型（示例B） |
+|---|---|---|
+| shell / outer shell | 664 / 664 | 1260 / 1260 |
+| assembled 格数 | 747 | 1350 |
+| shell_coverage / outer_coverage | **1.0 / 1.0** | **1.0 / 1.0** |
+| dropped_cells | 0 | 0 |
+| face_cells | F332 B332 L133 R133 T124 D124 | F372 B372 L275 R275 T216 D216 |
+| six_face_ok / left_right_ok / bottom_ok | 全 true | 全 true |
+| front / right / top 偏差 | 0 / 3.75% / 5.81% | 0 / 0.44% / 3.61% |
+| 件数 | 25（panel16/edge4/clip3/tie2） | 60（panel52/edge4/clip2/tie2） |
+| 最大片 / 前3 | 331 / 86.1% | 256 / 36.0% |
+| 每件最小颗数 | 2 | 3 |
+| stats.parts_total == len(parts) | 25 ✓ | 60 ✓ |
+
+> **Lead 决策（2026-11-14，A 覆盖优先）**：用户核心诉求是「左边不能缺」，六面完整 > 件数少。
+> v5 阈值更新为：`max_parts` 薄 **30** / 深 **70**；`min_top3_share` **0.30**；`min_largest_panel` 120/200 不变；
+> `min_piece_beads=2`、`projection_tolerance=0.08`、`max_column_diff=2`、tie/clip/edge range 不变。
+> `decomp.thresholds` / `assemble_stats.thresholds` 均按此输出，acceptance 直接读取。
+> 严格「全壳覆盖 + 单平面 + 无吸附位移」下零件数由几何决定（每个面-层-连通块=一块独立平板），
+> 因此深模型 60 件、薄模型 25 件；若压平合并大面板会丢壳格（正是本次缺面 bug 的成因），不可取。

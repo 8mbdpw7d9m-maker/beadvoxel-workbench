@@ -731,6 +731,23 @@ def pack_grouped(groups: list, content_w: int, content_h: int, hgap: int = 0, vg
     return positions_out, groups_out, block_w, y
 
 
+def inferred_views_note(model: dict) -> str:
+    """step1 镜像推定提示（如只上传右视 → 左侧按右视镜像推定）。"""
+    modeling = (model or {}).get("modeling") or {}
+    inferred = modeling.get("inferred_views") or []
+    if not inferred:
+        return ""
+    labels = {"left_from_right": "左侧按右视镜像推定",
+              "right_from_left": "右侧按左视镜像推定",
+              "back_from_front": "背面按正面镜像推定",
+              "top_from_bottom": "顶部按底部镜像推定"}
+    parts = []
+    for item in inferred:
+        text = str(item)
+        parts.append(labels.get(text, text))
+    return "镜像推定：" + "；".join(parts)
+
+
 PLANE_NORMAL_EXPECT = {"XZ": "Y", "YZ": "X", "XY": "Z", "YROD": "Y"}
 
 
@@ -1279,6 +1296,9 @@ class PieceCardLayout:
             self.badge_h = 8
             self.kind = part_kind(part)
             self.kind_color = KIND_COLORS.get(self.kind, (100, 96, 88))
+            if not compact and self.comb.get("has_comb"):
+                self.title = (f"{self.title} · 齿{self.comb.get('teeth', 0)}"
+                              f"/槽{self.comb.get('slots', 0)}")
             title_w = text_size(dummy, self.title, self.title_font)[0]
             self.inner_w = int(max(self.grid_w, title_w + 16))
             self.rows = [

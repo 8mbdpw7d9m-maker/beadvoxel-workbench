@@ -352,7 +352,8 @@ def main() -> int:
             check("step2 最大主片 >= 200（深模型）" if int(d) >= 6 else "step2 最大主片 >= 120（薄模型）",
                   int(largest) >= (200 if int(d) >= 6 else 120), f"largest={largest}")
         if top3 is not None:
-            check("step2 前 3 大主片占比 >= 60%", float(top3) >= 0.60, f"top3={top3}")
+            min_top3 = float((decomp.get("thresholds") or {}).get("min_top3_share") or 0.30)
+            check(f"step2 前 3 大主片占比 >= {min_top3:.0%}", float(top3) >= min_top3, f"top3={top3}")
     if assemble_stats:
         fd = assemble_stats.get("front_projection_diff", assemble_stats.get("front_proj_diff"))
         rd = assemble_stats.get("right_deviation", assemble_stats.get("right_proj_diff"))
@@ -377,9 +378,10 @@ def main() -> int:
             small_parts += 1
     check(f"step2 无 <{min_piece_req} 颗的碎片（允许 2 颗有效插片）", small_parts == 0,
           f"{small_parts} 个 <{min_piece_req}")
-    if mode in ("flat_shell", "box_shell_v3"):
-        check("step2 件数 <= 24（深模型）/16（薄模型）",
-              len(plist) <= (24 if (d and int(d) >= 6) else 16), f"{len(plist)} parts, d={d}")
+    max_parts = int((decomp.get("thresholds") or {}).get("max_parts") or (70 if (d and int(d) >= 6) else 30))
+    if mode in ("flat_shell", "box_shell_v3", "box_shell_flat"):
+        check(f"step2 件数 <= {max_parts}（decomp.thresholds）", len(plist) <= max_parts,
+              f"{len(plist)} parts, d={d}")
     st, asm = req("GET", f"/api/project/{pid}/artifact/step2/assembled_model.json", raw=True)
     if st == 200:
         try:
@@ -388,6 +390,38 @@ def main() -> int:
         except Exception:
             check("step2 assembled_model 可解析", False)
     # ---- v4 交错咬合 / 单平面（decomp 提供时校验）----
+    # ---- v5 六面完整性（左/右/底壳不可缺面）----
+    dec_val2 = decomp.get("validation") or {}
+    face_cells = decomp.get("face_cells") or {}
+    if face_cells:
+        check("step2 六面均有壳格（F/B/L/R/T/D）",
+              all(int(face_cells.get(k) or 0) > 0 for k in ("F", "B", "L", "R", "T", "D")),
+              str(face_cells))
+    if "six_face_ok" in dec_val2:
+        check("step2 六面都有零件（six_face_ok）", bool(dec_val2.get("six_face_ok")), str(dec_val2.get("six_face_ok")))
+    if "shell_coverage_ok" in dec_val2:
+        check("step2 装配体覆盖完整壳层（shell_coverage_ok）", bool(dec_val2.get("shell_coverage_ok")),
+              str(decomp.get("shell_coverage_ratio")))
+    if "left_right_ok" in dec_val2:
+        check("step2 左右壳保留率 ≥99%", bool(dec_val2.get("left_right_ok")), str(dec_val2.get("left_right_ok")))
+    if "bottom_ok" in dec_val2:
+        check("step2 底壳保留率 ≥99%", bool(dec_val2.get("bottom_ok")), str(dec_val2.get("bottom_ok")))
+    # 独立核对：装配体对模型壳层的覆盖（不依赖 decompose 自报）
+    def _faces(cellmap):
+        out = {"F": 0, "B": 0, "L": 0, "R": 0, "T": 0, "D": 0}
+        for (x, y, z) in cellmap:
+            if (x, y - 1, z) not in cellmap: out["F"] += 1
+            if (x, y + 1, z) not in cellmap: out["B"] += 1
+            if (x - 1, y, z) not in cellmap: out["L"] += 1
+            if (x + 1, y, z) not in cellmap: out["R"] += 1
+            if (x, y, z - 1) not in cellmap: out["D"] += 1
+            if (x, y, z + 1) not in cellmap: out["T"] += 1
+        return out
+    mface = _faces(set(model_cells.keys()))
+    aface = _faces(set(asm_cells.keys()))
+    for key, label in (("L", "左壳"), ("R", "右壳"), ("D", "底壳"), ("T", "顶壳")):
+        ratio = aface[key] / max(1, mface[key])
+        check(f"step2 装配体{label}朝向格覆盖 ≥95%", ratio >= 0.95, f"{aface[key]}/{mface[key]}={ratio:.2%}")
     dec_val = decomp.get("validation") or {}
     if "single_plane_ok" in dec_val:
         check("step2 每件严格单平面（不可折面）", bool(dec_val.get("single_plane_ok")), str(dec_val.get("single_plane_ok")))

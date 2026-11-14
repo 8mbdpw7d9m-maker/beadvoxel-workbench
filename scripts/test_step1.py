@@ -226,14 +226,21 @@ def validate_model(model: dict, requested: dict, label: str, runner: TestRunner,
                                     "depth": requested["depth"]},
                     f"{label}: grid 设置回显")
 
-    # modeling 标签 / source.views 登记（CONTRACT §3.2a/§3.4）
+    # modeling 标签 / source.views 登记（CONTRACT §3.2a/§3.4；v5 允许 inferred_views 镜像推定）
     modeling = model.get("modeling")
-    if runner.check(isinstance(modeling, dict) and set(modeling.keys()) == {"mode", "views", "grid"},
-                    f"{label}: modeling = mode/views/grid 三字段", str(modeling)):
+    _base = {"mode", "views", "grid"}
+    if runner.check(isinstance(modeling, dict) and set(modeling.keys()) in (_base, _base | {"inferred_views"}),
+                    f"{label}: modeling = mode/views/grid（+可选 inferred_views）", str(modeling)):
         runner.check_eq(modeling.get("mode"), expected_mode, f"{label}: modeling.mode")
         runner.check_eq(list(modeling.get("views") or []), expected_views,
                         f"{label}: modeling.views")
         runner.check_eq(modeling.get("grid"), model["size"], f"{label}: modeling.grid == size")
+        _inferred = list(modeling.get("inferred_views") or [])
+        if expected_mode == "three_view" and "right" in expected_views and "left" not in expected_views:
+            runner.check_eq(_inferred, ["left_from_right"],
+                            f"{label}: modeling.inferred_views = left_from_right（只传右视，无左视槽）")
+        else:
+            runner.check_eq(_inferred, [], f"{label}: modeling.inferred_views 为空")
     source = model.get("source") or {}
     views_doc = source.get("views") if isinstance(source.get("views"), dict) else {}
     runner.check(expected_views[0] in views_doc, f"{label}: source.views 登记 front")

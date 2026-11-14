@@ -11,9 +11,10 @@
   * data/fixtures/step1-demo-threeview/step1/model.json  24×30×10，2924 体素（深模型）
 
 v3 验收口径（Lead 2026-11-14 拍板）：
-  - 两 fixture `ok=true`；件数 薄 ≤20 / 深 ≤45；无 1 颗件（所有件 ≥2 颗，4 连通、单平面）；
+  - 两 fixture `ok=true`；件数 薄 ≤30 / 深 ≤70（v5 覆盖优先口径）；无 1 颗件（所有件 ≥2 颗，4 连通、单平面）；
   - 正视投影与原模型逐格一致（含颜色）= 0 差；右/俯视偏差 ≤8%（如实记录在 assemble_stats）；
-  - 最大片 薄 ≥120 / 深 ≥200；前 3 片合计 ≥55%（壳层颗数占比）；前后壳 both_ratio ≥80%；
+  - 最大片 薄 ≥120 / 深 ≥200；前 3 片合计 ≥30%（v5 覆盖优先口径）；前后壳 both_ratio ≥80%；
+  - 全壳层覆盖：shell_coverage_ok / six_face_ok / left_right_ok / bottom_ok（v5，示例B 左侧缺面修复）；
   - 互锁图全连通、每件 ≥1 互锁、装入路径可行、无重复格、assembled_model 与件矩阵一致；
   - 确定性：两次输出完全一致。
 
@@ -140,7 +141,7 @@ def run_fixture(name: str, path: Path, deep: bool) -> dict:
     check(f"{label}: 耗时 < 5s", dt < 5000, f"{dt:.0f}ms")
 
     # 件数 / kind
-    max_parts = 45 if deep else 20
+    max_parts = 70 if deep else 30
     kind_n = Counter(p["kind"] for p in parts)
     check(f"{label}: 件数 ≤{max_parts}", len(parts) <= max_parts, f"{len(parts)} 件 {dict(kind_n)}")
     check(f"{label}: panel ≥4", kind_n["panel"] >= 4, str(dict(kind_n)))
@@ -194,18 +195,26 @@ def run_fixture(name: str, path: Path, deep: bool) -> dict:
     layer = decomp.get("layer_stats") or {}
     largest_min = 200 if deep else 120
     check(f"{label}: 最大片 ≥{largest_min}", layer.get("largest_panel", 0) >= largest_min, str(layer))
-    check(f"{label}: 前3片占比 ≥55%", (layer.get("top3_panel_ratio") or 0) >= 0.55, str(layer))
+    check(f"{label}: 前3片占比 ≥30%（v5）", (layer.get("top3_panel_ratio") or 0) >= 0.30, str(layer))
     check(f"{label}: 前后壳 both_ratio ≥80%", (layer.get("front_back_both_ratio") or 0) >= 0.80, str(layer))
     check(f"{label}: front/back 层都在", layer.get("front_cells", 0) > 0 and layer.get("back_cells", 0) > 0, str(layer))
 
     # v3 集成字段（parts_build 直接信任）
     th = decomp.get("thresholds") or {}
     check(f"{label}: decomp.thresholds.projection_tolerance == 0.08", th.get("projection_tolerance") == 0.08, str(th))
-    check(f"{label}: decomp.thresholds.max_parts 正确", th.get("max_parts") == (45 if deep else 20), str(th))
+    check(f"{label}: decomp.thresholds.max_parts 正确", th.get("max_parts") == (70 if deep else 30), str(th))
     check(f"{label}: decomp.assemble_stats.min_piece_beads == 真实最小件",
           a_stats.get("min_piece_beads") == min_beads, f"{a_stats.get('min_piece_beads')} vs {min_beads}")
     check(f"{label}: decomp.assemble_stats.assembled_beads == shell_beads",
           a_stats.get("assembled_beads") == decomp.get("shell_beads"), str(a_stats.get("assembled_beads")))
+    check(f"{label}: v5 全壳覆盖/六面校验位全 true",
+          all(validation.get(k) is True for k in ("shell_coverage_ok", "six_face_ok", "left_right_ok", "bottom_ok")),
+          str({k: validation.get(k) for k in ("shell_coverage_ok", "six_face_ok", "left_right_ok", "bottom_ok")}))
+    check(f"{label}: decomp.face_cells 六面都有格", isinstance(decomp.get("face_cells"), dict)
+          and all(decomp["face_cells"].get(k, 0) > 0 for k in ("F", "B", "L", "R", "T", "D")), str(decomp.get("face_cells")))
+    check(f"{label}: shell_coverage_ratio ≥0.997 且 dropped 极少",
+          (decomp.get("shell_coverage_ratio") or 0) >= 0.997 and len(decomp.get("dropped_cells") or []) <= 3,
+          f"ratio={decomp.get('shell_coverage_ratio')} dropped={len(decomp.get('dropped_cells') or [])}")
     check(f"{label}: decomp.thresholds 与 assemble_stats.thresholds 一致",
           (a_stats.get("thresholds") or {}) == th, str({k: (a_stats.get("thresholds") or {}).get(k) for k in th}))
     check(f"{label}: decomp.validation 存在且关键位为 true",

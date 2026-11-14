@@ -459,7 +459,8 @@ def validate_v2(model: dict, parts: list, assembly: list, model_size: dict,
     top3_share = (sum(sizes[:3]) / part_cells) if sizes and part_cells else 0.0
     min_piece = min(sizes) if sizes else 0
     decomp_version = str(decomp_validation.get("version") or "").strip().lower()
-    v4_final = decomp_version.startswith("v4")
+    v4_final = decomp_version.startswith(("v4", "v5"))
+    face_cells = (decomp or {}).get("face_cells") or {} if isinstance(decomp, dict) else {}
     checks = [
         {"name": "装配体 = 全部件 world 格并集（不重不漏）",
          "ok": union_ok,
@@ -490,12 +491,19 @@ def validate_v2(model: dict, parts: list, assembly: list, model_size: dict,
          "ok": (not single_plane_bad) and (not planar_bad),
          "detail": ("全部为单平面件" if not single_plane_bad and not planar_bad
                     else f"异常：{(single_plane_bad + planar_bad)[:3]}")},
-        {"name": "梳齿/槽咬合（v4 真互锁）",
+        {"name": "梳齿/槽咬合（v5 真互锁）",
          "ok": (bool(decomp_validation.get("comb_ok", True)) if v4_final else True),
          "detail": f"咬合边 {comb_observed['edges']} 条，梳齿 {comb_observed['teeth']}，"
                    f"槽 {comb_observed['slots']}；decomp.comb_ok="
                    f"{decomp_validation.get('comb_ok')}（v4_final={v4_final}）"},
-        {"name": "边缘锁定（v4 封边咬合）",
+        {"name": "六面壳板齐全（v5 F/B/L/R/T/D 全覆盖）",
+         "ok": (bool(face_cells.get(k, 0) > 0 for k in ("F", "B", "L", "R", "T", "D"))
+                if face_cells else True)
+               and (float(decomp.get("shell_coverage_ratio") or 1.0) >= 0.999)
+               and bool((decomp_validation or {}).get("six_face_ok", True)),
+         "detail": f"face_cells={face_cells} coverage={decomp.get('shell_coverage_ratio')} "
+                   f"six_face_ok={decomp_validation.get('six_face_ok')}"},
+        {"name": "边缘锁定（v5 封边咬合）",
          "ok": (bool(decomp_validation.get("edge_lock_ok", True)) if v4_final else True),
          "detail": f"edge_lock_ok={decomp_validation.get('edge_lock_ok')}（v4_final={v4_final}）"},
         {"name": "每件 4 邻接连通",
@@ -559,6 +567,10 @@ def validate_v2(model: dict, parts: list, assembly: list, model_size: dict,
         "edge_lock_ok": bool(decomp_validation.get("edge_lock_ok", True)),
         "v4_final": v4_final,
         "decomp_version": decomp_version,
+        "face_cells": face_cells,
+        "shell_coverage_ratio": (decomp or {}).get("shell_coverage_ratio") if isinstance(decomp, dict) else None,
+        "six_face_ok": bool(decomp_validation.get("six_face_ok", True)),
+        "dropped_cells": (decomp or {}).get("dropped_cells") if isinstance(decomp, dict) else None,
     }
 
 
@@ -794,18 +806,20 @@ def render_preview(parts: list, palette: list, symbols: dict, out_path: Path, me
     canvas_h = header_h + block_h + 36
     img = Image.new("RGB", (canvas_w, canvas_h), (252, 250, 245))
     draw = ImageDraw.Draw(img)
-    draw.text((24, 14), "步骤2 v4 · 单平面壳板 + 交错梳齿预览", font=sc.load_font(30, bold=True),
+    draw.text((24, 14), "步骤2 v5 · 单平面壳板 + 交错梳齿预览", font=sc.load_font(30, bold=True),
               fill=(36, 28, 20))
     sub1 = (f'{meta.get("parts_total", 0)} 件（{meta.get("kind_text", "")}）· '
             f'壳层 {meta.get("shell_beads", 0)} 颗 · 挖空中空 {meta.get("hollow_removed", 0)} 颗 · '
             f'模型 {meta.get("model_beads", 0)} 颗 · {meta.get("colors", 0)} 色 · '
             f'互锁 {meta.get("interlock_edges", 0)} 连接')
+    inference_note = str(meta.get("inference") or "")
     comb = meta.get("comb") or {}
     sub2 = (f'模型 {meta.get("w", 0)}×{meta.get("h", 0)}×{meta.get("d", 0)} 格 · '
             f'平面混合：{meta.get("plane_text", "")} · 每格 1 颗豆 · '
             f'v4 单平面件（每片仅一个平面，不可折面）· 交错梳齿 '
             f'{comb.get("pairs", comb.get("edges", 0))} 对 / 齿 {comb.get("teeth", 0)} / '
-            f'槽 {comb.get("slots", 0)} · □=槽位')
+            f'槽 {comb.get("slots", 0)} · □=槽位'
+            + (f' · {inference_note}' if inference_note else ''))
     draw.text((24, 52), sub1, font=sc.load_font(18), fill=(96, 82, 66))
     draw.text((24, 70), sub2, font=sc.load_font(16), fill=(120, 106, 90))
     draw.line([24, header_h - 8, canvas_w - 24, header_h - 8], fill=(200, 188, 172), width=2)
@@ -867,6 +881,9 @@ def run_step2(project_dir, settings: dict = None) -> dict:
         model, model_path = sc.load_model(project_dir)
         if model is None:
             return finish(_fail("需要先完成步骤1（缺少 step1/model.json）"))
+        inference_note = sc.inferred_views_note(model)
+        if inference_note:
+            warnings.append(inference_note + "（非原始视角数据）")
         vm = sc.model_voxel_map(model)
         size = vm["size"]
         model_map = vm["map"]
@@ -982,6 +999,11 @@ def run_step2(project_dir, settings: dict = None) -> dict:
         stats["snapped_beads"] = validation.get("snapped_beads")
         stats["structure"] = validation.get("structure") or {}
         stats["comb"] = validation.get("comb_observed") or {}
+        stats["face_cells"] = decomp.get("face_cells") or {}
+        stats["shell_coverage_ratio"] = decomp.get("shell_coverage_ratio")
+        stats["outer_shell_coverage_ratio"] = decomp.get("outer_shell_coverage_ratio")
+        stats["dropped_cells"] = decomp.get("dropped_cells")
+        stats["six_face_ok"] = bool((assembly_validation or {}).get("six_face_ok", True))
         stats["single_plane_ok"] = bool(validation.get("single_plane_ok"))
         stats["comb_ok"] = bool(validation.get("comb_ok"))
         stats["edge_lock_ok"] = bool(validation.get("edge_lock_ok"))
@@ -1060,6 +1082,7 @@ def run_step2(project_dir, settings: dict = None) -> dict:
             "plane_text": " + ".join(plane_set),
             "comb": stats.get("comb") or {},
             "single_plane_ok": stats.get("single_plane_ok"),
+            "inference": inference_note,
         })
         log(f"wrote {step_dir / 'parts-preview.png'}")
 

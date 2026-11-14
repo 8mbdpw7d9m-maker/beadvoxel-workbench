@@ -427,7 +427,14 @@ def verify_step2(proj: Path, model: dict, settings: dict) -> dict:
               f"largest={sizes[0] if sizes else 0}")
         check(top3_share >= min_top3, f"前 3 大片占比 ≥ {min_top3:.0%}",
               f"{top3_share * 100:.1f}%")
-        check(largest_share >= 0.20, "最大片占比 ≥ 20%", f"{largest_share * 100:.1f}%")
+        min_largest_share = thresholds.get("min_largest_share")
+        if min_largest_share is not None:
+            check(largest_share >= float(min_largest_share),
+                  f"最大片占比 ≥ {float(min_largest_share):.0%}",
+                  f"{largest_share * 100:.1f}%")
+        else:
+            print(f"  [note] 最大片占比 {largest_share * 100:.1f}%（v5 六面全覆盖下按"
+                  f" min_largest_panel={min_largest_panel} 颗判定，不设占比门槛）")
         # 连接件数量区间（由 decomp.thresholds 提供）
         kind_counts_now = {}
         for part in parts:
@@ -628,6 +635,42 @@ def verify_step2(proj: Path, model: dict, settings: dict) -> dict:
         check(comb_lines > 0, "v4 卡片含梳齿/槽标注行", f"lines={comb_lines}")
     else:
         print(f"  [note] v4 校验位（{v4_flags}）decompose 版本非 v4，仅记录不判红")
+    # ---- v5 六面壳板覆盖（version=v5 或 face_cells 字段存在时强制） ----
+    dec_face = ((parts_doc.get("decomp") or {}).get("face_cells") or {})
+    dec_ver5 = str(_dec_val.get("version") or "").lower().startswith("v5") or bool(dec_face)
+    if dec_ver5 and dec_face:
+        missing_faces = [f for f in ("F", "B", "L", "R", "T", "D")
+                         if int(dec_face.get(f) or 0) <= 0]
+        check(not missing_faces, "v5 六面壳板齐全（F/B/L/R/T/D 都有）",
+              f"{dec_face} missing={missing_faces}")
+        cov = (parts_doc.get("decomp") or {}).get("shell_coverage_ratio")
+        if cov is not None:
+            check(float(cov) >= 0.999, "v5 壳层覆盖率 = 100%", str(cov))
+        dropped = (parts_doc.get("decomp") or {}).get("dropped_cells")
+        check(not dropped, "v5 无壳层丢失格（dropped_cells 空）", str(dropped))
+        for key, label in (("six_face_ok", "六面齐全"), ("left_right_ok", "左右对称"),
+                           ("bottom_ok", "底部壳板"), ("shell_coverage_ok", "壳层覆盖")):
+            if key in _dec_val:
+                check(_dec_val.get(key) is True, f"v5 校验位 {label}", str(_dec_val.get(key)))
+        # 左侧/底部投影必须被装配体完全覆盖（用户反馈的缺面问题）
+        def _proj_view(cellmap, view):
+            picks = {}
+            for (x, y, z), pv in cellmap.items():
+                if view == "left":
+                    k, key, better = (y, z), x, (lambda cur: key < cur[0])
+                else:
+                    k, key, better = (x, y), z, (lambda cur: key < cur[0])
+                cur = picks.get(k)
+                if cur is None or better(cur):
+                    picks[k] = (key, pv)
+            return {k: v[1] for k, v in picks.items()}
+        mmap, amap = model_map, assembled_cells
+        for view, label in (("left", "左视"), ("bottom", "底视")):
+            pm, pa = _proj_view(mmap, view), _proj_view(amap, view)
+            cover = sum(1 for k in pm if k in pa) / max(1, len(pm))
+            check(cover >= 0.995, f"v5 {label}投影被装配体覆盖 ≥99.5%",
+                  f"{cover * 100:.2f}%（模型可见 {len(pm)} 格）")
+
     # 每件 plane↔normal 一致（独立单平面校验）
     plane_bad = []
     for part in parts:

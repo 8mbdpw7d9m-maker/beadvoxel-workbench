@@ -670,7 +670,7 @@ def _draw_header(draw, page, regions, project, model_size, stats, parts_doc):
     title_font = sc.load_font(48, bold=True)
     sub_font = sc.load_font(21)
     info_font = sc.load_font(20)
-    draw.text((m, m + mm(1)), f"{project} · 立体拼豆总图（v4 单平面壳板 + 交错梳齿）",
+    draw.text((m, m + mm(1)), f"{project} · 立体拼豆总图（v5 单平面壳板 + 交错梳齿）",
               font=title_font, fill=INK)
     size = model_size
     kinds = stats.get("kinds") or {}
@@ -691,7 +691,7 @@ def _draw_header(draw, page, regions, project, model_size, stats, parts_doc):
             + (f"，桥接 {stats.get('bridged_beads')} 颗" if stats.get("bridged_beads") else "") + "）")
     comb = stats.get("comb") or {}
     comb_pairs = comb.get("pairs", comb.get("edges", 0)) or 0
-    sub2 = (f"v4 单平面壳板 + 交错梳齿：每片仅一个平面、不可折面 · 梳齿咬合 "
+    sub2 = (f"v5 单平面壳板 + 交错梳齿：每片仅一个平面、不可折面 · 梳齿咬合 "
             f"{comb_pairs} 对 / 齿 {comb.get('teeth', 0)} / 槽 {comb.get('slots', 0)}"
             f"（□=槽位）· H卡/锁条/封边互锁 {stats.get('interlock_edges', 0)} 处 · 成品视图=装配体")
     draw.text((m, m + mm(11.0)), sub1, font=sub_font, fill=INK_SOFT)
@@ -841,6 +841,7 @@ def _draw_footer(draw, page, regions, settings, checks, warnings, stats=None, pa
         ok_line("front_proj", "正视一致"),
         ok_line("side_proj", "侧视偏差"),
         ok_line("single_plane", "单平面件"),
+        ok_line("six_face", "六面壳板"),
         ok_line("comb", f"交错梳齿 {comb_pairs}对/齿{comb.get('teeth', 0)}/槽{comb.get('slots', 0)}"),
     ])
     c2 = " · ".join([
@@ -1020,6 +1021,9 @@ def run_step4(project_dir, settings: dict = None) -> dict:
         meta = sc.load_json(project_dir / "meta.json", {}) or {}
         palette_name = str((meta.get("palette_used") or {}).get("name") or "项目调色板")
         decomp = dict(parts_doc.get("decomp") or {})
+        inference_note = sc.inferred_views_note(model)
+        if inference_note:
+            warnings.append(inference_note + "（step1 单视上传时的几何推定，非原始拍摄数据）")
         assembled_cells, assembled_doc, assembled_source = _load_assembled(project_dir, model, parts)
         stats = dict(parts_doc.get("stats") or {})
         entries, symbols = sc.symbols_from_parts(parts, palette, stats.get("by_color"))
@@ -1031,6 +1035,17 @@ def run_step4(project_dir, settings: dict = None) -> dict:
             kind_counts[k] = kind_counts.get(k, 0) + 1
         interlock_edges = sum(len(p.get("interlocks") or []) for p in parts) // 2
         assemble_stats = decomp.get("assemble_stats") or stats.get("assemble_stats") or {}
+        # 统一“梳齿对数”口径：优先 decomp.comb.pairs（去重），否则用件内 edges 合计
+        _comb = dict(stats.get("comb") or {})
+        _dc = decomp.get("comb") or {}
+        if _dc:
+            _comb.update({
+                "pairs": int(_dc.get("pairs", _comb.get("edges", 0)) or 0),
+                "teeth": int(_dc.get("teeth", _comb.get("teeth", 0)) or 0),
+                "slots": int(_dc.get("slots", _comb.get("slots", 0)) or 0),
+            })
+            _comb.setdefault("edges", _comb["pairs"])
+        stats["comb"] = _comb
         stats.update({
             "colors_used": len(entries),
             "beads_total": total_beads,
@@ -1087,6 +1102,7 @@ def run_step4(project_dir, settings: dict = None) -> dict:
             "projection": bool(geom["projection_ok"]),
             "interlock": bool(geom["interlock_graph_ok"]),
             "insertion": bool(_insertion_ok(parts_doc)),
+            "six_face": _v4_flag(parts_doc, "six_face_ok", True),
             "single_plane": _v4_flag(parts_doc, "single_plane_ok",
                                      (parts_doc.get("validation") or {}).get("single_plane_ok")),
             "comb": _v4_flag(parts_doc, "comb_ok"),
@@ -1239,9 +1255,10 @@ def run_step4(project_dir, settings: dict = None) -> dict:
             "成品三视图/等轴图由装配体（全部件并集）渲染；正视与模型逐格一致，右/俯视允许"
             f" ≤{float(geom.get('projection_tolerance') or 0.03) * 100:.0f}% 压平偏差。",
             "每片仅一个平面、不可折面；主板边缘真梳齿/槽咬合（□=槽位），禁胶水。",
+            (inference_note + "。") if inference_note else "",
             "中空已挖掉：色表只统计要拼的壳层豆，内部不留豆（模型颗数 - 挖空 = 壳层颗数）。",
             "色号取自项目 palette.json（默认 MARD 291）；颗数 = 最终零件矩阵重算值。",
-            "校验：" + ("覆盖壳层 √ · 平面性 √ · 三向投影 √ · 互锁图 √ · 装入路径 √"
+            "校验：" + ("覆盖壳层/单平面件/六面壳板/交错梳齿/封边锁定/三向投影/互锁图/装入路径 √"
                         if checks["all_ok"] else "见 legend.json checks 字段（有未通过项）"),
             "实物测试：未实测（数字样稿）。",
         ]
@@ -1276,9 +1293,13 @@ def run_step4(project_dir, settings: dict = None) -> dict:
             "bead_calc": (f"由最终零件矩阵重算：装配体 {geom['beads_parts']} 颗 = "
                           f"模型 {geom['beads_model']} 颗 - 挖空/差分 {geom['hollow_removed']} 颗"),
             "mode": stats.get("decomp", {}).get("mode") or parts_doc.get("mode"),
+            "inferred_views": ((model.get("modeling") or {}).get("inferred_views") or []),
             "single_plane_ok": bool(checks.get("single_plane")),
             "comb_ok": bool(checks.get("comb")),
             "edge_lock_ok": bool(checks.get("edge_lock")),
+            "six_face_ok": bool(stats.get("six_face_ok", True)),
+            "face_cells": stats.get("face_cells") or {},
+            "shell_coverage_ratio": stats.get("shell_coverage_ratio"),
             "comb": stats.get("comb") or {},
             "assembled_ok": bool(geom.get("assembled_ok")),
             "front_projection_ok": bool(geom.get("front_projection_ok")),
@@ -1336,9 +1357,13 @@ def run_step4(project_dir, settings: dict = None) -> dict:
             "by_kind": {"parts": geom["beads_parts"], "pins": geom.get("beads_pins", 0)},
             "parts_by_kind": kind_counts,
             "interlock_edges": int(geom.get("interlock_edges") or 0),
+            "inferred_views": ((model.get("modeling") or {}).get("inferred_views") or []),
             "single_plane_ok": bool(checks.get("single_plane")),
             "comb_ok": bool(checks.get("comb")),
             "edge_lock_ok": bool(checks.get("edge_lock")),
+            "six_face_ok": bool(stats.get("six_face_ok", True)),
+            "face_cells": stats.get("face_cells") or {},
+            "shell_coverage_ratio": stats.get("shell_coverage_ratio"),
             "comb": stats.get("comb") or {},
             "paper": {"name": page["name"], "w_mm": page["w_mm"], "h_mm": page["h_mm"],
                       "orientation": page["orientation"], "dpi": page["dpi"]},
@@ -1407,7 +1432,7 @@ def run_step4(project_dir, settings: dict = None) -> dict:
 
 
 def _v4_flag(parts_doc: dict, key: str, fallback=None) -> bool:
-    """v4 校验位：优先 decomp.validation，其次 parts_build 独立复核/fallback。"""
+    """v5 校验位：优先 decomp.validation，其次 parts_build 独立复核/fallback。"""
     dec = parts_doc.get("decompose_validation") or {}
     if key in dec:
         return bool(dec.get(key))

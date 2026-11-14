@@ -283,7 +283,7 @@ occupied(x,y,z) = F(x,z) AND (R(y,z) if right else True) AND (T(x,y) if top else
 - YROD（兼容旧 v1 销）：`world=(ox, oy+col, oz)`。
 - 图纸标注：XZ「上=头顶/左=画面左」，YZ「上=头顶/左=前脸」，XY「上=前脸/左=画面左」。
 
-**实现版本 v4（2026-11-14 最终落地，按用户逐轮反馈迭代）**：在上面的盒式拆件基础上，最终实现为
+**实现版本 v5（2026-11-14 最终落地，按用户逐轮反馈迭代；v4→v5 修复「缺左边/底壳」）**：在上面的盒式拆件基础上，最终实现为
 「**单平面壳板 + 分带压平 + 真交错梳齿 + 中空减重 + 多向连接件**」：
 - 每个 part 严格单平面（法向 1 坐标，`single_plane=true`，不可折面；跨面拼接自动拆成单连通单平面件）；
 - 每面类按法向坐标分 1–3 带，整带吸附到代表坐标（1 格级微调）；同平面内跨头/身连成**大而连续主片**（示例最大片 331/354 颗、前 3 片占比 56.8%–87.8%）；
@@ -291,7 +291,9 @@ occupied(x,y,z) = F(x,z) AND (R(y,z) if right else True) AND (T(x,y) if top else
 - **真交错梳齿**：垂直面板沿共享棱**交替归属**（A 偶/奇、B 奇/偶），grid 中留槽（-1），组装互补；`interlocks[].type="comb"` 带 `teeth/slots/slot_cells/direction/length`，`decomp.comb={pairs,teeth,slots}`；
 - **连接件（不用胶水）**：tie 2 根（宽 3–5，端齿 1/3/5 列）、H 卡（≥5 颗、≥2 槽/齿）、封边条（≥3 颗、错位咬合）；所有件 ≥2 颗（正视轮廓孤立格允许 2 颗插片，禁止 1 颗件）；互锁图全连通；
 - **投影口径**：正视投影与 step1 模型逐格一致（含颜色）；右/俯视允许 ≤8% 偏差（`assemble_stats.right_deviation/top_deviation` 如实记录，步骤4 注明）；成品视图用装配体渲染；
-- 校验：`decomp.validation` 含 single_plane_ok / comb_ok / edge_lock_ok 等；件数 ≤20（单图）/≤45（深模型）；最大片/前 3/双面/互锁/装入路径/无重复格/确定性全部通过。
+- **v5 六面完整性**：`shell=所有表面体素`，F/B/L/R/T/D 六面全部生成零件；`decomp.face_cells/outer_face_cells/shell_cells/outer_shell_cells/shell_coverage_ratio/dropped_cells`；`validation.shell_coverage_ok/six_face_ok/left_right_ok/bottom_ok`（L/R/D 保留率 100%，shell coverage=1.0）。投影 repair 禁止删除结构壳格；深模型件数放宽到 60（覆盖优先，`max_parts=70/30`、`min_top3_share=0.30`）。
+- **镜像推定**：只上传右视（无左视）时 `model.modeling.inferred_views=["left_from_right"]` + warning「左侧按右视镜像推定」，图纸标注。
+- 校验：`decomp.validation` 含 single_plane_ok / comb_ok / edge_lock_ok 等；件数 ≤30（单图）/≤70（深模型）；最大片/前 3/双面/互锁/装入路径/无重复格/确定性全部通过。
 
 **降级**：若模型过薄（如单图 depth≤2）导致中空/互锁不足，允许自动降级为简化模式（仍保留六面分类），在 warnings 说明；不得回退到 v1 逐层切片。
 

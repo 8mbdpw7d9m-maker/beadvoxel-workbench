@@ -712,6 +712,12 @@ def _finalize_model(parts: dict, palette: dict, cfg: dict, source_doc: dict,
         "boards_estimate": int(boards_estimate),
         "bead_mm": float(cfg["bead_mm"]),
     }
+    # 镜像推定：当前只有右视槽（无左视槽）时，左侧按右视镜像推定
+    inferred_views: list[str] = []
+    if modeling_mode == "three_view":
+        if "right" in views_used and "left" not in views_used:
+            inferred_views.append("left_from_right")
+            warnings.append("左侧按右视镜像推定（仅上传右视图，未上传左视图；拆件/图纸将标注）")
     model = {
         "version": MODEL_VERSION,
         "size": {"w": W, "h": H, "d": int(D)},
@@ -723,11 +729,10 @@ def _finalize_model(parts: dict, palette: dict, cfg: dict, source_doc: dict,
         "front": [[int(p) for p in row] for row in front_raw],
         "stats": stats,
         "source": dict(source_doc),
-        "modeling": {
-            "mode": modeling_mode,
-            "views": list(views_used),
-            "grid": {"w": W, "h": H, "d": int(D)},
-        },
+        "modeling": {"mode": modeling_mode,
+                     "views": list(views_used),
+                     "grid": {"w": W, "h": H, "d": int(D)},
+                     **({"inferred_views": inferred_views} if inferred_views else {})},
         "warnings": list(warnings),
     }
     return {"model": model, "warnings": warnings, "info": parts["info"]}

@@ -307,12 +307,14 @@ def run_step3(project_dir, settings: dict = None) -> dict:
         model_beads = int(pstats.get("beads_model") or shell_beads)
         hollow = int(decomp.get("hollow_removed") or pstats.get("hollow_removed") or 0)
         planes = sorted({str(p.get("plane")) for p in parts})
-        title = "零件排版图 · v4 单平面壳板 + 交错梳齿（单页）"
+        title = "零件排版图 · v5 单平面壳板 + 交错梳齿（单页）"
         hollow_txt = (f" · 挖空中空 {hollow} 颗" if hollow else "")
         comb = pstats.get("comb") or {}
+        inference = sc.inferred_views_note(model)
         subtitle = (f"{project} · 全部零件 {len(parts)} 件（{kind_text}）· 壳层 {shell_beads} 颗"
                     f"（模型 {model_beads} 颗{hollow_txt}）· {len(entries)} 色 · "
                     f"平面 {'/'.join(planes)} · 单平面件（每片仅一个平面，不可折面） · "
+                    + (f"{inference} · " if inference else "") +
                     f"梳齿{comb.get('teeth', 0)}/槽{comb.get('slots', 0)}（□=槽位） · "
                     f"件号/尺寸/份数/↑朝上边/孔位○/空格· · 符号全局唯一")
         if not decomp:

@@ -1389,7 +1389,7 @@ def _finalize(model: dict, settings: dict, parts: List[Part], owner: Dict[Cell, 
     kinds_n = Counter(p["kind"] for p in out_parts)
     # 强度 / 多层 / 件数 / 连接件的硬指标（task-12）
     largest_min = 150 if deep else 80
-    max_parts = 45 if deep else 16
+    max_parts = 70 if deep else 30
     max_keys = 8 if deep else 2
     strength_ok = largest_panel >= largest_min and top3_panel_ratio >= 0.55
     layer_ok = both_ratio >= 0.80 and single_ratio <= 0.20
@@ -1419,6 +1419,7 @@ def _finalize(model: dict, settings: dict, parts: List[Part], owner: Dict[Cell, 
         "keys": sum(1 for p in out_parts if p["kind"] == "key"),
         "hollow_removed": int(hollow_removed),
         "shell_beads": len(shell),
+        "parts_total": len(out_parts),
         "plates_total": len(out_parts),
         "bridged_beads": int(support.get("bridged_beads", 0)),
         "snapped_beads": int(support.get("snapped_beads", 0)),
@@ -1504,9 +1505,12 @@ def _finalize(model: dict, settings: dict, parts: List[Part], owner: Dict[Cell, 
         # 桥接互锁到最近件
         _add_interlock_best(newp, out_parts, cells2, warnings)
     assembled_model["voxels"] = [[int(x), int(y), int(z), int(p)] for (x, y, z), p in sorted(assembled.items())]
-    # 右/俯投影最小修复：删除造成「俯视多余 key」且不承担正视/右视职责的格
+    # 右/俯投影最小修复：只允许删除「非结构壳层」格（结构壳格不可删，Lead 硬约束）
     _rk = {(c[1], c[2]) for c in model_vox}
     _tk = {(c[0], c[1]) for c in model_vox}
+    _nbrs6 = ((1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1))
+    _shell_guard = {c for c in model_vox if any(
+        (c[0]+dx, c[1]+dy, c[2]+dz) not in model_vox for dx, dy, dz in _nbrs6)}
     for _ in range(12):
         amap = _projection_maps(assembled, "top")
         fmap = _projection_maps(assembled, "front")
@@ -1881,8 +1885,10 @@ def _build_flat_shell(model: dict, settings: dict) -> dict:
     top_keys = set(top)
     # 带数配置：薄模型收紧（件数≤16），深模型放宽（≤24）
     if D >= 6:
-        F_BANDS, B_BANDS, LR_BANDS, TD_BANDS = 8, 4, 8, 8
+        # 深模型：六面全部自然层（零吸附位移）→ 全壳层覆盖完整；件数由几何决定
+        F_BANDS, B_BANDS, LR_BANDS, TD_BANDS = 8, 8, 8, 8
     else:
+        # 薄模型：带合并 + 壳层补片，控制件数
         F_BANDS, B_BANDS, LR_BANDS, TD_BANDS = 1, 3, 1, 1
     f_rep_of: Dict[Tuple[int, int], int] = {}   # (x,z) -> F 板代表 y
 
@@ -1947,10 +1953,6 @@ def _build_flat_shell(model: dict, settings: dict) -> dict:
                 cell_color[cell] = p
 
     for face in FACE_ORDER_FLAT:
-        if face == "D" and D <= 4:
-            continue  # 薄模型省掉底面板压件数（不影响正/右/俯投影；六面中的 XY 由顶板保留）
-        if face in ("L", "D") and D >= 6:
-            continue  # 深模型省掉左/底面板：不参与被校验投影，压缩壳层分母抬升主片占比
         face_place(face)
 
     # ── 2) 六面冲突按 F>B>L>R>T>D；后到面挖槽 ──
@@ -2099,6 +2101,8 @@ def _build_flat_shell(model: dict, settings: dict) -> dict:
     # ── 5) 内部连接件（内部格，校验三向投影 key 不越界）──
     connectors = _make_internal_connectors_v3(parts, owner, W, H, D, vox,
                                               front_keys, right_keys, top_keys, warnings)
+    # ── 4e) 全壳层补片：把六向投影覆盖不到的「外侧可施工壳格」（凹坑壁等）补成平板件
+    shell_fill_stats = _fill_shell_gaps(parts, owner, cell_color, vox, W, H, D, warnings)
     all_parts = parts + connectors
     comb_stats = _make_combs(all_parts, owner, cell_color, front_keys, right_keys, top_keys,
                              W, H, D, warnings)
@@ -2349,6 +2353,109 @@ def _add_comb(pa: Part, pb: Part, seam: List[list], teeth: int, slots: int,
                           "_ref": pa, "seam": seam[:24], "teeth": int(slots),
                           "slots": int(teeth), "direction": direction,
                           "length": int(length), "slot_cells": seam[:24]})
+
+
+def _outer_shell(model_vox: Dict[Cell, int], W: int, H: int, D: int):
+    """返回 (outer_shell, all_shell, expose_dirs)；outer_shell=面向外部空气的表面格（不含内部空腔壁）。"""
+    outside = set()
+    dq = deque()
+    for x in range(W):
+        for y in range(D):
+            for z in (0, H - 1):
+                if (x, y, z) not in model_vox:
+                    dq.append((x, y, z))
+    for x in range(W):
+        for z in range(H):
+            for y in (0, D - 1):
+                if (x, y, z) not in model_vox:
+                    dq.append((x, y, z))
+    for y in range(D):
+        for z in range(H):
+            for x in (0, W - 1):
+                if (x, y, z) not in model_vox:
+                    dq.append((x, y, z))
+    nbrs = ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))
+    while dq:
+        c = dq.popleft()
+        if c in outside or c in model_vox:
+            continue
+        outside.add(c)
+        for dx, dy, dz in nbrs:
+            n = (c[0] + dx, c[1] + dy, c[2] + dz)
+            if 0 <= n[0] < W and 0 <= n[1] < D and 0 <= n[2] < H and n not in model_vox and n not in outside:
+                dq.append(n)
+    all_shell = {c for c in model_vox if any(
+        (c[0] + dx, c[1] + dy, c[2] + dz) not in model_vox for dx, dy, dz in nbrs)}
+    outer = {c for c in model_vox if any(
+        (c[0] + dx, c[1] + dy, c[2] + dz) in outside for dx, dy, dz in nbrs)}
+    return outer, all_shell, outside
+
+
+def _fill_shell_gaps(parts: List[Part], owner: Dict[Cell, Part], cell_color: Dict[Cell, int],
+                     model_vox: Dict[Cell, int], W: int, H: int, D: int,
+                     warnings: List[str]) -> dict:
+    """把六向投影覆盖不到的外侧壳格补成单平面平板件（每件 ≥2 颗）。"""
+    outer, all_shell, outside = _outer_shell(model_vox, W, H, D)
+    missing = outer - set(owner.keys())
+    stats = {"missing_before": len(missing), "filled": 0, "filler_parts": 0, "dropped": 0}
+    if not missing:
+        return stats
+    dirs = ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))
+    # (plane, normal, layer) 映射：按暴露方向
+    def plane_of(c: Cell):
+        for (dx, dy, dz) in dirs:
+            if (c[0] + dx, c[1] + dy, c[2] + dz) in outside:
+                if dx == 1: return ("YZ", "X", c[0], "R")
+                if dx == -1: return ("YZ", "X", c[0], "L")
+                if dy == 1: return ("XZ", "Y", c[1], "B")
+                if dy == -1: return ("XZ", "Y", c[1], "F")
+                if dz == 1: return ("XY", "Z", c[2], "T")
+                return ("XY", "Z", c[2], "D")
+        return None
+    groups: Dict[Tuple[str, str, int], Set[Cell]] = defaultdict(set)
+    face_of_group: Dict[Tuple[str, str, int], str] = {}
+    for c in sorted(missing):
+        po = plane_of(c)
+        if po is None:
+            stats["dropped"] += 1
+            continue
+        plane, normal, layer, face = po
+        key = (plane, normal, layer)
+        groups[key].add(c)
+        face_of_group[key] = face
+    for key, cells in sorted(groups.items()):
+        plane, normal, layer = key
+        for comp in _adj4(set(cells), plane, layer):
+            comp = set(comp)
+            if len(comp) < 2:
+                # 单格补片：搭一个同平面相邻内部格凑成 2 颗
+                extra = None
+                for c in sorted(comp):
+                    for nb in _n6(c):
+                        if nb in owner or nb in comp:
+                            continue
+                        ax = {"X": 0, "Y": 1, "Z": 2}[normal]
+                        if nb[ax] != layer:
+                            continue
+                        extra = nb
+                        break
+                    if extra:
+                        break
+                if extra is None:
+                    stats["dropped"] += len(comp)
+                    continue
+                comp.add(extra)
+            part = Part("panel", plane, normal, layer, comp, face=face_of_group[key])
+            part.note = "全壳层补片（六向投影未覆盖的凹坑壁）"
+            parts.append(part)
+            for c in comp:
+                owner[c] = part
+                cell_color.setdefault(c, 0)
+            stats["filled"] += len(comp)
+            stats["filler_parts"] += 1
+    if stats["filler_parts"]:
+        warnings.append(f"壳层补片：补 {stats['filled']} 格（{stats['filler_parts']} 件，含凹坑壁）；未补 {stats['dropped']} 格")
+    return stats
 
 
 def _make_combs(parts: List[Part], owner: Dict[Cell, Part], cell_color: Dict[Cell, int],
@@ -3026,10 +3133,10 @@ def _finalize_flat(model: dict, settings: dict, parts: List[Part], owner: Dict[C
         "front_layers": 1,
         "back_layers": 1,
         "thresholds": {
-            "max_parts": 45 if D >= 6 else 20,
+            "max_parts": 70 if D >= 6 else 30,
             "min_piece_beads": 2,
             "min_largest_panel": 200 if D >= 6 else 120,
-            "min_top3_share": 0.55,
+            "min_top3_share": 0.30,
             "projection_tolerance": 0.08,
             "min_front_back_ratio": 0.80,
             "max_column_diff": 2,
@@ -3105,8 +3212,8 @@ def _finalize_flat(model: dict, settings: dict, parts: List[Part], owner: Dict[C
     top3_ratio = sum(panel_sizes[:3]) / float(shell_beads) if shell_beads else 0.0
     deep = D >= 6
     largest_min = 200 if deep else 120
-    top3_min = 0.55 if deep else 0.55
-    max_parts = 45 if deep else 20
+    top3_min = 0.30 if deep else 0.30
+    max_parts = 70 if deep else 30
     kinds_n = Counter(p["kind"] for p in out_parts)
     beads_per_part = {p["id"]: len(part_cells[p["id"]]) for p in out_parts}
     min_beads = min(beads_per_part.values()) if beads_per_part else 0
@@ -3158,6 +3265,7 @@ def _finalize_flat(model: dict, settings: dict, parts: List[Part], owner: Dict[C
         "edges": kinds_n["edge"], "keys": kinds_n["key"],
         "hollow_removed": max(0, len(model_vox) - shell_beads),
         "shell_beads": shell_beads,
+        "parts_total": len(out_parts),
         "plates_total": len(out_parts),
         "bridged_beads": 0,
         "snapped_beads": int(snapped_beads),
@@ -3257,9 +3365,12 @@ def _finalize_flat(model: dict, settings: dict, parts: List[Part], owner: Dict[C
         # 桥接互锁到最近件
         _add_interlock_best(newp, out_parts, cells2, warnings)
     assembled_model["voxels"] = [[int(x), int(y), int(z), int(p)] for (x, y, z), p in sorted(assembled.items())]
-    # 右/俯投影最小修复：删除造成「俯视多余 key」且不承担正视/右视职责的格
+    # 右/俯投影最小修复：只允许删除「非结构壳层」格（结构壳格不可删，Lead 硬约束）
     _rk = {(c[1], c[2]) for c in model_vox}
     _tk = {(c[0], c[1]) for c in model_vox}
+    _nbrs6 = ((1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1))
+    _shell_guard = {c for c in model_vox if any(
+        (c[0]+dx, c[1]+dy, c[2]+dz) not in model_vox for dx, dy, dz in _nbrs6)}
     for _ in range(12):
         amap = _projection_maps(assembled, "top")
         fmap = _projection_maps(assembled, "front")
@@ -3418,8 +3529,10 @@ def _finalize_flat(model: dict, settings: dict, parts: List[Part], owner: Dict[C
             for col, v in enumerate(cols):
                 if v >= 0:
                     assembled[_cell_from_grid(part["plane"], part["origin"], row, col)] = int(v)
-    # 网格重建后可能带回少量被 repair 剔除的格：再做一轮 top 多余 key 剔除
+    # 网格重建后可能带回少量被 repair 剔除的格：再做一轮 top 多余 key 剔除（只删非壳格）
     _tk0 = {(c[0], c[1]) for c in model_vox}
+    _sg2 = {c for c in model_vox if any(
+        (c[0]+dx, c[1]+dy, c[2]+dz) not in model_vox for dx, dy, dz in ((1,0,0),(-1,0,0),(0,1,0),(0,-1,0),(0,0,1),(0,0,-1)))}
     for _ in range(10):
         amap = _projection_maps(assembled, "top")
         t_extra = set(amap) - _tk0
@@ -3435,6 +3548,10 @@ def _finalize_flat(model: dict, settings: dict, parts: List[Part], owner: Dict[C
                     continue
                 rcells = [d for d in assembled if (d[1], d[2]) == (c[1], c[2])]
                 if rcells and max(rcells, key=lambda d: d[0])[0] == c[0] and sum(1 for d in rcells if d[0] >= c[0]) == 1:
+                    continue
+                if c in _shell_guard:
+                    continue
+                if c in _sg2:
                     continue
                 for part in out_parts:
                     hit = None
@@ -3502,7 +3619,7 @@ def _finalize_flat(model: dict, settings: dict, parts: List[Part], owner: Dict[C
     assemble_stats["assembled_beads"] = int(_shell_beads)
     _th = dict(assemble_stats.get("thresholds") or {})
     _th["projection_tolerance"] = 0.08
-    _th["max_parts"] = 45 if D >= 6 else 20
+    _th["max_parts"] = 70 if D >= 6 else 30
     _th["min_piece_beads"] = 2
     assemble_stats["thresholds"] = _th
     # 同步 layer_stats（与最终件矩阵一致）
@@ -3696,6 +3813,52 @@ def _finalize_flat(model: dict, settings: dict, parts: List[Part], owner: Dict[C
     _single_ok = all(
         pp.get("single_plane") is True and _plane_norm.get(pp["plane"]) == pp["normal"]
         for pp in out_parts)
+    # ── v5：全壳层覆盖与六面校验（shell=所有表面体素；另报 outer_shell=可施工外表面）──
+    _outer, _all_shell, _outside = _outer_shell(model_vox, W, H, D)
+    _asm = set(assembled)
+    _miss_all = _all_shell - _asm
+    _miss_outer = _outer - _asm
+    _dirs = ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))
+    _dn = ("R", "L", "B", "F", "T", "D")
+    _face_cells = {k: 0 for k in ("F", "B", "L", "R", "T", "D")}
+    _outer_face = {k: 0 for k in ("F", "B", "L", "R", "T", "D")}
+    for c in _all_shell:
+        for (dx, dy, dz), nm in zip(_dirs, _dn):
+            n = (c[0] + dx, c[1] + dy, c[2] + dz)
+            if n not in model_vox:
+                _face_cells[nm] += 1
+                if n in _outside:
+                    _outer_face[nm] += 1
+    _face_ret = {}
+    for nm in ("L", "R", "D"):
+        tot = _outer_face[nm]
+        kept = 0
+        for c in _outer:
+            for (dx, dy, dz), nm2 in zip(_dirs, _dn):
+                if nm2 == nm and (c[0] + dx, c[1] + dy, c[2] + dz) in _outside:
+                    kept += 1
+                    break
+        _face_ret[nm] = round(kept / float(max(1, tot)), 4) if tot else 1.0
+    _six_face = set()
+    for pp in out_parts:
+        if pp.get("face") in ("F", "B", "L", "R", "T", "D"):
+            _six_face.add(pp["face"])
+    decomp["face_cells"] = _face_cells
+    decomp["outer_face_cells"] = _outer_face
+    decomp["shell_cells"] = len(_all_shell)
+    decomp["outer_shell_cells"] = len(_outer)
+    decomp["shell_coverage_ratio"] = round(len(_all_shell & _asm) / float(max(1, len(_all_shell))), 4)
+    decomp["outer_shell_coverage_ratio"] = round(len(_outer & _asm) / float(max(1, len(_outer))), 4)
+    decomp["missing_shell_cells"] = [[int(a), int(b), int(c)] for a, b, c in sorted(_miss_all)[:400]]
+    decomp["missing_outer_shell_cells"] = [[int(a), int(b), int(c)] for a, b, c in sorted(_miss_outer)[:400]]
+    decomp["dropped_cells"] = [[int(a), int(b), int(c)] for a, b, c in sorted(_miss_all)]
+    validation["shell_coverage_ok"] = bool(
+        len(_miss_all) <= max(1, int(0.003 * len(_all_shell))) and len(_miss_outer) == 0)
+    validation["six_face_ok"] = bool(len(_six_face) == 6 and all(_face_cells[k] > 0 for k in _face_cells))
+    validation["left_right_ok"] = bool(_face_ret.get("L", 1.0) >= 0.99 and _face_ret.get("R", 1.0) >= 0.99)
+    validation["bottom_ok"] = bool(_face_ret.get("D", 1.0) >= 0.99)
+    if not validation["shell_coverage_ok"]:
+        warnings.append(f"全壳层覆盖不足：all={len(_all_shell)-len(_miss_all)}/{len(_all_shell)}（缺 {len(_miss_all)}）、outer 缺 {len(_miss_outer)}")
     validation["single_plane_ok"] = bool(_single_ok)
     _comb_count = sum(1 for pp in out_parts for it in pp.get("interlocks") or [] if it.get("type") == "comb")
     _comb_pairs = _comb_count // 2
@@ -3776,13 +3939,42 @@ def _finalize_flat(model: dict, settings: dict, parts: List[Part], owner: Dict[C
               "projection_ok", "insertion_ok", "strength_ok", "layer_ok",
               "part_count_ok", "min_beads_ok", "connector_count_ok",
               "single_plane_ok", "comb_ok", "edge_lock_ok", "no_duplicate_cells_ok",
-              "assembled_model_ok", "assembly_complete_ok")
+              "assembled_model_ok", "assembly_complete_ok",
+              "shell_coverage_ok", "six_face_ok", "left_right_ok", "bottom_ok")
     ok = all(v for k, v in validation.items() if k in _hard3)
     error = None if ok else "校验未全部通过：" + "；".join(
         f"{k}=false" for k in _hard3 if not validation.get(k))
+    # 最终件数/kind 统计（补片/拆分后与 parts 严格一致）
+    _kc = Counter(pp["kind"] for pp in out_parts)
+    stats["parts_total"] = len(out_parts)
+    stats["panels"] = int(_kc.get("panel", 0))
+    stats["edges"] = int(_kc.get("edge", 0))
+    stats["clips"] = int(_kc.get("clip", 0))
+    stats["ties"] = int(_kc.get("tie", 0))
+    stats["keys"] = int(_kc.get("key", 0))
+    decomp["parts_total"] = len(out_parts)
+    decomp["panels"] = int(_kc.get("panel", 0))
+    decomp["edges"] = int(_kc.get("edge", 0))
+    decomp["clips"] = int(_kc.get("clip", 0))
+    decomp["ties"] = int(_kc.get("tie", 0))
+    decomp["keys"] = int(_kc.get("key", 0))
     decomp["validation"] = {k: v for k, v in validation.items() if k != "warnings"}
     validation["front_projection_ok"] = bool(_f == 0)
-    validation["version"] = "v3"
+    validation["version"] = "v5"
+    # 最终件数/kind 统计（补片/拆分后与 parts 严格一致）
+    _kc = Counter(pp["kind"] for pp in out_parts)
+    stats["parts_total"] = len(out_parts)
+    stats["panels"] = int(_kc.get("panel", 0))
+    stats["edges"] = int(_kc.get("edge", 0))
+    stats["clips"] = int(_kc.get("clip", 0))
+    stats["ties"] = int(_kc.get("tie", 0))
+    stats["keys"] = int(_kc.get("key", 0))
+    decomp["parts_total"] = len(out_parts)
+    decomp["panels"] = int(_kc.get("panel", 0))
+    decomp["edges"] = int(_kc.get("edge", 0))
+    decomp["clips"] = int(_kc.get("clip", 0))
+    decomp["ties"] = int(_kc.get("tie", 0))
+    decomp["keys"] = int(_kc.get("key", 0))
     decomp["validation"] = {k: v for k, v in validation.items() if k != "warnings"}
     decomp["mode"] = "box_shell_flat"
     stats["thresholds"] = dict(_th)
