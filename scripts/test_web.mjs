@@ -1,0 +1,1925 @@
+#!/usr/bin/env node
+/**
+ * BeadVoxel 工作台 · 前端自测
+ *
+ * 覆盖：
+ *  1. 静态资源与 index.html 结构（关键 DOM、importmap、本地 vendor、无外部 CDN、JS 语法）
+ *  2. web/js/core.js 纯逻辑（门禁、色号表解析、体素→渲染映射、拆件/爆炸、守恒校验、下载清单）
+ *  3. web/js/api.js 对 mock HTTP server 的完整流程：建项目→上传→四步→产物→下载→失败门禁
+ *
+ * 说明：本脚本不启动浏览器（避免在用户机器上打扰）；真实页面视觉验收由 Lead 用无头浏览器执行。
+ *
+ * 运行：node scripts/test_web.mjs
+ * 不依赖真实后端、不联网（只监听 127.0.0.1 的随机端口）。
+ */
+
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const WEB = path.join(ROOT, 'web');
+const NODE_BIN = process.execPath;
+
+let passed = 0;
+const failures = [];
+const asyncChecks = [];
+
+function section(title) {
+  console.log(`\n\x1b[1m${title}\x1b[0m`);
+}
+
+function ok(name) {
+  passed += 1;
+  console.log(`  \x1b[32m✓\x1b[0m ${name}`);
+}
+
+function bad(name, err) {
+  failures.push({ name, err });
+  console.log(`  \x1b[31m✗\x1b[0m ${name}`);
+  console.log(`    ${String(err && err.message ? err.message : err).replace(/\n/g, '\n    ')}`);
+}
+
+function test(name, fn) {
+  try {
+    const result = fn();
+    if (result && typeof result.then === 'function') {
+      return result.then(
+        () => ok(name),
+        (err) => bad(name, err),
+      );
+    }
+    ok(name);
+  } catch (err) {
+    bad(name, err);
+  }
+  return undefined;
+}
+
+function readText(rel) {
+  return fs.readFileSync(path.join(ROOT, rel), 'utf8');
+}
+
+function readBuffer(rel) {
+  return fs.readFileSync(path.join(ROOT, rel));
+}
+
+/* ================================================================== */
+/* 0. 加载待测模块（浏览器 ESM 与 node ESM 共用的纯逻辑）               */
+/* ================================================================== */
+
+async function importWebModule(rel) {
+  const abs = path.join(ROOT, rel);
+  try {
+    // 根 package.json 是 type:module，node 可直接 import
+    return await import(pathToFileURL(abs).href);
+  } catch (err) {
+    // 兜底：复制到临时目录作为 .mjs 再导入（避免宿主 package type 影响）
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'beadvoxel-web-test-'));
+    const target = path.join(tmp, path.basename(rel, '.js') + '.mjs');
+    fs.copyFileSync(abs, target);
+    return await import(pathToFileURL(target).href);
+  }
+}
+
+/* ================================================================== */
+/* 1. mock 后端（按 CONTRACT.md 第 4 节实现的测试替身）                 */
+/* ================================================================== */
+
+const DEFAULT_SETTINGS = {
+  max_grid: 29,
+  depth: 4,
+  relief: 0.6,
+  mode: 'relief',
+  max_colors: 24,
+  merge_delta: 12.0,
+  bg_mode: 'auto',
+  bg_tolerance: 28,
+  bead_mm: 5.0,
+  board_cols: 29,
+  board_rows: 29,
+  paper: 'A3',
+  paper_orientation: 'landscape',
+  dpi: 300,
+  pin_count: 'auto',
+  render_engine: 'builtin',
+  trim: true,
+  views_mode: 'auto',
+  right_flip: false,
+  top_flip: false,
+};
+
+const PNG_1X1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+const PDF_BYTES = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'utf8');
+
+function loadPaletteFile() {
+  const palettePath = path.join(ROOT, 'server', 'palettes', 'mard291.json');
+  try {
+    const raw = JSON.parse(fs.readFileSync(palettePath, 'utf8'));
+    const colors = raw.colors.filter((c) => c && c.code && /^#[0-9a-fA-F]{6}$/.test(c.hex || ''));
+    if (colors.length >= 8) {
+      return { name: raw.name || 'MARD 291', source: raw.source || 'server/palettes/mard291.json', colors };
+    }
+  } catch {
+    /* 色号任务可能尚未产出，用最小样本兜底 */
+  }
+  return {
+    name: 'MARD 291（测试样本）',
+    source: 'mock',
+    colors: [
+      { code: 'A1', hex: '#FFF4AC', rgb: [255, 244, 172] },
+      { code: 'A10', hex: '#F77C31', rgb: [247, 124, 49] },
+      { code: 'E12', hex: '#D5C0C5', rgb: [213, 192, 197] },
+      { code: 'G18', hex: '#D087B1', rgb: [208, 135, 177] },
+      { code: 'F4', hex: '#FF4B4B', rgb: [255, 75, 75] },
+      { code: 'H5', hex: '#5A5A5A', rgb: [90, 90, 90] },
+      { code: 'M12', hex: '#7A5A47', rgb: [122, 90, 71] },
+      { code: 'F16', hex: '#FFD9D9', rgb: [255, 217, 217] },
+    ],
+  };
+}
+
+const PALETTE_FILE = loadPaletteFile();
+
+/** 生成与 CONTRACT 一致的样例 model.json（整数格、界内、无重复）。 */
+function makeSampleModel() {
+  const W = 5;
+  const H = 4;
+  const D = 2;
+  const pinX = 2;
+  const pinZ = 1;
+  const palette = PALETTE_FILE.colors.slice(0, 4).map((c) => ({ code: c.code, hex: c.hex }));
+  const voxels = [];
+  const colorFor = (x, y, z) => (x * 3 + z * 2 + y) % palette.length;
+  for (let y = 0; y < D; y += 1) {
+    for (let z = 0; z < H; z += 1) {
+      for (let x = 0; x < W; x += 1) {
+        const edge = x === 0 || x === W - 1 || z === 0 || z === H - 1;
+        const pin = x === pinX && z === pinZ;
+        if (edge || pin) voxels.push([x, y, z, colorFor(x, y, z)]);
+      }
+    }
+  }
+  const front = [];
+  for (let row = 0; row < H; row += 1) {
+    const z = H - 1 - row;
+    const cols = [];
+    for (let x = 0; x < W; x += 1) {
+      const found = voxels.find((v) => v[0] === x && v[2] === z);
+      cols.push(found ? found[3] : -1);
+    }
+    front.push(cols);
+  }
+  const counts = new Map();
+  for (const v of voxels) counts.set(v[3], (counts.get(v[3]) || 0) + 1);
+  const byColor = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([p, count]) => ({ code: palette[p].code, hex: palette[p].hex, count }));
+  const stats = {
+    beads_total: voxels.length,
+    colors_used: counts.size,
+    by_color: byColor,
+    grid: { w: W, h: H },
+    depth: D,
+    boards_estimate: 1,
+    bead_mm: 5.0,
+  };
+  return {
+    model: {
+      version: 1,
+      size: { w: W, h: H, d: D },
+      axis: { x: 'right', y: 'front→back', z: 'up' },
+      grid: { max_grid: 5, mode: 'relief', depth: D },
+      palette,
+      voxels,
+      front,
+      stats,
+      source: { image: 'source.png', cropped: { x: 0, y: 0, w: 32, h: 32 } },
+      warnings: [],
+    },
+    pinX,
+    pinZ,
+  };
+}
+
+function makeSampleParts(model, pinX, pinZ) {
+  const { w: W, h: H, d: D } = model.size;
+  const palette = model.palette;
+  const layers = [];
+  for (let y = 0; y < D; y += 1) {
+    const grid = [];
+    const counts = palette.map(() => 0);
+    for (let row = 0; row < H; row += 1) {
+      const z = H - 1 - row;
+      const cols = [];
+      for (let x = 0; x < W; x += 1) {
+        const voxel = model.voxels.find((v) => v[0] === x && v[1] === y && v[2] === z);
+        if (!voxel || (x === pinX && z === pinZ)) {
+          cols.push(-1);
+          continue;
+        }
+        counts[voxel[3]] += 1;
+        cols.push(voxel[3]);
+      }
+      grid.push(cols);
+    }
+    const localPalette = palette.map((color, idx) => ({
+      code: color.code,
+      hex: color.hex,
+      symbol: String.fromCharCode(65 + idx),
+      count: counts[idx],
+    }));
+    layers.push({
+      id: `P${String(y + 1).padStart(2, '0')}`,
+      name: `前层 ${y}（XZ）`,
+      plane: 'XZ',
+      normal: 'Y',
+      layer: y,
+      qty: 1,
+      cols: W,
+      rows: H,
+      grid,
+      localPalette,
+      origin: [0, y, H - 1],
+      assembleOrder: y + 1,
+      holes: [[pinX, pinZ]],
+      fragile: [],
+      note: '',
+    });
+  }
+  const pinColor = model.voxels.find((v) => v[0] === pinX && v[2] === pinZ)[3];
+  const pin = {
+    id: 'N1',
+    name: '贯穿销 1',
+    plane: 'YROD',
+    normal: 'Y',
+    layer: null,
+    qty: 1,
+    cols: D,
+    rows: 1,
+    grid: [Array.from({ length: D }, () => pinColor)],
+    localPalette: [{ code: palette[pinColor].code, hex: palette[pinColor].hex, symbol: 'A', count: D }],
+    origin: [pinX, 0, pinZ],
+    assembleOrder: 0,
+    holes: [],
+    fragile: [],
+    note: '先穿入',
+  };
+  const parts = [...layers, pin];
+  const counts = new Map();
+  let beads = 0;
+  for (const part of parts) {
+    for (const row of part.grid) {
+      for (const v of row) {
+        if (v < 0) continue;
+        beads += 1;
+        counts.set(v, (counts.get(v) || 0) + 1);
+      }
+    }
+  }
+  const byColor = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([p, count]) => ({ code: palette[p].code, hex: palette[p].hex, count }));
+  return {
+    parts: {
+      version: 1,
+      size: { ...model.size },
+      parts,
+      pins: [{ id: 'N1', cells: [[pinX, pinZ]], length: D }],
+      stats: { parts_total: parts.length, beads_total: beads, by_color: byColor, fragile: [] },
+      warnings: [],
+    },
+    exploded: {
+      version: 1,
+      units: 'grid',
+      gap: 2.0,
+      parts: [
+        { id: 'N1', kind: 'pin', offset: [0, -1.0, 0], order: 0 },
+        ...layers.map((layer) => ({
+          id: layer.id,
+          kind: 'plate',
+          offset: [0, -3.0 * (layer.layer + 1), 0],
+          order: layer.layer + 1,
+        })),
+      ],
+      camera: { target: [W / 2, D / 2, H / 2], distance: 24 },
+      assembly: [
+        { step: 1, text: '把贯穿销先穿过后部板片', parts: ['N1'] },
+        { step: 2, text: '从后往前依次套入板片', parts: layers.map((l) => l.id) },
+      ],
+      warnings: [],
+    },
+  };
+}
+
+function makeSampleLayout(partsDoc) {
+  return {
+    version: 1,
+    paper: { name: 'A3', w_mm: 420, h_mm: 297, orientation: 'landscape', dpi: 300 },
+    cell_mm: 6.3,
+    pieces: partsDoc.parts.map((part, index) => ({
+      id: part.id,
+      x_mm: 15 + (index % 3) * 120,
+      y_mm: 40 + Math.floor(index / 3) * 60,
+      w_mm: part.cols * 6.3,
+      h_mm: part.rows * 6.3,
+      cell_mm: 6.3,
+    })),
+    pages: 1,
+    warnings: [],
+  };
+}
+
+function makeSampleLegend(model) {
+  const symbols = model.stats.by_color.map((color, index) => ({
+    symbol: String.fromCharCode(65 + index),
+    code: color.code,
+    hex: color.hex,
+    count: color.count,
+  }));
+  return {
+    version: 1,
+    symbols,
+    total: model.stats.beads_total,
+    symbol_rule: '按 count 降序分配 A-Z a-z 0-9',
+    checks: {
+      geometry_verified: true,
+      grid_verified: true,
+      assembly_path_verified: true,
+      physical_test: '未实测（数字样稿）',
+      bead_calc: '由最终零件矩阵重算，与模型一致',
+    },
+    warnings: [],
+  };
+}
+
+function createMockServer() {
+  const state = {
+    seq: 0,
+    projects: new Map(),
+    files: new Map(), // `${pid}:${relpath}` -> Buffer
+  };
+
+  const MIME = {
+    '.html': 'text/html; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.mjs': 'text/javascript; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.png': 'image/png',
+    '.pdf': 'application/pdf',
+    '.vox': 'application/octet-stream',
+    '.svg': 'image/svg+xml',
+    '.ico': 'image/x-icon',
+    '.txt': 'text/plain; charset=utf-8',
+  };
+
+  function sendJson(res, status, payload) {
+    const body = JSON.stringify(payload);
+    res.writeHead(status, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Length': Buffer.byteLength(body),
+      'Access-Control-Allow-Origin': '*',
+    });
+    res.end(body);
+  }
+
+  function sendStatic(res, filePath, urlPath) {
+    let target = filePath;
+    if (!target) {
+      // 根路径 → web/index.html；其余按 web/ 静态目录映射
+      if (urlPath === '/') target = path.join(WEB, 'index.html');
+      else target = path.join(WEB, decodeURIComponent(urlPath));
+    }
+    const resolved = path.resolve(target);
+    if (!resolved.startsWith(WEB + path.sep) && resolved !== path.join(WEB, 'index.html')) {
+      sendJson(res, 404, { ok: false, error: '静态文件不存在' });
+      return;
+    }
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+      sendJson(res, 404, { ok: false, error: `静态文件不存在：${urlPath}` });
+      return;
+    }
+    const ext = path.extname(resolved).toLowerCase();
+    const body = fs.readFileSync(resolved);
+    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Content-Length': body.length });
+    res.end(body);
+  }
+
+  function newProject(name) {
+    const id = `p-test-${++state.seq}`;
+    const now = new Date().toISOString();
+    const project = {
+      id,
+      name: name || `项目 ${state.seq}`,
+      created_at: now,
+      updated_at: now,
+      source: null,
+      sources: {},
+      palette_used: { name: PALETTE_FILE.name, count: PALETTE_FILE.colors.length, file: 'palette.json', custom: false },
+      settings: { ...DEFAULT_SETTINGS },
+      steps: Object.fromEntries(
+        [1, 2, 3, 4].map((n) => [
+          String(n),
+          {
+            status: 'idle',
+            started_at: null,
+            finished_at: null,
+            duration_ms: null,
+            error: null,
+            artifacts: {},
+            stats: {},
+            warnings: [],
+          },
+        ]),
+      ),
+      warnings: [],
+    };
+    state.projects.set(id, project);
+    return project;
+  }
+
+  function touch(project) {
+    project.updated_at = new Date().toISOString();
+  }
+
+  function resetSteps(project) {
+    project.steps = Object.fromEntries(
+      [1, 2, 3, 4].map((n) => [
+        String(n),
+        {
+          status: 'idle',
+          started_at: null,
+          finished_at: null,
+          duration_ms: null,
+          error: null,
+          artifacts: {},
+          stats: {},
+          warnings: [],
+        },
+      ]),
+    );
+  }
+
+  function writeArtifact(projectId, relpath, data, isBinary = false) {
+    state.files.set(`${projectId}:${relpath}`, Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8'));
+    return relpath;
+  }
+
+  function runStep(project, n) {
+    const steps = project.steps;
+    const step = steps[String(n)];
+    if (!step) return { ok: false, error: `未知步骤 ${n}` };
+    const missing = {
+      1: () => (project.sources && project.sources.front && project.sources.front.file ? null : '缺少正面原图 source_front.png（请先上传正面原图）'),
+      2: () => (steps['1'].status === 'done' ? null : '需要先完成步骤 1'),
+      3: () => (steps['2'].status === 'done' ? null : '需要先完成步骤 2'),
+      4: () => (steps['2'].status === 'done' ? null : '需要先完成步骤 2'),
+    };
+    const problem = missing[n] ? missing[n]() : null;
+    if (problem) {
+      step.status = n === 1 ? 'error' : step.status === 'running' ? 'error' : step.status;
+      step.error = problem;
+      step.finished_at = new Date().toISOString();
+      step.warnings = [];
+      touch(project);
+      return { ok: false, step: n, error: problem };
+    }
+
+    const startedAt = new Date().toISOString();
+    step.status = 'running';
+    step.error = null;
+    touch(project);
+
+    const duration = 80 + n * 40 + state.seq;
+    let artifacts = {};
+    let stats = {};
+    let warnings = [];
+    if (n === 1) {
+      const { model } = makeSampleModel();
+      // 与真实后端 CONTRACT §3.2a 对齐：model.modeling 标注实际采用模式
+      const sources = project.sources || {};
+      const views = ['front', 'right', 'top'].filter((role) => sources[role] && sources[role].file);
+      const hasSide = views.includes('right') || views.includes('top');
+      const viewsMode = project.settings.views_mode || 'auto';
+      let mode = 'single';
+      if (viewsMode === 'single') mode = 'single';
+      else if (viewsMode === 'three_view') mode = hasSide ? 'three_view' : 'single';
+      else mode = hasSide ? 'three_view' : 'single';
+      const usedViews = mode === 'three_view' ? views : ['front'];
+      model.modeling = {
+        mode,
+        views: usedViews,
+        grid: { w: model.size.w, h: model.size.h, d: model.size.d },
+      };
+      model.source = {
+        image: 'source_front.png',
+        cropped: { x: 0, y: 0, w: 32, h: 32 },
+        views: Object.fromEntries(usedViews.map((role) => [role, sources[role].file])),
+      };
+      project._model = model;
+      artifacts = {
+        model: writeArtifact(project.id, 'step1/model.json', JSON.stringify(model, null, 2)),
+        front: writeArtifact(project.id, 'step1/front.png', PNG_1X1),
+        vox: writeArtifact(project.id, 'step1/model.vox', Buffer.from('VOX 150 test bytes')),
+        stats: writeArtifact(project.id, 'step1/stats.json', JSON.stringify(model.stats)),
+      };
+      stats = model.stats;
+      warnings = [];
+    } else if (n === 2) {
+      const { model } = makeSampleModel();
+      project._model = project._model || model;
+      const built = makeSampleParts(project._model, 2, 1);
+      project._parts = built.parts;
+      project._exploded = built.exploded;
+      artifacts = {
+        parts: writeArtifact(project.id, 'step2/parts.json', JSON.stringify(built.parts)),
+        exploded: writeArtifact(project.id, 'step2/exploded.json', JSON.stringify(built.exploded)),
+        preview: writeArtifact(project.id, 'step2/parts-preview.png', PNG_1X1),
+      };
+      stats = built.parts.stats;
+      warnings = ['测试样本：2 层板片 + 1 根贯穿销'];
+    } else if (n === 3) {
+      if (!project._parts) throw new Error('mock 内部状态缺失 parts');
+      const layout = makeSampleLayout(project._parts);
+      artifacts = {
+        png: writeArtifact(project.id, 'step3/parts-sheet.png', PNG_1X1),
+        pdf: writeArtifact(project.id, 'step3/parts-sheet.pdf', PDF_BYTES),
+        layout: writeArtifact(project.id, 'step3/layout.json', JSON.stringify(layout)),
+      };
+      stats = { pieces: layout.pieces.length, pages: layout.pages, paper: layout.paper.name };
+      warnings = [];
+    } else {
+      if (!project._model) throw new Error('mock 内部状态缺失 model');
+      const legend = makeSampleLegend(project._model);
+      const viewFiles = {};
+      for (const view of ['front', 'right', 'top', 'iso', 'exploded']) {
+        const rel = writeArtifact(project.id, `step4/views/${view}.png`, PNG_1X1);
+        viewFiles[view] = rel;
+      }
+      artifacts = {
+        png: writeArtifact(project.id, 'step4/final-sheet.png', PNG_1X1),
+        pdf: writeArtifact(project.id, 'step4/final-sheet.pdf', PDF_BYTES),
+        legend: writeArtifact(project.id, 'step4/legend.json', JSON.stringify(legend)),
+        views: viewFiles.front,
+        view_files: viewFiles,
+      };
+      stats = { total: legend.total, colors: legend.symbols.length };
+      warnings = [];
+    }
+    step.status = 'done';
+    step.started_at = startedAt;
+    step.finished_at = new Date().toISOString();
+    step.duration_ms = duration;
+    step.error = null;
+    step.artifacts = artifacts;
+    step.stats = stats;
+    step.warnings = warnings;
+    touch(project);
+    return { ok: true, step: n, duration_ms: duration, artifacts, stats, warnings };
+  }
+
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url || '/', 'http://127.0.0.1');
+    const pathname = url.pathname;
+    const method = req.method || 'GET';
+
+    if (method === 'OPTIONS') {
+      res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type' });
+      res.end();
+      return;
+    }
+
+    let bodyText = '';
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => {
+      bodyText = Buffer.concat(chunks).toString('utf8');
+      try {
+        route(method, pathname, url, bodyText, res);
+      } catch (err) {
+        sendJson(res, 500, { ok: false, error: `mock 内部错误：${err.message}` });
+      }
+    });
+  });
+
+  function route(method, pathname, url, bodyText, res) {
+    if (!pathname.startsWith('/api/')) {
+      sendStatic(res, null, pathname);
+      return;
+    }
+
+    if (pathname === '/api/health' && method === 'GET') {
+      sendJson(res, 200, { ok: true, version: '0.1.0', uptime_ms: 1234 });
+      return;
+    }
+    if (pathname === '/api/capabilities' && method === 'GET') {
+      sendJson(res, 200, {
+        ok: true,
+        vengi: { found: true, path: '/tools/vengi/voxconvert', version: 'voxconvert-test', formats: ['vox', 'qb'], script_support: false },
+        blender: { found: false, path: '/tools/blender/Blender.app', version: '', error: '未安装（测试 mock）' },
+        palette: { id: 'mard291', name: PALETTE_FILE.name, count: PALETTE_FILE.colors.length },
+        port: 8892,
+      });
+      return;
+    }
+    if (pathname === '/api/palettes' && method === 'GET') {
+      sendJson(res, 200, {
+        ok: true,
+        palettes: [{ id: 'mard291', name: PALETTE_FILE.name, count: PALETTE_FILE.colors.length }],
+      });
+      return;
+    }
+    if (pathname === '/api/palettes/mard291' && method === 'GET') {
+      sendJson(res, 200, { ok: true, palette: PALETTE_FILE });
+      return;
+    }
+    if (pathname === '/api/projects' && method === 'GET') {
+      sendJson(res, 200, {
+        ok: true,
+        projects: [...state.projects.values()].map((p) => ({
+          id: p.id,
+          name: p.name,
+          updated_at: p.updated_at,
+          source: p.source,
+          steps: p.steps,
+        })),
+      });
+      return;
+    }
+    if (pathname === '/api/projects' && method === 'POST') {
+      const body = JSON.parse(bodyText || '{}');
+      const project = newProject(body.name);
+      sendJson(res, 200, { ok: true, project });
+      return;
+    }
+
+    const match = /^\/api\/project\/([^/]+)(?:\/(.+))?$/.exec(pathname);
+    if (!match) {
+      sendJson(res, 404, { ok: false, error: `mock 未实现：${method} ${pathname}` });
+      return;
+    }
+    const projectId = decodeURIComponent(match[1]);
+    const project = state.projects.get(projectId);
+    if (!project) {
+      sendJson(res, 404, { ok: false, error: `项目不存在：${projectId}` });
+      return;
+    }
+    const rest = match[2] || '';
+    const restParts = rest.split('/').filter(Boolean);
+
+    if (rest === '' && method === 'GET') {
+      sendJson(res, 200, { ok: true, project });
+      return;
+    }
+    if (restParts[0] === 'upload' && method === 'POST') {
+      const body = JSON.parse(bodyText || '{}');
+      const role = String(body.role || 'front').toLowerCase();
+      if (!['front', 'right', 'top'].includes(role)) {
+        sendJson(res, 200, { ok: false, error: 'role 只支持 front / right / top' });
+        return;
+      }
+      project.sources = project.sources || {};
+      if (body.remove) {
+        delete project.sources[role];
+        for (const key of [...state.files.keys()]) {
+          if (key.startsWith(`${project.id}:source_${role}.`)) state.files.delete(key);
+        }
+        if (role === 'front') project.source = null;
+        resetSteps(project);
+        touch(project);
+        sendJson(res, 200, { ok: true, removed: role, sources: project.sources, project });
+        return;
+      }
+      if (!body.data_base64) {
+        sendJson(res, 200, { ok: false, error: '缺少 data_base64' });
+        return;
+      }
+      const filename = body.filename || `${role}.png`;
+      const ext = (filename.split('.').pop() || 'png').toLowerCase();
+      const entry = {
+        file: `source_${role}.${ext}`,
+        w: 512,
+        h: 512,
+        format: ext,
+        uploaded_at: new Date().toISOString(),
+        bytes: Buffer.from(body.data_base64, 'base64').length,
+        filename,
+        role,
+      };
+      project.sources[role] = entry;
+      writeArtifact(project.id, entry.file, Buffer.from(body.data_base64, 'base64'));
+      if (role === 'front') {
+        project.source = entry;
+        writeArtifact(project.id, `source.${ext}`, Buffer.from(body.data_base64, 'base64'));
+      }
+      resetSteps(project);
+      touch(project);
+      const views = ['front', 'right', 'top'].filter((r) => project.sources[r]);
+      sendJson(res, 200, {
+        ok: true,
+        role,
+        source: entry,
+        sources: project.sources,
+        project,
+        views,
+        mode_hint: views.length >= 2 ? 'three_view' : 'single',
+      });
+      return;
+    }
+    if (restParts[0] === 'settings' && method === 'POST') {
+      const body = JSON.parse(bodyText || '{}');
+      const patch = body.settings && typeof body.settings === 'object' ? body.settings : {};
+      project.settings = { ...project.settings, ...patch };
+      touch(project);
+      sendJson(res, 200, { ok: true, settings: project.settings });
+      return;
+    }
+    if (restParts[0] === 'palette' && method === 'POST') {
+      const body = JSON.parse(bodyText || '{}');
+      const colors = Array.isArray(body.colors) ? body.colors : [];
+      if (!colors.length) {
+        sendJson(res, 200, { ok: false, error: '色号表为空' });
+        return;
+      }
+      project.palette_used = { name: body.name || '自定义', count: colors.length, file: 'palette.json', custom: true };
+      writeArtifact(project.id, 'palette.json', JSON.stringify({ name: project.palette_used.name, colors }));
+      touch(project);
+      sendJson(res, 200, { ok: true, palette_used: project.palette_used });
+      return;
+    }
+    if (restParts[0] === 'step' && method === 'POST') {
+      const n = Number(restParts[1]);
+      const result = runStep(project, n);
+      sendJson(res, 200, result);
+      return;
+    }
+    if (restParts[0] === 'run-all' && method === 'POST') {
+      const results = [];
+      let stoppedAt = null;
+      for (const n of [1, 2, 3, 4]) {
+        const result = runStep(project, n);
+        results.push({ step: n, ok: Boolean(result.ok), duration_ms: result.duration_ms || 0, error: result.error || null });
+        if (!result.ok) {
+          stoppedAt = n;
+          break;
+        }
+      }
+      sendJson(res, 200, { ok: true, steps: results, stopped_at: stoppedAt });
+      return;
+    }
+    if (restParts[0] === 'model' && method === 'GET') {
+      if (project.steps['1'].status !== 'done') {
+        sendJson(res, 200, { ok: false, error: '步骤 1 尚未完成' });
+        return;
+      }
+      const file = state.files.get(`${project.id}:step1/model.json`);
+      sendJson(res, 200, { ok: true, model: JSON.parse(file.toString('utf8')) });
+      return;
+    }
+    if (restParts[0] === 'parts' && method === 'GET') {
+      if (project.steps['2'].status !== 'done') {
+        sendJson(res, 200, { ok: false, error: '步骤 2 尚未完成' });
+        return;
+      }
+      const parts = JSON.parse(state.files.get(`${project.id}:step2/parts.json`).toString('utf8'));
+      const exploded = JSON.parse(state.files.get(`${project.id}:step2/exploded.json`).toString('utf8'));
+      sendJson(res, 200, { ok: true, parts, exploded });
+      return;
+    }
+    if (restParts[0] === 'artifact' && method === 'GET') {
+      const relpath = restParts
+        .slice(1)
+        .map((seg) => decodeURIComponent(seg))
+        .join('/');
+      if (!relpath || relpath.includes('..')) {
+        sendJson(res, 400, { ok: false, error: '非法产物路径' });
+        return;
+      }
+      const data = state.files.get(`${project.id}:${relpath}`);
+      if (!data) {
+        sendJson(res, 404, { ok: false, error: `产物不存在：${relpath}` });
+        return;
+      }
+      const ext = path.extname(relpath).toLowerCase();
+      res.writeHead(200, {
+        'Content-Type': MIME[ext] || 'application/octet-stream',
+        'Content-Length': data.length,
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.end(data);
+      return;
+    }
+    if (rest === 'download/all' && method === 'GET') {
+      sendJson(res, 404, { ok: false, error: 'mock 未实现 zip 打包（契约中为可选接口）' });
+      return;
+    }
+    sendJson(res, 404, { ok: false, error: `mock 未实现：${method} ${pathname}` });
+  }
+
+  return { state, server };
+}
+
+/* ================================================================== */
+/* 2. 测试主体                                                         */
+/* ================================================================== */
+
+async function main() {
+  const core = await importWebModule('web/js/core.js');
+  const apiModule = await importWebModule('web/js/api.js');
+
+  /* ---------------------------------------------------------------- */
+  section('1/4 静态资源与页面结构');
+
+  const { state: mockState, server } = createMockServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const base = `http://127.0.0.1:${port}`;
+  const getText = async (p) => {
+    const res = await fetch(base + p);
+    return { status: res.status, type: res.headers.get('content-type') || '', text: await res.text() };
+  };
+  const getBinary = async (p) => {
+    const res = await fetch(base + p);
+    const buffer = Buffer.from(await res.arrayBuffer());
+    return { status: res.status, type: res.headers.get('content-type') || '', size: buffer.length, buffer };
+  };
+
+  const indexHtml = readText('web/index.html');
+  const appJs = readText('web/app.js');
+  const stylesCss = readText('web/styles.css');
+  const coreJs = readText('web/js/core.js');
+  const apiJs = readText('web/js/api.js');
+  const viewerJs = readText('web/js/viewer3d.js');
+
+  await test('GET / 返回工作台 HTML（200 + 品牌/标题）', async () => {
+    const res = await getText('/');
+    assert.equal(res.status, 200);
+    assert.ok(res.type.includes('text/html'));
+    assert.ok(res.text.includes('BeadVoxel'));
+    assert.ok(res.text.includes('立体拼豆工作台'));
+    assert.ok(res.text.includes('原图 → 3D 立体模型'));
+    // 四个步骤标题定义在 core.js 的 STEPS，由 app.js 渲染导航
+    assert.ok(coreJs.includes('拆件 · 爆炸图'));
+    assert.ok(coreJs.includes('零件排版图'));
+    assert.ok(coreJs.includes('标准拼豆总图'));
+  });
+
+  await test('index.html 使用 importmap 映射本地 three（无 CDN）', async () => {
+    assert.ok(indexHtml.includes('type="importmap"'));
+    assert.ok(indexHtml.includes('"/vendor/three.module.js"'));
+    assert.ok(indexHtml.includes('"three/addons/": "/vendor/addons/"'));
+    assert.ok(!indexHtml.includes('unpkg.com'));
+    assert.ok(!indexHtml.includes('cdn.jsdelivr'));
+    assert.ok(!indexHtml.includes('cdnjs'));
+  });
+
+  await test('关键 DOM 元素齐全（顶栏/四步/四视图/抽屉/下载/日志）', async () => {
+    const requiredIds = [
+      'app',
+      'topbar',
+      'project-select',
+      'btn-new-project',
+      'btn-upload',
+      'file-input',
+      'btn-palette',
+      'palette-count',
+      'connector-vengi',
+      'connector-blender',
+      'btn-download',
+      'download-menu',
+      'btn-run-all',
+      'btn-run-all-side',
+      'source-card',
+      'source-slots',
+      'source-mode-hint',
+      'source-mode-text',
+      'source-grid',
+      'source-modeling',
+      'slot-thumb-front',
+      'slot-thumb-right',
+      'slot-thumb-top',
+      'slot-file-front',
+      'slot-dims-right',
+      'slot-suggest-right',
+      'slot-suggest-top',
+      'step-nav',
+      'param-panel',
+      'param-form',
+      'run-panel',
+      'run-log',
+      'view-title',
+      'step1-view',
+      'step2-view',
+      'step3-view',
+      'step4-view',
+      'viewer-3d',
+      'front-view-wrap',
+      'front-img',
+      'step1-stats',
+      'step1-colors',
+      'viewer-explode',
+      'explode-slider',
+      'explode-value',
+      'explode-labels',
+      'parts-list',
+      'assembly-list',
+      'step2-checks',
+      'sheet-parts-viewer',
+      'sheet-parts-img',
+      'step3-info',
+      'step3-downloads',
+      'sheet-final-viewer',
+      'sheet-final-img',
+      'step4-checks',
+      'step4-legend',
+      'step4-downloads',
+      'palette-drawer',
+      'palette-text',
+      'btn-apply-palette',
+      'modal',
+      'toast-host',
+      'statusbar',
+    ];
+    for (const id of requiredIds) {
+      assert.ok(indexHtml.includes(`id="${id}"`), `缺少 id="${id}"`);
+    }
+    // 三个上传槽位（front 必填 + right/top 可选）与方向提示
+    for (const role of ['front', 'right', 'top']) {
+      assert.ok(indexHtml.includes(`data-role="${role}"`), `缺少三视图槽位 data-role="${role}"`);
+    }
+    assert.ok(indexHtml.includes('data-remove-role="right"'));
+    assert.ok(indexHtml.includes('data-replace-role="top"'));
+    assert.ok(indexHtml.includes('左=前脸 · 右=后脑'));
+    assert.ok(indexHtml.includes('上=后脑 · 下=前脸'));
+    assert.ok(indexHtml.includes('正面原图'));
+    assert.ok(indexHtml.includes('必填'));
+    assert.ok(indexHtml.includes('三视图'));
+  });
+
+  await test('index.html 引用的静态资源全部 200（同源相对路径）', async () => {
+    assert.ok(indexHtml.includes('href="/styles.css"'));
+    assert.ok(indexHtml.includes('src="/app.js"'));
+    const referenced = new Set();
+    const regex = /(?:href|src)="(\/(?!\/)[^"#]*)"/g;
+    let match;
+    while ((match = regex.exec(indexHtml))) referenced.add(match[1]);
+    referenced.add('/styles.css');
+    referenced.add('/app.js');
+    for (const assetPath of referenced) {
+      const res = await getBinary(assetPath);
+      assert.equal(res.status, 200, `${assetPath} 应返回 200`);
+      assert.ok(res.size > 0, `${assetPath} 不应为空`);
+    }
+  });
+
+  await test('vendor three.js / OrbitControls 本地可加载', async () => {
+    const three = await getBinary('/vendor/three.module.js');
+    assert.equal(three.status, 200);
+    assert.ok(three.size > 1_000_000, 'three.module.js 体积异常');
+    const orbit = await getBinary('/vendor/addons/controls/OrbitControls.js');
+    assert.equal(orbit.status, 200);
+    assert.ok(orbit.size > 10_000);
+    assert.ok(viewerJs.includes("from 'three/addons/controls/OrbitControls.js'"));
+    assert.ok(viewerJs.includes("from 'three'"));
+    assert.ok(viewerJs.includes('InstancedMesh'));
+  });
+
+  await test('JS 资源 200 且包含关键 API 路径', async () => {
+    const app = await getText('/app.js');
+    const coreRes = await getText('/js/core.js');
+    const apiRes = await getText('/js/api.js');
+    const viewerRes = await getText('/js/viewer3d.js');
+    for (const res of [app, coreRes, apiRes, viewerRes]) assert.equal(res.status, 200);
+    const apiSource = apiRes.text;
+    for (const needle of [
+      '/api/health',
+      '/api/capabilities',
+      '/api/palettes',
+      '/api/projects',
+      '/upload',
+      '/settings',
+      '/palette',
+      '/step/',
+      '/run-all',
+      '/model',
+      '/parts',
+      '/artifact/',
+    ]) {
+      assert.ok(apiSource.includes(needle), `api.js 缺少接口片段 ${needle}`);
+    }
+    assert.ok(app.text.includes('运行全部'));
+    assert.ok(app.text.includes('爆炸'));
+    assert.ok(app.text.includes('同源'));
+    // 三视图上传/参数/实际建模模式
+    for (const needle of ['openUploadPicker', 'removeSource', 'afterSourceChanged', 'views_mode', 'right_flip', 'top_flip', 'modelingInfo', 'sourceModeHint', 'modelingDisplayState']) {
+      assert.ok(app.text.includes(needle), `app.js 缺少三视图逻辑 ${needle}`);
+    }
+    // model 未加载完成时不能直接报「旧版产物」，且加载完成后要重绘原图卡片
+    assert.ok(app.text.includes('正在读取模型信息'));
+    assert.ok(app.text.includes('三视图模式下深度由右视图/俯视图决定'));
+    const loadModelStart = app.text.indexOf('async function loadModelData');
+    const loadModelBlock = app.text.slice(loadModelStart, loadModelStart + 1600);
+    assert.ok(loadModelBlock.includes('renderSourceCard()'), 'loadModelData 成功后应刷新原图卡片');
+    assert.ok(loadModelBlock.includes("state.modelLoad = 'loaded'"));
+    for (const needle of ['removeSource', 'role', 'uploadSource']) {
+      assert.ok(apiRes.text.includes(needle), `api.js 缺少 ${needle}`);
+    }
+    assert.ok(stylesCss.includes('--bg'));
+    assert.ok(stylesCss.includes('three-viewport'));
+  });
+
+  await test('前端资源无外部 CDN / 绝对域名请求', async () => {
+    for (const [name, source] of [
+      ['index.html', indexHtml],
+      ['app.js', appJs],
+      ['styles.css', stylesCss],
+      ['core.js', coreJs],
+      ['api.js', apiJs],
+      ['viewer3d.js', viewerJs],
+    ]) {
+      // 唯一允许的 http URL 是 SVG 命名空间
+      const withoutSvgNs = source.replace(/http:\/\/www\.w3\.org\/2000\/svg/g, '');
+      assert.ok(!/https?:\/\//.test(withoutSvgNs), `${name} 出现外部 URL`);
+      assert.ok(!/\/\/cdn\./i.test(source), `${name} 出现 CDN 引用`);
+    }
+    assert.ok(!/127\.0\.0\.1|localhost/.test(apiJs), 'api.js 不应写死域名');
+  });
+
+  await test('全部前端 JS 通过 node --check 语法检查', async () => {
+    const files = ['web/app.js', 'web/js/core.js', 'web/js/api.js', 'web/js/viewer3d.js'];
+    for (const file of files) {
+      const result = spawnSync(NODE_BIN, ['--check', path.join(ROOT, file)], { encoding: 'utf8' });
+      assert.equal(result.status, 0, `${file} 语法错误：${result.stderr}`);
+    }
+  });
+
+  /* ---------------------------------------------------------------- */
+  section('2/4 core.js 纯逻辑（data → 渲染 / 门禁 / 色号表 / 校验）');
+
+  const samplePalette = [
+    { code: 'A1', hex: '#FFF4AC' },
+    { code: 'E12', hex: '#D5C0C5' },
+    { code: 'G18', hex: '#D087B1' },
+  ];
+  const sampleModel = {
+    version: 1,
+    size: { w: 4, h: 3, d: 2 },
+    axis: { x: 'right', y: 'front→back', z: 'up' },
+    grid: { max_grid: 4, mode: 'relief', depth: 2 },
+    palette: samplePalette,
+    voxels: [
+      [0, 0, 0, 0],
+      [1, 0, 0, 1],
+      [0, 1, 0, 2],
+      [0, 0, 1, 1],
+      [3, 2, 1, 2],
+    ],
+    front: [[0, 1, -1, -1], [2, -1, -1, -1]],
+    stats: {
+      beads_total: 5,
+      colors_used: 3,
+      by_color: [
+        { code: 'E12', hex: '#D5C0C5', count: 2 },
+        { code: 'A1', hex: '#FFF4AC', count: 2 },
+        { code: 'G18', hex: '#D087B1', count: 1 },
+      ],
+      grid: { w: 4, h: 3 },
+      depth: 2,
+      boards_estimate: 1,
+      bead_mm: 5.0,
+    },
+    warnings: [],
+  };
+
+  await test('buildVoxelScene：数据→渲染坐标映射 / 颜色 / 包围盒', async () => {
+    const built = core.buildVoxelScene(sampleModel);
+    assert.equal(built.voxels.length, 5);
+    assert.equal(built.skipped, 0);
+    const first = built.voxels[0];
+    // 数据 (0,0,0) → 渲染格心 (0.5, 0.5, 0.5)
+    assert.equal(first.x, 0.5);
+    assert.equal(first.y, 0.5);
+    assert.equal(first.z, 0.5);
+    assert.equal(first.hex, '#FFF4AC');
+    // 数据 (0,0,1)：y(深度)0、z(上)1 → 渲染 (0.5, 1.5, 0.5)
+    const up = built.voxels.find((v) => v.ix === 0 && v.iz === 1);
+    assert.equal(up.y, 1.5);
+    assert.equal(up.z, 0.5);
+    assert.deepEqual(built.bounds.min, [0, 0, 0]);
+    assert.deepEqual(built.bounds.max, [4, 2, 3]);
+  });
+
+  await test('buildVoxelScene：非法体素被跳过并产生警告', async () => {
+    const broken = {
+      ...sampleModel,
+      voxels: [[0, 0, 0, 0], [0.5, 0, 0, 1], [1, 1, 1, 99], [9, 0, 0, 1]],
+    };
+    const built = core.buildVoxelScene(broken);
+    // 浮点坐标被跳过；调色板下标非法时用占位灰渲染（计入 skipped + 警告）；越界体素照常渲染并警告
+    assert.equal(built.voxels.length, 3);
+    assert.equal(built.skipped, 2);
+    assert.ok(built.warnings.length >= 1);
+    assert.ok(built.warnings.some((w) => w.includes('超出')));
+  });
+
+  await test('partVoxels：XZ 平面件 row0=最大 z、col0=最小 x', async () => {
+    const part = {
+      plane: 'XZ',
+      cols: 3,
+      rows: 2,
+      origin: [5, 2, 9],
+      grid: [
+        [0, -1, 2],
+        [1, 1, -1],
+      ],
+    };
+    const voxels = core.partVoxels(part);
+    assert.equal(voxels.length, 4);
+    const topLeft = voxels.find((v) => v.idx === 0);
+    assert.deepEqual([topLeft.x, topLeft.y, topLeft.z], [5, 2, 9]);
+    const bottomLeft = voxels.find((v) => v.idx === 1);
+    assert.deepEqual([bottomLeft.x, bottomLeft.y, bottomLeft.z], [5, 2, 8]);
+    const topRight = voxels.find((v) => v.idx === 2);
+    assert.deepEqual([topRight.x, topRight.y, topRight.z], [7, 2, 9]);
+  });
+
+  await test('partVoxels：YROD 销件横向/纵向两种写法都支持', async () => {
+    const horizontal = core.partVoxels({
+      plane: 'YROD',
+      cols: 3,
+      rows: 1,
+      origin: [2, 0, 4],
+      grid: [[0, 1, 0]],
+    });
+    assert.deepEqual(
+      horizontal.map((v) => [v.x, v.y, v.z]),
+      [
+        [2, 0, 4],
+        [2, 1, 4],
+        [2, 2, 4],
+      ],
+    );
+    const vertical = core.partVoxels({
+      plane: 'YROD',
+      cols: 1,
+      rows: 3,
+      origin: [2, 0, 4],
+      grid: [[0], [1], [0]],
+    });
+    assert.deepEqual(vertical.map((v) => v.y), [0, 1, 2]);
+  });
+
+  await test('resolvePartPalette：局部下标（localPalette 计数吻合）', async () => {
+    const part = {
+      grid: [
+        [0, 1],
+        [2, -1],
+      ],
+      localPalette: [
+        { code: 'A1', hex: '#FFF4AC', count: 1 },
+        { code: 'E12', hex: '#D5C0C5', count: 1 },
+        { code: 'G18', hex: '#D087B1', count: 1 },
+      ],
+    };
+    const resolved = core.resolvePartPalette(part, samplePalette);
+    assert.equal(resolved.mode, 'local');
+    assert.equal(resolved.palette[1].hex, '#D5C0C5');
+  });
+
+  await test('resolvePartPalette：grid 下标超出局部表时退回全局调色板', async () => {
+    const part = {
+      grid: [[2, 2]],
+      localPalette: [{ code: 'E12', hex: '#D5C0C5', count: 2 }],
+    };
+    const resolved = core.resolvePartPalette(part, samplePalette);
+    assert.equal(resolved.mode, 'global');
+    assert.equal(resolved.palette[2].hex, '#D087B1');
+    assert.ok(resolved.warnings.length >= 1);
+  });
+
+  await test('resolvePartPalette：真实后端 localPalette[].p 全局下标映射', async () => {
+    // server/pipeline/parts_build.py 的真实结构：grid 存全局调色板下标，
+    // localPalette 按用量排序并带 p=全局下标。必须按 p 映射，不能按局部顺序。
+    const part = {
+      grid: [
+        [2, 5],
+        [5, -1],
+      ],
+      localPalette: [
+        { code: 'F10', hex: '#8A4526', symbol: 'A', count: 2, p: 5 },
+        { code: 'G17', hex: '#78524B', symbol: 'B', count: 1, p: 2 },
+      ],
+    };
+    const resolved = core.resolvePartPalette(part, samplePalette);
+    assert.equal(resolved.mode, 'global');
+    // 有 model palette 时直接用全局表；grid=5 应取 model palette[5]（不存在时用 p 表兜底）
+    const map = core.resolvePartPalette(
+      { ...part, localPalette: part.localPalette.filter((e) => e.p < 3) },
+      samplePalette,
+    );
+    assert.equal(map.mode, 'global');
+    assert.equal(map.palette[2].hex, '#D087B1');
+  });
+
+  await test('大模型（9216 体素）buildVoxelScene 不展开参数、不爆栈', async () => {
+    const W = 48;
+    const H = 48;
+    const D = 4;
+    const palette = [{ code: 'A1', hex: '#FFFFFF' }, { code: 'A2', hex: '#000000' }];
+    const voxels = [];
+    for (let y = 0; y < D; y += 1) {
+      for (let z = 0; z < H; z += 1) {
+        for (let x = 0; x < W; x += 1) voxels.push([x, y, z, (x + z) % 2]);
+      }
+    }
+    const big = core.buildVoxelScene({
+      size: { w: W, h: H, d: D },
+      palette,
+      voxels,
+      stats: { beads_total: voxels.length },
+    });
+    assert.equal(big.voxels.length, W * H * D);
+    assert.deepEqual(big.bounds.min, [0, 0, 0]);
+    assert.deepEqual(big.bounds.max, [W, H, D]);
+    // 再跑一次零件解析路径（explode 的大型零件）
+    const fakePart = {
+      id: 'BIG',
+      plane: 'XZ',
+      origin: [0, 0, H - 1],
+      cols: W,
+      rows: H,
+      grid: Array.from({ length: H }, (_, row) => Array.from({ length: W }, (_, col) => (row + col) % 2)),
+      localPalette: [
+        { code: 'A1', hex: '#FFFFFF', count: W * H / 2 },
+        { code: 'A2', hex: '#000000', count: W * H / 2 },
+      ],
+    };
+    const built = core.buildExplodeParts({ parts: [fakePart] }, { parts: [] }, null);
+    assert.equal(built[0].beads, W * H);
+  });
+
+  await test('resolvePartPalette：缺少调色板时安全降级', async () => {
+    const resolved = core.resolvePartPalette({ grid: [[0]] }, []);
+    assert.equal(resolved.mode, 'fallback');
+    assert.equal(resolved.palette.length, 0);
+  });
+
+  const partsDoc = {
+    version: 1,
+    parts: [
+      {
+        id: 'P01',
+        name: '前层 0（XZ）',
+        plane: 'XZ',
+        layer: 0,
+        qty: 1,
+        cols: 3,
+        rows: 2,
+        origin: [0, 0, 1],
+        grid: [
+          [0, 1, -1],
+          [1, -1, -1],
+        ],
+        localPalette: [
+          { code: 'A1', hex: '#FFF4AC', count: 1 },
+          { code: 'E12', hex: '#D5C0C5', count: 2 },
+        ],
+        assembleOrder: 1,
+      },
+      {
+        id: 'N1',
+        name: '贯穿销 1',
+        plane: 'YROD',
+        layer: null,
+        qty: 1,
+        cols: 2,
+        rows: 1,
+        origin: [1, 0, 0],
+        grid: [[0, 1]],
+        localPalette: [
+          { code: 'A1', hex: '#FFF4AC', count: 1 },
+          { code: 'E12', hex: '#D5C0C5', count: 1 },
+        ],
+        assembleOrder: 0,
+      },
+    ],
+    stats: { parts_total: 2, beads_total: 5 },
+  };
+  const explodedDoc = {
+    version: 1,
+    parts: [
+      { id: 'P01', kind: 'plate', offset: [0, -6, 0], order: 1 },
+      { id: 'N1', kind: 'pin', offset: [0, -2, 0], order: 0 },
+    ],
+    camera: { target: [2, 1, 1], distance: 30 },
+    assembly: [{ step: 1, text: '先穿销', parts: ['N1'] }],
+  };
+
+  await test('buildExplodeParts：每件体素数 / 偏移 / 装配顺序', async () => {
+    const parts = core.buildExplodeParts(partsDoc, explodedDoc, null);
+    assert.equal(parts.length, 2);
+    const plate = parts.find((p) => p.id === 'P01');
+    const pin = parts.find((p) => p.id === 'N1');
+    assert.equal(plate.beads, 3);
+    assert.equal(pin.beads, 2);
+    assert.equal(pin.kind, 'pin');
+    assert.deepEqual(plate.offset, [0, -6, 0]);
+    assert.deepEqual(pin.offset, [0, -2, 0]);
+    assert.equal(plate.order, 1);
+    assert.equal(pin.order, 0);
+  });
+
+  await test('explodeShift：滑杆系数只缩放显示位移', async () => {
+    assert.deepEqual(core.explodeShift(explodedDoc, 'P01', 1), [0, -6, 0]);
+    assert.deepEqual(core.explodeShift(explodedDoc, 'P01', 0.5), [0, -3, 0]);
+    assert.deepEqual(core.explodeShift(explodedDoc, 'P01', 0), [0, 0, 0]);
+    assert.deepEqual(core.explodeShift(explodedDoc, '缺失件', 1), [0, 0, 0]);
+  });
+
+  await test('dataOffsetToRender / explodedCamera：数据坐标→three 坐标', async () => {
+    assert.deepEqual(core.dataOffsetToRender([1, -9, 2]), [1, 2, -9]);
+    const cam = core.explodedCamera(explodedDoc);
+    assert.deepEqual(cam.target, [2, 1, 1]);
+    assert.equal(cam.distance, 30);
+  });
+
+  await test('checkPartsAssembly：颗数守恒 / 无重复 / 无越界', async () => {
+    const model = { size: { w: 3, h: 2, d: 2 }, stats: { beads_total: 5 }, voxels: new Array(5).fill([0, 0, 0, 0]) };
+    const check = core.checkPartsAssembly(partsDoc, model);
+    assert.equal(check.beads, 5);
+    assert.equal(check.matches, true);
+    assert.equal(check.duplicates.length, 0);
+    assert.equal(check.outside.length, 0);
+  });
+
+  await test('checkPartsAssembly：能发现重复占格与越界', async () => {
+    const dupDoc = {
+      parts: [
+        { plane: 'XZ', origin: [0, 0, 0], grid: [[0]] },
+        { plane: 'XZ', origin: [0, 0, 0], grid: [[0]] },
+      ],
+    };
+    const model = { size: { w: 1, h: 1, d: 1 }, stats: { beads_total: 1 } };
+    const check = core.checkPartsAssembly(dupDoc, model);
+    assert.equal(check.beads, 2);
+    assert.equal(check.duplicates.length, 1);
+    assert.equal(check.matches, false);
+  });
+
+  await test('三视图来源归一化 projectSources：sources 优先，旧项目 source 兜底', async () => {
+    const legacy = { source: { file: 'source.png', w: 512, h: 512 }, steps: {} };
+    assert.equal(core.projectSources(legacy).front.file, 'source.png');
+    assert.equal(core.projectSources(legacy).right, undefined);
+    const modern = {
+      source: { file: 'source_front.png', w: 512, h: 512 },
+      sources: {
+        front: { file: 'source_front.png', w: 512, h: 512 },
+        right: { file: 'source_right.png', w: 300, h: 512 },
+      },
+      steps: {},
+    };
+    const got = core.projectSources(modern);
+    assert.deepEqual(Object.keys(got).sort(), ['front', 'right']);
+    assert.equal(got.right.file, 'source_right.png');
+  });
+
+  await test('sourceModeHint：无图 / 单图 / 三视图 / 强制三视图缺失', async () => {
+    assert.equal(core.sourceModeHint(null, {}).intended, 'none');
+    const frontOnly = { sources: { front: { file: 'source_front.png' } } };
+    assert.equal(core.sourceModeHint(frontOnly, { views_mode: 'auto' }).intended, 'single');
+    assert.equal(core.sourceModeHint(frontOnly, { views_mode: 'single' }).intended, 'single');
+    assert.equal(core.sourceModeHint(frontOnly, { views_mode: 'three_view' }).intended, 'three_view_missing');
+    const withSide = {
+      sources: {
+        front: { file: 'source_front.png' },
+        right: { file: 'source_right.png' },
+      },
+    };
+    const hint = core.sourceModeHint(withSide, { views_mode: 'auto' });
+    assert.equal(hint.intended, 'three_view');
+    assert.deepEqual(hint.views, ['front', 'right']);
+    assert.equal(hint.hasSide, true);
+    assert.equal(core.sourceModeHint(withSide, { views_mode: 'single' }).intended, 'single');
+  });
+
+  await test('modelingInfo：归一化 model.modeling（缺省/three_view/single）', async () => {
+    assert.equal(core.modelingInfo({}), null);
+    assert.equal(core.modelingInfo({ modeling: { mode: 'bogus' } }), null);
+    const info = core.modelingInfo({
+      modeling: { mode: 'three_view', views: ['front', 'right', 'bad'], grid: { w: 27, h: 29, d: 7 } },
+    });
+    assert.equal(info.mode, 'three_view');
+    assert.deepEqual(info.views, ['front', 'right']);
+    assert.deepEqual(info.grid, { w: 27, h: 29, d: 7 });
+    const single = core.modelingInfo({ modeling: { mode: 'single', views: ['front'] } });
+    assert.equal(single.mode, 'single');
+    assert.equal(single.grid, null);
+  });
+
+  await test('modelingDisplayState：加载顺序状态机（不再误报旧版产物）', async () => {
+    const threeViewModel = {
+      modeling: { mode: 'three_view', views: ['front', 'right', 'top'], grid: { w: 24, h: 30, d: 10 } },
+    };
+    // 已拿到 model.modeling：任何加载状态都显示实际模式
+    assert.equal(
+      core.modelingDisplayState({ model: threeViewModel, modelLoad: 'idle', step1Done: true }).kind,
+      'actual',
+    );
+    assert.equal(
+      core.modelingDisplayState({ model: threeViewModel, modelLoad: 'loading', step1Done: true }).kind,
+      'actual',
+    );
+    // 步骤1 已完成、model 尚未加载：不能直接报「旧版产物」
+    assert.equal(core.modelingDisplayState({ model: null, modelLoad: 'loading', step1Done: true }).kind, 'loading');
+    assert.equal(core.modelingDisplayState({ model: null, modelLoad: 'idle', step1Done: true }).kind, 'unloaded');
+    // 模型已加载但没有 modeling 字段 → 才是旧版产物
+    const legacyModel = { voxels: [], stats: {} };
+    assert.equal(core.modelingDisplayState({ model: legacyModel, modelLoad: 'loaded', step1Done: true }).kind, 'legacy');
+    // 其他边界
+    assert.equal(core.modelingDisplayState({ model: null, modelLoad: 'error', step1Done: true }).kind, 'error');
+    assert.equal(core.modelingDisplayState({ model: null, modelLoad: 'loaded', step1Done: false }).kind, 'idle');
+  });
+
+  await test('DEFAULT_SETTINGS 包含三视图设置键（与 CONTRACT §3.2 一致）', async () => {
+    assert.equal(core.DEFAULT_SETTINGS.views_mode, 'auto');
+    assert.equal(core.DEFAULT_SETTINGS.right_flip, false);
+    assert.equal(core.DEFAULT_SETTINGS.top_flip, false);
+  });
+
+  await test('门禁：step2←step1，step3/4←step2，step1 需要正面原图', async () => {
+    const empty = { steps: { 1: { status: 'idle' }, 2: { status: 'idle' }, 3: { status: 'idle' }, 4: { status: 'idle' } } };
+    assert.equal(core.stepGate(empty, 1).ok, false);
+    assert.match(core.stepGate(empty, 1).reason, /正面原图/);
+    const withSource = { ...empty, source: { file: 'source.png' } };
+    assert.equal(core.stepGate(withSource, 1).ok, true);
+    // 只有 sources（新结构，无 meta.source）也能通过门禁
+    const modern = { ...empty, sources: { front: { file: 'source_front.png' }, right: { file: 'source_right.png' } } };
+    assert.equal(core.stepGate(modern, 1).ok, true);
+    assert.equal(core.stepGate(withSource, 2).ok, false);
+    assert.match(core.stepGate(withSource, 2).reason, /步骤 1/);
+    const step1Done = { ...withSource, steps: { ...withSource.steps, 1: { status: 'done' } } };
+    assert.equal(core.stepGate(step1Done, 2).ok, true);
+    assert.equal(core.stepGate(step1Done, 3).ok, false);
+    const step2Done = {
+      ...step1Done,
+      steps: { ...step1Done.steps, 2: { status: 'done' } },
+    };
+    assert.equal(core.stepGate(step2Done, 3).ok, true);
+    assert.equal(core.stepGate(step2Done, 4).ok, true);
+    assert.equal(core.runAllGate(empty).ok, false);
+    assert.equal(core.runAllGate(step2Done).ok, true);
+    assert.equal(core.firstIncompleteStep(step2Done), 3);
+    assert.deepEqual(core.doneDownstreamSteps(step2Done, 2), []);
+    assert.deepEqual(core.doneDownstreamSteps(step2Done, 1), [2]);
+    assert.deepEqual(core.doneDownstreamSteps(step1Done, 1), []);
+  });
+
+  await test('色号表解析：行/CSV/全角逗号/表头/重复/非法 HEX', async () => {
+    const parsed = core.parsePaletteText(
+      [
+        'code,hex',
+        'A1,#FFF4AC',
+        'A2, #F7C59F',
+        'B1，E8E3D9', // 全角逗号
+        'C1,#abc', // 3 位 hex → #AABBCC
+        'A1,#000000', // 重复 code
+        'D1,not-a-color', // 非法 hex
+        '# 注释行',
+        '',
+      ].join('\n'),
+    );
+    assert.equal(parsed.total, 4);
+    assert.deepEqual(parsed.colors[0], { code: 'A1', hex: '#FFF4AC' });
+    assert.deepEqual(parsed.colors[3], { code: 'C1', hex: '#AABBCC' });
+    assert.ok(parsed.warnings.some((w) => w.includes('重复')));
+    assert.ok(parsed.errors.some((e) => e.includes('HEX')));
+    const empty = core.parsePaletteText('随便写点什么');
+    assert.equal(empty.total, 0);
+    assert.ok(empty.errors.length > 0);
+  });
+
+  await test('normalizePalette / normalizeHex', async () => {
+    assert.equal(core.normalizeHex('abc'), '#AABBCC');
+    assert.equal(core.normalizeHex('#fff'), '#FFFFFF');
+    assert.equal(core.normalizeHex('xyz'), null);
+    const palette = core.normalizePalette({
+      name: '测试',
+      colors: [
+        { code: 'A1', hex: '#FFF4AC', rgb: [255, 244, 172] },
+        { code: '坏', hex: 'nope' },
+      ],
+    });
+    assert.equal(palette.name, '测试');
+    assert.equal(palette.colors.length, 1);
+  });
+
+  await test('产物路径 / 下载清单 / 缓存戳', async () => {
+    const meta = {
+      updated_at: '2026-11-14T20:00:00+08:00',
+      source: { file: 'source.png' },
+      steps: {
+        1: { status: 'done', finished_at: '2026-11-14T20:00:10+08:00', artifacts: { model: 'step1/model.json', front: 'step1/front.png', vox: 'step1/model.vox', stats: 'step1/stats.json' } },
+        2: { status: 'done', artifacts: { parts: 'step2/parts.json', exploded: 'step2/exploded.json', preview: 'step2/parts-preview.png' } },
+        3: { status: 'done', artifacts: { png: 'step3/parts-sheet.png', pdf: 'step3/parts-sheet.pdf', layout: 'step3/layout.json' } },
+        4: { status: 'done', artifacts: { png: 'step4/final-sheet.png', pdf: 'step4/final-sheet.pdf', legend: 'step4/legend.json', views: 'step4/views/' } },
+      },
+    };
+    const groups = core.downloadEntries(meta);
+    assert.equal(groups.length, 4);
+    assert.ok(groups[0].items.some((item) => item.path === 'step1/model.vox'));
+    assert.ok(!groups[3].items.some((item) => item.path.endsWith('views/')));
+    assert.equal(core.artifactBasename('step3/parts-sheet.pdf'), 'parts-sheet.pdf');
+    const url = core.artifactUrl('p 1/测试', 'step3/带 空格.png');
+    assert.ok(url.startsWith('/api/project/p%201%2F%E6%B5%8B%E8%AF%95/artifact/'));
+    assert.ok(url.includes('step3/%E5%B8%A6%20%E7%A9%BA%E6%A0%BC.png'));
+    assert.equal(core.artifactUrl('p1', '../etc/passwd'), '/api/project/p1/artifact/etc/passwd');
+    assert.ok(core.withCacheBust('/x.png', 'v1').endsWith('?v=v1'));
+    const stepUrl = core.stepArtifactUrl(meta, 'p1', 1, 'front');
+    assert.ok(stepUrl.startsWith('/api/project/p1/artifact/step1/front.png?v='));
+  });
+
+  await test('formatNumber / formatDuration', async () => {
+    assert.equal(core.formatNumber(2067), '2,067');
+    assert.equal(core.formatNumber(0), '0');
+    assert.equal(core.formatNumber('x'), '—');
+    assert.equal(core.formatDuration(940), '940 ms');
+    assert.equal(core.formatDuration(1832), '1.8 s');
+    assert.equal(core.formatDuration(null), '—');
+  });
+
+  /* ---------------------------------------------------------------- */
+  section('3/4 web/js/api.js × mock HTTP server（上传→四步→产物→下载）');
+
+  const api = apiModule.createApi(base);
+
+  let projectId = null;
+  await test('健康检查 / 能力探测 / 色号表', async () => {
+    const health = await api.health();
+    assert.equal(health.ok, true);
+    assert.equal(health.version, '0.1.0');
+    const caps = await api.capabilities();
+    assert.equal(caps.vengi.found, true);
+    assert.equal(caps.blender.found, false);
+    const palettes = await api.listPalettes();
+    assert.equal(palettes.palettes[0].id, 'mard291');
+    const palette = await api.getPalette();
+    assert.ok(palette.palette.colors.length >= 8);
+  });
+
+  await test('创建项目 → 读取 meta（默认 settings / 四步 idle）', async () => {
+    const projects = await api.listProjects();
+    assert.deepEqual(projects.projects, []);
+    const created = await api.createProject('角色 A');
+    projectId = created.project.id;
+    assert.ok(projectId);
+    assert.equal(created.project.name, '角色 A');
+    const fetched = await api.getProject(projectId);
+    assert.equal(fetched.project.settings.max_grid, 29);
+    assert.equal(fetched.project.settings.views_mode, 'auto');
+    assert.equal(fetched.project.settings.right_flip, false);
+    assert.equal(fetched.project.settings.top_flip, false);
+    assert.deepEqual(fetched.project.sources, {});
+    assert.equal(fetched.project.steps['1'].status, 'idle');
+    const list = await api.listProjects();
+    assert.equal(list.projects.length, 1);
+  });
+
+  await test('上传正面原图（role=front）→ sources.front / source / mode_hint=single', async () => {
+    const res = await api.uploadSource(projectId, '角色 原图.png', PNG_1X1.toString('base64'), { role: 'front' });
+    assert.equal(res.ok, true);
+    assert.equal(res.role, 'front');
+    assert.equal(res.source.file, 'source_front.png');
+    assert.equal(res.source.role, 'front');
+    assert.equal(res.source.w, 512);
+    assert.deepEqual(Object.keys(res.sources), ['front']);
+    assert.equal(res.mode_hint, 'single');
+    assert.deepEqual(res.views, ['front']);
+    assert.equal(res.project.source.file, 'source_front.png');
+    const meta = await api.getProject(projectId);
+    assert.equal(meta.project.sources.front.file, 'source_front.png');
+    assert.equal(meta.project.source.file, 'source_front.png');
+    // 预览 URL 直接可用
+    const thumb = await api.downloadArtifact(projectId, 'source_front.png');
+    assert.ok(thumb.size > 0);
+  });
+
+  await test('设置合并（含 views_mode/flip）/ 自定义色号表', async () => {
+    const settings = await api.updateSettings(projectId, { max_grid: 24, depth: 3, views_mode: 'auto', right_flip: false, top_flip: false });
+    assert.equal(settings.settings.max_grid, 24);
+    assert.equal(settings.settings.depth, 3);
+    assert.equal(settings.settings.views_mode, 'auto');
+    assert.equal(settings.settings.right_flip, false);
+    assert.equal(settings.settings.top_flip, false);
+    const palette = await api.updatePalette(projectId, '自定义色号表', [
+      { code: 'A1', hex: '#FFF4AC' },
+      { code: 'F4', hex: '#FF4B4B' },
+    ]);
+    assert.equal(palette.palette_used.custom, true);
+    assert.equal(palette.palette_used.count, 2);
+  });
+
+  await test('步骤门禁：未完成步骤 1 时运行步骤 2 会返回可读错误', async () => {
+    await assert.rejects(
+      () => api.runStep(projectId, 2),
+      (err) => {
+        assert.match(err.message, /步骤 1/);
+        return true;
+      },
+    );
+  });
+
+  await test('运行步骤 1 → 读取 model.json（整数格 / 颗数一致）', async () => {
+    const res = await api.runStep(projectId, 1);
+    assert.equal(res.ok, true);
+    assert.equal(res.step, 1);
+    assert.ok(res.artifacts.model);
+    const modelRes = await api.getModel(projectId);
+    const model = modelRes.model;
+    assert.ok(model.voxels.length > 0);
+    assert.equal(model.stats.beads_total, model.voxels.length);
+    for (const voxel of model.voxels) {
+      assert.equal(Number.isInteger(voxel[0]), true);
+      assert.equal(Number.isInteger(voxel[1]), true);
+      assert.equal(Number.isInteger(voxel[2]), true);
+      assert.ok(voxel[0] < model.size.w && voxel[1] < model.size.d && voxel[2] < model.size.h);
+    }
+    // 用前端纯函数复算渲染数据
+    const built = core.buildVoxelScene(model);
+    assert.equal(built.voxels.length, model.stats.beads_total);
+    // 单图模式标注
+    assert.equal(model.modeling.mode, 'single');
+    assert.deepEqual(model.modeling.views, ['front']);
+    const info = core.modelingInfo(model);
+    assert.equal(info.mode, 'single');
+  });
+
+  await test('上传右视图 → mode_hint=three_view / sources 更新 / 步骤状态被清空', async () => {
+    const res = await api.uploadSource(projectId, '右视图.png', PNG_1X1.toString('base64'), { role: 'right' });
+    assert.equal(res.ok, true);
+    assert.equal(res.role, 'right');
+    assert.ok(res.sources.front && res.sources.right);
+    assert.equal(res.sources.right.file, 'source_right.png');
+    assert.equal(res.mode_hint, 'three_view');
+    assert.deepEqual(res.views, ['front', 'right']);
+    // 服务端清空步骤状态
+    for (const n of [1, 2, 3, 4]) assert.equal(res.project.steps[String(n)].status, 'idle');
+    assert.equal(res.project.sources.right.w, 512);
+    const meta = await api.getProject(projectId);
+    for (const n of [1, 2, 3, 4]) assert.equal(meta.project.steps[String(n)].status, 'idle');
+    await assert.rejects(() => api.getModel(projectId), (err) => /步骤 1/.test(err.message));
+    const rightThumb = await api.downloadArtifact(projectId, 'source_right.png');
+    assert.ok(rightThumb.size > 0);
+  });
+
+  await test('上传俯视图 / 删除右视图 / 删除后 sources 与 mode_hint 正确', async () => {
+    let res = await api.uploadSource(projectId, '俯视图.png', PNG_1X1.toString('base64'), { role: 'top' });
+    assert.equal(res.mode_hint, 'three_view');
+    assert.deepEqual(res.views, ['front', 'right', 'top']);
+    res = await api.removeSource(projectId, 'right');
+    assert.equal(res.ok, true);
+    assert.equal(res.removed, 'right');
+    assert.deepEqual(Object.keys(res.sources).sort(), ['front', 'top']);
+    const meta = await api.getProject(projectId);
+    assert.equal(meta.project.sources.right, undefined);
+    assert.equal(meta.project.sources.top.file, 'source_top.png');
+    for (const n of [1, 2, 3, 4]) assert.equal(meta.project.steps[String(n)].status, 'idle');
+    // 重新补回右视图，供后续三视图步骤1 使用
+    res = await api.uploadSource(projectId, '右视图.png', PNG_1X1.toString('base64'), { role: 'right' });
+    assert.equal(res.mode_hint, 'three_view');
+  });
+
+  await test('三视图步骤1 → model.modeling.mode=three_view 且 views 正确', async () => {
+    const run = await api.runStep(projectId, 1);
+    assert.equal(run.ok, true);
+    const model = (await api.getModel(projectId)).model;
+    assert.equal(model.modeling.mode, 'three_view');
+    assert.deepEqual(model.modeling.views, ['front', 'right', 'top']);
+    assert.deepEqual(model.source.views, {
+      front: 'source_front.png',
+      right: 'source_right.png',
+      top: 'source_top.png',
+    });
+    const info = core.modelingInfo(model);
+    assert.equal(info.mode, 'three_view');
+    const hint = core.sourceModeHint(
+      (await api.getProject(projectId)).project,
+      (await api.getProject(projectId)).project.settings,
+    );
+    assert.equal(hint.intended, 'three_view');
+  });
+
+  await test('views_mode=single 强制单图 → model.modeling.mode=single（有右/俯视也回退）', async () => {
+    await api.updateSettings(projectId, { views_mode: 'single' });
+    const run = await api.runStep(projectId, 1);
+    assert.equal(run.ok, true);
+    const model = (await api.getModel(projectId)).model;
+    assert.equal(model.modeling.mode, 'single');
+    assert.deepEqual(model.modeling.views, ['front']);
+  });
+
+  await test('views_mode 恢复 auto → 重跑步骤1 回到 three_view（供后续步骤）', async () => {
+    await api.updateSettings(projectId, { views_mode: 'auto' });
+    const run = await api.runStep(projectId, 1);
+    assert.equal(run.ok, true);
+    const model = (await api.getModel(projectId)).model;
+    assert.equal(model.modeling.mode, 'three_view');
+  });
+
+  await test('运行步骤 2 → parts/exploded 数据可用且守恒', async () => {
+    const res = await api.runStep(projectId, 2);
+    assert.equal(res.ok, true);
+    const { parts, exploded } = await api.getParts(projectId);
+    assert.ok(parts.parts.length >= 2);
+    assert.ok(exploded.parts.length === parts.parts.length);
+    const model = (await api.getModel(projectId)).model;
+    const check = core.checkPartsAssembly(parts, model);
+    assert.equal(check.matches, true);
+    assert.equal(check.duplicates.length, 0);
+    assert.equal(check.outside.length, 0);
+    const built = core.buildExplodeParts(parts, exploded, model);
+    assert.equal(built.reduce((sum, p) => sum + p.beads, 0), model.stats.beads_total);
+    assert.ok(built.every((p) => p.offset.length === 3));
+  });
+
+  await test('运行步骤 3 / 4 → layout.json、legend.json、PNG/PDF 产物', async () => {
+    const step3 = await api.runStep(projectId, 3);
+    assert.equal(step3.ok, true);
+    const layoutText = await api.getArtifactText(projectId, 'step3/layout.json');
+    const layout = JSON.parse(layoutText);
+    assert.equal(layout.pages, 1);
+    assert.equal(layout.paper.name, 'A3');
+    assert.ok(layout.pieces.length >= 2);
+
+    const step4 = await api.runStep(projectId, 4);
+    assert.equal(step4.ok, true);
+    const legend = JSON.parse(await api.getArtifactText(projectId, 'step4/legend.json'));
+    assert.equal(legend.checks.geometry_verified, true);
+    assert.ok(legend.symbols.length >= 1);
+    assert.equal(legend.total, layout.pieces.length > 0 ? legend.total : 0);
+    const model = (await api.getModel(projectId)).model;
+    assert.equal(legend.total, model.stats.beads_total);
+
+    const png = await api.downloadArtifact(projectId, 'step4/final-sheet.png');
+    assert.ok(png.size > 0);
+    const pdf = await api.downloadArtifact(projectId, 'step3/parts-sheet.pdf');
+    assert.ok(pdf.size > 0);
+    const meta = await api.getProject(projectId);
+    assert.equal(meta.project.steps['4'].status, 'done');
+    for (const n of [1, 2, 3, 4]) assert.equal(meta.project.steps[String(n)].status, 'done');
+    const entries = core.downloadEntries(meta.project);
+    assert.equal(entries.length, 4);
+  });
+
+  await test('再次运行全部 → 4 步全部成功、stopped_at 为空', async () => {
+    const res = await api.runAll(projectId);
+    assert.equal(res.stopped_at, null);
+    assert.equal(res.steps.length, 4);
+    assert.ok(res.steps.every((s) => s.ok === true));
+    assert.ok(res.steps.every((s) => typeof s.duration_ms === 'number'));
+  });
+
+  await test('错误 / 404 处理：缺少产物、未知项目', async () => {
+    await assert.rejects(
+      () => api.downloadArtifact(projectId, 'step1/不存在.png'),
+      (err) => {
+        assert.ok(err.message.includes('产物') || err.message.includes('404'));
+        return true;
+      },
+    );
+    await assert.rejects(
+      () => api.getProject('不存在项目'),
+      (err) => {
+        assert.match(err.message, /项目不存在/);
+        return true;
+      },
+    );
+  });
+
+  await test('run-all 在没有原图时停在步骤 1（失败可读）', async () => {
+    const second = await api.createProject('没有原图的项目');
+    const res = await api.runAll(second.project.id);
+    assert.equal(res.stopped_at, 1);
+    assert.equal(res.steps[0].ok, false);
+    assert.match(res.steps[0].error, /正面原图/);
+    const meta = (await api.getProject(second.project.id)).project;
+    assert.equal(core.stepGate(meta, 1).ok, false);
+    assert.match(core.stepGate(meta, 1).reason, /正面原图/);
+    await assert.rejects(
+      () => api.getModel(second.project.id),
+      (err) => {
+        assert.match(err.message, /步骤 1/);
+        return true;
+      },
+    );
+  });
+
+  /* ---------------------------------------------------------------- */
+  section('4/4 契约样本 × 前端渲染数据端到端（mock server 的 model/parts）');
+
+  const realProject = mockState.projects.get(projectId);
+  const realModel = JSON.parse(mockState.files.get(`${projectId}:step1/model.json`).toString('utf8'));
+  const realParts = JSON.parse(mockState.files.get(`${projectId}:step2/parts.json`).toString('utf8'));
+  const realExploded = JSON.parse(mockState.files.get(`${projectId}:step2/exploded.json`).toString('utf8'));
+
+  await test('mock model 与契约字段一致（size/axis/grid/palette/voxels/front/stats）', async () => {
+    assert.equal(realProject.steps['1'].status, 'done');
+    assert.deepEqual(Object.keys(realModel).sort(), [
+      'axis',
+      'front',
+      'grid',
+      'modeling',
+      'palette',
+      'size',
+      'source',
+      'stats',
+      'version',
+      'voxels',
+      'warnings',
+    ]);
+    assert.equal(realModel.modeling.mode, 'three_view');
+    assert.ok(Array.isArray(realModel.modeling.views));
+    assert.equal(realModel.stats.beads_total, realModel.voxels.length);
+    assert.equal(realModel.front.length, realModel.size.h);
+    assert.equal(realModel.front[0].length, realModel.size.w);
+    assert.equal(realModel.grid.mode, 'relief');
+    for (const voxel of realModel.voxels) {
+      assert.ok(voxel[3] >= 0 && voxel[3] < realModel.palette.length);
+    }
+  });
+
+  await test('前端渲染数据：体素 InstancedMesh 数据与零件分组一致', async () => {
+    const voxelScene = core.buildVoxelScene(realModel);
+    assert.equal(voxelScene.voxels.length, realModel.stats.beads_total);
+    assert.ok(voxelScene.bounds.min.every((v, i) => v <= voxelScene.bounds.max[i]));
+
+    const built = core.buildExplodeParts(realParts, realExploded, realModel);
+    assert.equal(built.length, realParts.parts.length);
+    const totalBeads = built.reduce((sum, part) => sum + part.beads, 0);
+    assert.equal(totalBeads, realModel.stats.beads_total);
+    for (const part of built) {
+      assert.ok(['local', 'global', 'fallback'].includes(part.paletteMode));
+      assert.ok(part.voxels.length === part.beads);
+      if (part.paletteMode === 'local') {
+        assert.ok(part.palette.length >= Math.max(...part.voxels.map((v) => v.idx)) + 1);
+      }
+    }
+    const pin = built.find((part) => part.kind === 'pin');
+    assert.ok(pin, '应有贯穿销零件');
+    assert.equal(pin.beads, realModel.size.d);
+    // 爆炸滑杆 0 时各件偏移归零
+    for (const part of built) {
+      assert.deepEqual(core.explodeShift(realExploded, part.id, 0), [0, 0, 0]);
+      const half = core.explodeShift(realExploded, part.id, 0.5);
+      const full = core.explodeShift(realExploded, part.id, 1);
+      assert.deepEqual(
+        half.map((v, i) => (full[i] === 0 ? 0 : v)),
+        full.map((v) => v / 2),
+      );
+    }
+  });
+
+  await test('mock 样本的下载菜单包含四步产物且不含目录项', async () => {
+    const meta = (await api.getProject(projectId)).project;
+    const groups = core.downloadEntries(meta);
+    assert.equal(groups.length, 4);
+    const allPaths = groups.flatMap((group) => group.items.map((item) => item.path));
+    assert.ok(allPaths.includes('step1/model.vox'));
+    assert.ok(allPaths.includes('step3/parts-sheet.pdf'));
+    assert.ok(allPaths.includes('step4/final-sheet.pdf'));
+    // 真实后端 step4 会提供 view_files.{front,right,top,iso,exploded}
+    assert.ok(allPaths.includes('step4/views/front.png'));
+    assert.ok(allPaths.includes('step4/views/exploded.png'));
+    assert.equal(allPaths.filter((p) => p.startsWith('step4/views/')).length, 5);
+    assert.ok(!allPaths.some((p) => p.endsWith('/')));
+  });
+
+  /* ---------------------------------------------------------------- */
+  server.close();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  console.log(`\n${'─'.repeat(64)}`);
+  if (failures.length === 0) {
+    console.log(`\x1b[32m全部通过：${passed} 项检查\x1b[0m`);
+    console.log('命令：node scripts/test_web.mjs');
+  } else {
+    console.log(`\x1b[31m失败 ${failures.length} 项 / 通过 ${passed} 项\x1b[0m`);
+    for (const failure of failures) {
+      console.log(`  ✗ ${failure.name}`);
+      console.log(`    ${failure.err && failure.err.stack ? failure.err.stack.split('\n').slice(0, 4).join('\n    ') : failure.err}`);
+    }
+    process.exitCode = 1;
+  }
+}
+
+main().catch((err) => {
+  console.error('测试运行器异常：', err);
+  process.exitCode = 1;
+});

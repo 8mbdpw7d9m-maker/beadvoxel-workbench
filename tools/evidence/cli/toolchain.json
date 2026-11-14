@@ -1,0 +1,50 @@
+{
+ "collected_at": "2026-11-14T19:30:26+0800",
+ "platform": {
+  "machine": "arm64",
+  "system": "Darwin",
+  "release": "25.6.0"
+ },
+ "vengi": {
+  "homepage": "https://github.com/vengi-voxel/vengi",
+  "releases": "https://github.com/vengi-voxel/vengi/releases/tag/v0.6.0",
+  "license": "MIT (LICENSE at repo tag v0.6.0)",
+  "release_tag": "v0.6.0",
+  "release_published": "2026-09-19T05:21:42Z",
+  "asset_url": "https://github.com/vengi-voxel/vengi/releases/download/v0.6.0/mac-voxconvert.zip",
+  "download": {
+   "path": ".cache/downloads/mac-voxconvert-v0.6.0.zip",
+   "size": 4289575,
+   "sha256": "895b1abe57f8fb9bd2125778c4eb3c38068e0d1905e14aba7803e6d1336d83c0"
+  },
+  "binary": {
+   "path": "tools/vengi/voxconvert/vengi-voxconvert.app/Contents/MacOS/vengi-voxconvert",
+   "size": 7006320,
+   "sha256": "fa360c838b19d7812ab3b76eb852d202b7b5a24ef8ccf4db7fd5a0ebc2674908",
+   "file": "Mach-O 64-bit executable arm64"
+  },
+  "version_output": "voxconvert 0.6.0.0 (git commit e8d0947 - Sat Sep 19 07:20:18 2026 +0200)",
+  "bundled_lua_scripts": 76,
+  "install_script": "tools/install_vengi.sh"
+ },
+ "blender": {
+  "homepage": "https://www.blender.org/",
+  "download_page": "https://download.blender.org/release/Blender4.5/",
+  "asset_url": "https://download.blender.org/release/Blender4.5/blender-4.5.9-macos-arm64.dmg",
+  "license": "GPL-2.0-or-later",
+  "download": {
+   "path": ".cache/downloads/blender-4.5.9-macos-arm64.dmg",
+   "size": 308250229,
+   "sha256": "e3a3d7aac381fb4e4d05197f99cd8899484d7e8bc4497c134066e6733f372238"
+  },
+  "official_sha256_list": "e3a3d7aac381fb4e4d05197f99cd8899484d7e8bc4497c134066e6733f372238  blender-4.5.9-macos-arm64.dmg\n00c8a433504291374bfa045c0c2d708a779f8abc8400b4718fdd11c117486fa4  blender-4.5.9-macos-x64.dmg\ndcdc3eca6c9825bb35a8033b689c053f3cb5a9b0cd2a61b2eac2a49436b4ad3d  blender-4.5.9-linux-x64.tar.xz\n65d9fd64fa58d5ec25a2e315cac68ba7d3584d4c8c2757947e993c47f2fa085f  blender-4.5.9-windows-x64.msi\n7c9a78a9969388e039ac862dce34b7395c241831c1c710addae5985df4d31d7f  blender-4.5.9-windows-x64.msix\n41da973b9bf95bb312cbeff4d1982feb13259b43c821686b9bafea4dfe5477cf  blender-4.5.9-windows-x64.zip\n7f40cc36144000e84d56386b95407a31822598b009bef251e5203c99f6209a00  blender-4.5.9-windows-arm64.msi\n790f50911c9422f65f7b399a56300c03a82550f7cee5f11b2f01199daaffb4c8  blender-4.5.9-windows-arm64.msix\n1415f53f483a8d9040f459ab8c3a330c4523ef8f76f5f2db5a95fb2d5be54d4d  blender-4.5.9-windows-arm64.zip",
+  "binary": {
+   "path": "tools/blender/Blender.app/Contents/MacOS/Blender",
+   "size": 174645472,
+   "sha256": "2a6bfc6b4a729b7ca4e78ddd57437511656da01a33c691c14f47d64196a04d1e",
+   "file": "Mach-O 64-bit executable arm64"
+  },
+  "version_output": "Blender 4.5.9 LTS (hash 8bf95cbd38d1 built 2026-04-21 01:30:46)",
+  "install_script": "tools/install_blender.sh"
+ }
+}

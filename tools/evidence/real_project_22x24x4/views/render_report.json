@@ -1,0 +1,69 @@
+{
+ "ok": true,
+ "blender_version": "4.5.9 LTS",
+ "engine_requested": "EEVEE",
+ "engine_used": "BLENDER_EEVEE_NEXT",
+ "views": {
+  "front": {
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/real_project_22x24x4/views/front.png",
+   "width": 835,
+   "height": 907,
+   "ms": 3406,
+   "voxels": 601
+  },
+  "right": {
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/real_project_22x24x4/views/right.png",
+   "width": 187,
+   "height": 907,
+   "ms": 62,
+   "voxels": 601
+  },
+  "top": {
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/real_project_22x24x4/views/top.png",
+   "width": 835,
+   "height": 187,
+   "ms": 46,
+   "voxels": 601
+  },
+  "iso": {
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/real_project_22x24x4/views/iso.png",
+   "width": 654,
+   "height": 827,
+   "ms": 61,
+   "voxels": 601
+  },
+  "exploded": {
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/real_project_22x24x4/views/exploded.png",
+   "width": 954,
+   "height": 876,
+   "ms": 75,
+   "voxels": 601
+  }
+ },
+ "warnings": [],
+ "errors": [],
+ "parts_color_mapping": {
+  "grid_value_semantics": "model.palette index (globally, -1=empty)",
+  "fallback_parts_localpalette": [],
+  "out_of_range_cells": [],
+  "cells_total": 601,
+  "vs_model_color_mismatch": {
+   "N1": {
+    "mismatch": 1,
+    "cells": 4,
+    "plane": "YROD",
+    "note": "YROD 销件颜色来自被挖孔层主色，允许与 model 对应格不同"
+   },
+   "N2": {
+    "mismatch": 1,
+    "cells": 4,
+    "plane": "YROD",
+    "note": "YROD 销件颜色来自被挖孔层主色，允许与 model 对应格不同"
+   }
+  },
+  "model_palette_colors": 20
+ },
+ "faces": 858,
+ "voxels": 601,
+ "duration_ms": 3788
+}

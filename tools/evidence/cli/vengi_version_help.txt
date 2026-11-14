@@ -1,0 +1,52 @@
+## vengi --version
+$ /Users/bytedance/Documents/deepseek-harness/hobby/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/MacOS/vengi-voxconvert --version
+2026-11-14 19:29:59.458 vengi-voxconvert[81271:4579149] ERROR: Failed to mkdir /Users/bytedance/Library/Application Support/vengi: Operation not permitted
+2026-11-14 19:29:59.459 vengi-voxconvert[81271:4579149] ERROR: Failed to mkdir /Users/bytedance/Library/Application Support/vengi/voxconvert: No such file or directory
+2026-11-14 19:29:59.459 vengi-voxconvert[81271:4579149] ERROR: Could not create home dir at: /Users/bytedance/Library/Application Support/vengi/voxconvert/
+2026-11-14 19:29:59.459 vengi-voxconvert[81271:4579149] WARNING: Failed to initialize the filesystem
+2026-11-14 19:29:59.461 vengi-voxconvert[81271:4579149] ERROR: [31mFailed to mkdir /Users/bytedance/Library/Application Support/vengi: Operation not permitted[00m
+2026-11-14 19:29:59.461 vengi-voxconvert[81271:4579149] ERROR: [31mFailed to mkdir /Users/bytedance/Library/Application Support/vengi/voxconvert: No such file or directory[00m
+2026-11-14 19:29:59.461 vengi-voxconvert[81271:4579149] [32mvoxconvert 0.6.0.0[00m
+exit=0
+
+## vengi --help (head)
+ERROR: Failed to mkdir /Users/bytedance/Library/Application Support/vengi: Operation not permitted
+ERROR: Failed to mkdir /Users/bytedance/Library/Application Support/vengi/voxconvert: No such file or directory
+ERROR: Could not create home dir at: /Users/bytedance/Library/Application Support/vengi/voxconvert/
+WARNING: Failed to initialize the filesystem
+ERROR: Failed to mkdir /Users/bytedance/Library/Application Support/vengi: Operation not permitted
+ERROR: Failed to mkdir /Users/bytedance/Library/Application Support/vengi/voxconvert: No such file or directory
+Version 0.6.0.0
+Git commit e8d0947 - Sat Sep 19 07:20:18 2026 +0200
+Usage: vengi-voxconvert [--help] [--version] [-set configvar value] [-commandname] 
+------------
+--trace                - Change log level to trace 
+--debug                - Change log level to debug 
+--info                 - Change log level to info 
+--warn                 - Change log level to warn 
+--error                - Change log level to error 
+--language             - Set the application language 
+--jsonconfig           - Print the cvars in json format 
+--version         | -v - Print the version and quit 
+--help            | -h - Print this help and quit 
+--completion           - Generate completion for bash, zsh and powershell 
+--loglevel        | -l - Change log level from 1 (trace) to 6 (only critical) 
+--crop                 - Reduce the models to their real voxel sizes 
+--json                 - Print the scene graph of the input file as json. Comma separated values to control the detail level: default, all, palette, meshdetails, nodedetails, children, palettematerials, animations  (default: default)
+--image                - Print the scene graph of the input file as image to the console 
+--isometric            - Create an isometric thumbnail of the input file when --image is used 
+--export-models        - Export all the models of a scene into single files 
+--export-palette       - Export the palette data into the given output file format 
+--filter               - Model filter. For example '1-4,6' 
+--filter-property      - Model filter by property. For example 'name:foo' 
+--force           | -f - Overwrite existing files 
+--input           | -i - Allow to specify input files 
+--wildcard        | -w - Allow to specify input file filter if --input is a directory 
+--merge           | -m - Merge models into one volume 
+--mirror               - Mirror by the given axis (x, y or z) 
+--output          | -o - Allow to specify the output file 
+--rotate               - Rotate by 90 degree at the given axis (x, y or z), specify e.g. x:180 to rotate around x by 180 degree. 
+--resize               - Resize the volume by the given x (right), y (up) and z (back) values 
+--scale           | -s - Scale model to 50% of its original size 
+--script               - Apply the given lua script to the output volume 
+--scriptcolor          - Set the palette index that is given to the color script parameters of the main function  (default: 1)

@@ -1,0 +1,77 @@
+# voxconvert 0.6.0.0 格式转换实测（源: model_lua.vox 8x6x4 / 72 体素 / 3 色，2026-11-14）
+
+## $ vengi-voxconvert --force --input model_lua.vox --output model.vox
+Saved file for format 'MagicaVoxel' (ext: 'vox') (1ms)
+Wrote output file /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/formats/model.vox
+outputs: {'model.vox': 24010}
+exit=0
+
+## $ vengi-voxconvert --force --input model_lua.vox --output model.qb
+Saved file for format 'Qubicle Binary' (ext: 'qb') (0ms)
+Wrote output file /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/formats/model.qb
+outputs: {'model.qb': 533}
+exit=0
+
+## $ vengi-voxconvert --force --input model_lua.vox --output model.qbt
+Saved file for format 'Qubicle Binary Tree' (ext: 'qbt') (1ms)
+Wrote output file /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/formats/model.qbt
+outputs: {'model.qbt': 1214}
+exit=0
+
+## $ vengi-voxconvert --force --input model_lua.vox --output model.vengi
+Saved file for format 'Vengi' (ext: 'vengi') (1ms)
+Wrote output file /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/formats/model.vengi
+outputs: {'model.vengi': 1983}
+exit=0
+
+## $ vengi-voxconvert --force --input model_lua.vox --output model.obj
+Saved file for format 'Wavefront Object' (ext: 'obj') (2ms)
+Wrote output file /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/formats/model.obj
+outputs: {'model.obj': 24705}
+exit=0
+
+## $ vengi-voxconvert --force --input model_lua.vox --output model.gltf
+Saved file for format 'GL Transmission Format' (ext: 'gltf') (2ms)
+Wrote output file /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/formats/model.gltf
+outputs: {'model.gltf': 76254}
+exit=0
+
+## $ vengi-voxconvert --force --input model_lua.vox --output model.glb
+Saved file for format 'GL Transmission Format' (ext: 'glb') (2ms)
+Wrote output file /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/formats/model.glb
+outputs: {'model.glb': 89888}
+exit=0
+
+## $ vengi-voxconvert --force --input model_lua.vox --output model.ply
+Saved file for format 'Polygon File Format' (ext: 'ply') (2ms)
+Wrote output file /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/formats/model.ply
+outputs: {'model.ply': 19450}
+exit=0
+
+## $ vengi-voxconvert --force --input model_lua.vox --output model.stl
+Saved file for format 'Standard Triangle Language' (ext: 'stl') (1ms)
+Wrote output file /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/formats/model.stl
+outputs: {'model.stl': 7184}
+exit=0
+
+## $ vengi-voxconvert --force --input model_lua.vox --output model.png
+Saved file for format 'Portable Network Graphics' (ext: 'png') (1ms)
+Wrote output file /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/formats/model.png
+outputs: {}
+exit=0
+
+## $ vengi-voxconvert --force --input model_lua.vox --output model.fbx
+Saved file for format 'FBX' (ext: 'fbx') (1ms)
+Wrote output file /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/formats/model.fbx
+outputs: {'model.fbx': 17712}
+exit=0
+
+## .qb -> .vox 回读
+Wrote output file /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/formats/from_qb.vox
+## .gltf -> .vox 回读（mesh 重新体素化）
+Wrote output file /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/formats/from_gltf.vox
+
+## 补充：.png 目标的实际产物（voxconvert 的 PNG 体素格式 = 按深度层切片，不是单张预览）
+model-<UUID>-0.png .. model-<UUID>-3.png   尺寸 8x6（W×H），每层一张 RGBA
+model15570346185490662521.png / model_palette.png   256x1 调色板图
+（因此 `--output model.png` 命令返回 0，但不会生成名为 model.png 的单文件）

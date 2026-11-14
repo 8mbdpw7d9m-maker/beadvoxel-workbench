@@ -1,0 +1,16 @@
+[install_blender] version=4.5.9 arch=macos-arm64
+[install_blender] url=https://download.blender.org/release/Blender4.5/blender-4.5.9-macos-arm64.dmg
+[install_blender] sha256: e3a3d7aac381fb4e4d05197f99cd8899484d7e8bc4497c134066e6733f372238  (/Users/bytedance/Documents/deepseek-harness/hobby/.cache/downloads/blender-4.5.9-macos-arm64.dmg)
+[install_blender] sha256 与官方清单一致: e3a3d7aac381fb4e4d05197f99cd8899484d7e8bc4497c134066e6733f372238
+预计CRC32 $2B0A56C9
+/dev/disk4          	GUID_partition_scheme          	
+/dev/disk4s1        	Apple_HFS                      	/Users/bytedance/Documents/deepseek-harness/hobby/.cache/blender-mnt
+[install_blender] copying /Users/bytedance/Documents/deepseek-harness/hobby/.cache/blender-mnt/Blender.app -> /Users/bytedance/Documents/deepseek-harness/hobby/tools/blender/
+[install_blender] verify:
+Blender 4.5.9 LTS (hash 8bf95cbd38d1 built 2026-04-21 01:30:46)
+Blender 4.5.9 LTS
+	build date: 2026-04-21
+	build time: 01:30:46
+	build commit date: 2026-04-20
+[install_blender] done. bin=/Users/bytedance/Documents/deepseek-harness/hobby/tools/blender/Blender.app/Contents/MacOS/Blender
+blender_install_exit=0

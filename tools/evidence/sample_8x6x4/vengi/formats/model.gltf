@@ -1,0 +1,3738 @@
+{
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5126,
+      "type": "VEC3",
+      "count": 284,
+      "min": [0, 0, 0],
+      "max": [8, 6, 4]
+    },
+    {
+      "bufferView": 1,
+      "componentType": 5126,
+      "type": "VEC4",
+      "byteOffset": 12,
+      "count": 284
+    },
+    {
+      "bufferView": 2,
+      "componentType": 5126,
+      "type": "VEC2",
+      "byteOffset": 28,
+      "count": 284
+    },
+    {
+      "bufferView": 3,
+      "componentType": 5125,
+      "type": "SCALAR",
+      "count": 366
+    },
+    {
+      "bufferView": 4,
+      "componentType": 5125,
+      "type": "SCALAR",
+      "count": 36
+    },
+    {
+      "bufferView": 5,
+      "componentType": 5125,
+      "type": "SCALAR",
+      "count": 24
+    }
+  ],
+  "asset": {
+    "generator": "vengi 0.6.0.0",
+    "version": "2.0"
+  },
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteLength": 10224,
+      "byteStride": 36
+    },
+    {
+      "buffer": 0,
+      "byteLength": 10224,
+      "byteStride": 36
+    },
+    {
+      "buffer": 0,
+      "byteLength": 10224,
+      "byteStride": 36
+    },
+    {
+      "buffer": 0,
+      "byteLength": 1464,
+      "byteOffset": 11928
+    },
+    {
+      "buffer": 0,
+      "byteLength": 144,
+      "byteOffset": 13392
+    },
+    {
+      "buffer": 0,
+      "byteLength": 96,
+      "byteOffset": 13536
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "model.bin",
+      "byteLength": 13632
+    }
+  ],
+  "images": [
+    {
+      "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAABCAYAAAAxWXB3AAADg0lEQVQ4jX3F6U+bBQDA4V9poWnacZb7mgVWBkg4N4IOCSPTEZQESVxUMlSi0w+4hBmymSUe24xTZ2YiSjaT6QwRGBMGKug4HDAYCOMojrOAbWG0pW/XFmgtrP4HPl8e0XTvgMd0+k2qnq9l+JCCHb2Zk19+zOWKKnrbWslMz+bhsha53UPcV6e4dqWOjNpJ7idYSFmVE3epkonuLgaXZ0kuKSNXr6dxfAxleCSqxX9YdjtJ+fRDOs+dR+d2Uub24pJkh0KJmGMvFNHf0oqk8Cg5DiPfjE9RoZ9HiM9HK9tm3GQkJiSA/Vt26h1Ozit3qda7SPNXkBToh2nXRfHBDGrahilIjEUdHUHweBO7EaksImNdr+e6bpsvSvO5cW+M10qKaOke4AmvR+SmJVG3IsVv/R6F6UnU9vxFUUY8E3NzHH22hB9/6aSmMBJx5EGME/UQlsfQ9AIGk5Gs0Mec/l2g4dy7fP7d9+So5Ky6gyhW2TCYbWgsW0ytKTh7vACzdzRNzTfISozEJ0DFyOBtcuPt5Kk3mVyTo9gjxWz3IU0diM6VhXa2k9SEYPwUbi40Sigvr2DvHh1L051ERwQh87Rh3Y5i3vYUfYMjqNOPMTVnxOvxOibjOqkJLoY1G0SEBbCwss0np/biqwCJzBut6Rk0mlukpbsYGgshXGXh5k8W1ClxWB2LpCYV09Lcg3HDhr9Sgk2Q83R+BtK4ZUSuBOKj0/j5WgehOWvIY9X0f/sAp9SKn6+S/COlCPPrXLHdoSD5MLONf2BWB3PhlRPcaeqkzzhLuFWE9oCK14P2c0Y3jWxmgVCPFMFsIn9fBq058bztE0XX15fJf+8MvaNjRGjGsXpEPHeiip6GBqqqa5js+BVBLCUyNZNbS3pmf7iIyDcWe+YRMrWj2MwGXNkl5OhHEPmHIjpQylRzHX5pBThGf2PSJ4SzL72MRvCwKPJi8a0sJMFP4nJs4Dz8EfKZHk6+WondMElHw3VMyjwORQcydb+bd96owqB7QHJKIsL8DssrWhKSw+m/W8/x0mpWtXqWpucZ2GjH1x5FlH8s9n/XCJHG8DD8b8qzK/ms8X3CPDKkQQEo98VgvbuK3FtKmSSTtVAzNw1dXPR9kQ/c7Vzta0fsLaP7zx40MwbWDAs4PS42TY+w2CzsbG0idmxicLkRb1lovz2EIAhotdr/XRAEANF/ZVSdEW+N5j4AAAAASUVORK5CYII="
+    }
+  ],
+  "meshes": [
+    {
+      "primitives": [
+        {
+          "indices": 3,
+          "material": 0,
+          "attributes": {
+            "POSITION": 0,
+            "COLOR_0": 1,
+            "TEXCOORD_0": 2
+          }
+        },
+        {
+          "indices": 4,
+          "material": 1,
+          "attributes": {
+            "POSITION": 0,
+            "COLOR_0": 1,
+            "TEXCOORD_0": 2
+          }
+        },
+        {
+          "indices": 5,
+          "material": 2,
+          "attributes": {
+            "POSITION": 0,
+            "COLOR_0": 1,
+            "TEXCOORD_0": 2
+          }
+        }
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicFactor": 0,
+        "roughnessFactor": 0.100000001
+      },
+      "extensions": {
+        "KHR_materials_ior": {
+          "ior": 1.29999995
+        }
+      },
+      "alphaMode": "BLEND"
+    }
+  ],
+  "nodes": [
+    {
+      "mesh": 0,
+      "name": "Script generated"
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9728,
+      "minFilter": 9728
+    }
+  ],
+  "scene": 0,
+  "scenes": [
+    {
+      "nodes": [ 0 ]
+    }
+  ],
+  "textures": [
+    {
+      "source": 0,
+      "sampler": 0
+    }
+  ],
+  "extensionsUsed": [
+    "KHR_materials_ior"
+  ]
+}

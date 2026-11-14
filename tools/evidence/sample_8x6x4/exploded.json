@@ -1,0 +1,83 @@
+{
+ "version": 1,
+ "units": "grid",
+ "gap": 2.0,
+ "parts": [
+  {
+   "id": "P01",
+   "kind": "plate",
+   "offset": [
+    0.0,
+    -6.0,
+    0.0
+   ],
+   "order": 1
+  },
+  {
+   "id": "P02",
+   "kind": "plate",
+   "offset": [
+    0.0,
+    -4.0,
+    0.0
+   ],
+   "order": 2
+  },
+  {
+   "id": "P03",
+   "kind": "plate",
+   "offset": [
+    0.0,
+    -2.0,
+    0.0
+   ],
+   "order": 3
+  },
+  {
+   "id": "P04",
+   "kind": "plate",
+   "offset": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "order": 4
+  },
+  {
+   "id": "N1",
+   "kind": "pin",
+   "offset": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "order": 0
+  }
+ ],
+ "camera": {
+  "target": [
+   4.0,
+   2.0,
+   3.0
+  ],
+  "distance": 80
+ },
+ "assembly": [
+  {
+   "step": 1,
+   "text": "先把贯穿销 N1 从后往前穿入",
+   "parts": [
+    "N1"
+   ]
+  },
+  {
+   "step": 2,
+   "text": "按层号由后向前叠入 P04 → P01",
+   "parts": [
+    "P04",
+    "P01"
+   ]
+  }
+ ],
+ "warnings": []
+}

@@ -1,0 +1,28 @@
+{
+ "ok": true,
+ "blender_version": "4.5.9 LTS",
+ "engine_requested": "CYCLES",
+ "engine_used": "CYCLES",
+ "views": {
+  "front": {
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render_cycles/front.png",
+   "width": 331,
+   "height": 259,
+   "ms": 28,
+   "voxels": 72
+  }
+ },
+ "warnings": [],
+ "errors": [],
+ "parts_color_mapping": {
+  "grid_value_semantics": "model.palette index (globally, -1=empty)",
+  "fallback_parts_localpalette": [],
+  "out_of_range_cells": [],
+  "cells_total": 72,
+  "vs_model_color_mismatch": {},
+  "model_palette_colors": 3
+ },
+ "faces": 176,
+ "voxels": 72,
+ "duration_ms": 150
+}

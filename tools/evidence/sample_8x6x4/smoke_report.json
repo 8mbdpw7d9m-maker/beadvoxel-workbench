@@ -1,0 +1,536 @@
+{
+ "generated_at": "2026-11-14T20:04:06+0800",
+ "root": "/Users/bytedance/Documents/deepseek-harness/hobby",
+ "out_dir": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4",
+ "fixture": {
+  "size": {
+   "w": 8,
+   "h": 6,
+   "d": 4
+  },
+  "voxels": 72,
+  "preserved_empty_margin": true,
+  "holes_through_y": [
+   [
+    3,
+    3
+   ],
+   [
+    4,
+    2
+   ],
+   [
+    2,
+    2
+   ]
+  ],
+  "pin_column": [
+   2,
+   2
+  ],
+  "parts": 5,
+  "beads_total": 72,
+  "note": "自造样例：不是 pipeline 产物，仅用于连接器往返/渲染测试"
+ },
+ "vengi": {
+  "probe": {
+   "found": true,
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/MacOS/vengi-voxconvert",
+   "version": "0.6.0.0",
+   "formats": [
+    "vengi",
+    "qb",
+    "ben.json",
+    "ben",
+    "vox",
+    "qbt",
+    "qbcl",
+    "vxm",
+    "vxb",
+    "bbmodel",
+    "vxr",
+    "binvox",
+    "gox",
+    "txt",
+    "cub",
+    "mts",
+    "schematic",
+    "schem",
+    "nbt",
+    "litematic",
+    "bp",
+    "fbx",
+    "csv",
+    "xraw",
+    "smtpl",
+    "obj",
+    "gltf",
+    "glb",
+    "vrm",
+    "stl",
+    "ply",
+    "kvx",
+    "pcubes",
+    "particubes",
+    "3zh",
+    "v3a",
+    "v3b",
+    "kv6",
+    "vxl",
+    "qef",
+    "zip",
+    "dat",
+    "png",
+    "mcskin"
+   ],
+   "formats_count": 68,
+   "script_support": true,
+   "script_error": null,
+   "lua": {
+    "api_globals": 25,
+    "has_volume": true,
+    "script_mechanism": "--script <file.lua>（volume:setVoxel / node:palette），无输入时默认 64³ 体积，脚本内 resize 到精确尺寸"
+   },
+   "error": null,
+   "probe_ms": 80
+  },
+  "savable_formats": [
+   "3zh",
+   "bbmodel",
+   "ben",
+   "ben.json",
+   "binvox",
+   "bp",
+   "csv",
+   "cub",
+   "dat",
+   "fbx",
+   "glb",
+   "gltf",
+   "gox",
+   "kv6",
+   "kvx",
+   "litematic",
+   "mcskin",
+   "mts",
+   "nbt",
+   "obj",
+   "particubes",
+   "pcubes",
+   "ply",
+   "png",
+   "qb",
+   "qbcl",
+   "qbt",
+   "qef",
+   "schem",
+   "schematic",
+   "smtpl",
+   "stl",
+   "txt",
+   "v3a",
+   "v3b",
+   "vengi",
+   "vox",
+   "vrm",
+   "vxb",
+   "vxl",
+   "vxm",
+   "vxr",
+   "xraw",
+   "zip"
+  ],
+  "generate_lua": {
+   "ok": true,
+   "out": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/model_lua.vox",
+   "method": "lua",
+   "verified": true,
+   "voxels": 72,
+   "size": [
+    8,
+    6,
+    4
+   ],
+   "warnings": []
+  },
+  "generate_python": {
+   "ok": true,
+   "out": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/model_py.vox",
+   "method": "python-stdlib",
+   "verified": true,
+   "voxels": 72,
+   "size": [
+    8,
+    6,
+    4
+   ],
+   "warnings": [],
+   "log": []
+  },
+  "lua_vs_python_identical": {
+   "identical": true,
+   "lua": {
+    "size": [
+     8,
+     6,
+     4
+    ],
+    "voxels": 72
+   },
+   "python": {
+    "size": [
+     8,
+     6,
+     4
+    ],
+    "voxels": 72
+   }
+  },
+  "validate": {
+   "ok": true,
+   "size": [
+    8,
+    6,
+    4
+   ],
+   "voxels": 72,
+   "bbox": {
+    "min": [
+     0,
+     0,
+     0
+    ],
+    "max": [
+     7,
+     3,
+     5
+    ],
+    "size": [
+     8,
+     4,
+     6
+    ]
+   },
+   "palette_colors": 3,
+   "palette_slots_nonempty": 256,
+   "version": 150,
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/model_lua.vox",
+   "backend": "python-stdlib+voxconvert-readback",
+   "error": null,
+   "voxconvert": {
+    "ok": true,
+    "size": [
+     8,
+     6,
+     4
+    ],
+    "voxels": 72,
+    "error": null
+   }
+  },
+  "readback_json": {
+   "ok": true,
+   "size": [
+    8,
+    6,
+    4
+   ],
+   "voxels": 72,
+   "mesh": {
+    "vertices": 284,
+    "indices": 426
+   },
+   "model_name": "Script generated"
+  },
+  "black_palette": {
+   "generate": {
+    "ok": true,
+    "method": "lua",
+    "verified": true,
+    "warnings": []
+   },
+   "validate": {
+    "ok": true,
+    "palette_colors": 2,
+    "voxels": 2,
+    "size": [
+     2,
+     1,
+     1
+    ]
+   }
+  },
+  "roundtrip": {
+   "ok": true,
+   "source": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/model_lua.vox",
+   "original": {
+    "size": [
+     8,
+     6,
+     4
+    ],
+    "voxels": 72
+   },
+   "conversions": [
+    {
+     "format": "obj",
+     "ok": true,
+     "out": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/roundtrip/roundtrip.obj",
+     "bytes": 24709,
+     "error": null
+    },
+    {
+     "format": "gltf",
+     "ok": true,
+     "out": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/roundtrip/roundtrip.gltf",
+     "bytes": 76258,
+     "error": null,
+     "gltf_meshes": 1,
+     "gltf_nodes": 1
+    }
+   ],
+   "back_to_vox": {
+    "ok": true,
+    "out": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/roundtrip/roundtrip_back.vox",
+    "size": [
+     9,
+     7,
+     5
+    ],
+    "voxels": 72,
+    "original_size": [
+     8,
+     6,
+     4
+    ],
+    "original_voxels": 72,
+    "size_preserved": false,
+    "voxels_preserved": true
+   },
+   "warnings": [
+    "obj→vox 尺寸变化 [8, 6, 4] -> [9, 7, 5]（mesher 往返会丢空层/重采样，属预期）"
+   ]
+  }
+ },
+ "blender": {
+  "probe": {
+   "found": true,
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/blender/Blender.app/Contents/MacOS/Blender",
+   "version": "4.5.9 LTS",
+   "render_script": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/blender/render_views.py",
+   "error": null,
+   "probe_ms": 132
+  },
+  "render": {
+   "ok": true,
+   "outputs": {
+    "front": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/front.png",
+    "right": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/right.png",
+    "top": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/top.png",
+    "iso": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/iso.png",
+    "exploded": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/exploded.png"
+   },
+   "duration_ms": 4057,
+   "engine_requested": "EEVEE",
+   "engine_used": "BLENDER_EEVEE_NEXT",
+   "blender_version": "4.5.9 LTS",
+   "voxels": 72,
+   "faces": 176,
+   "warnings": [],
+   "report": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/render_report.json",
+   "log_tail": [
+    "Fra:1 Mem:42.42M (Peak 42.42M) | Time:00:00.00 | Rendering 1 / 16 samples",
+    "Fra:1 Mem:42.42M (Peak 42.42M) | Time:00:00.00 | Rendering 16 / 16 samples",
+    "Saved: '/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/iso.png'",
+    "Time: 00:00.04 (Saving: 00:00.00)",
+    "VIEW_OK iso /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/iso.png 298x321 42ms",
+    "Fra:1 Mem:43.36M (Peak 43.36M) | Time:00:00.00 | Rendering 1 / 16 samples",
+    "Fra:1 Mem:43.36M (Peak 43.36M) | Time:00:00.00 | Rendering 16 / 16 samples",
+    "Saved: '/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/exploded.png'",
+    "Time: 00:00.04 (Saving: 00:00.00)",
+    "VIEW_OK exploded /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/exploded.png 453x334 45ms",
+    "RENDER_DONE {\"ok\": true, \"blender_version\": \"4.5.9 LTS\", \"engine_requested\": \"EEVEE\", \"engine_used\": \"BLENDER_EEVEE_NEXT\", \"views\": {\"front\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/front.png\", \"width\": 331, \"height\": 259, \"ms\": 3266, \"voxels\": 72}, \"right\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/right.png\", \"width\": 187, \"height\": 259, \"ms\": 60, \"voxels\": 72}, \"top\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/top.png\", \"width\": 331, \"height\": 187, \"ms\": 40, \"voxels\": 72}, \"iso\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/iso.png\", \"width\": 298, \"height\": 321, \"ms\": 42, \"voxels\": 72}, \"exploded\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/exploded.png\", \"width\": 453, \"height\": 334, \"ms\": 45, \"voxels\": 72}}, \"warnings\": [], \"errors\": [], \"parts_color_mapping\": {\"grid_value_semantics\": \"model.palette index (globally, -1=empty)\", \"fallback_parts_localpalette\": [], \"out_of_range_cells\": [], \"cells_total\": 72, \"vs_model_color_mismatch\": {}, \"model_palette_colors\": 3}, \"faces\": 176, \"voxels\": 72, \"duration_ms\": 3559}",
+    "Blender quit"
+   ]
+  },
+  "png_sizes": {
+   "front": [
+    331,
+    259
+   ],
+   "right": [
+    187,
+    259
+   ],
+   "top": [
+    331,
+    187
+   ],
+   "iso": [
+    298,
+    321
+   ],
+   "exploded": [
+    453,
+    334
+   ]
+  },
+  "render_workbench": {
+   "ok": true,
+   "outputs": {
+    "front": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render_workbench/front.png",
+    "iso": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render_workbench/iso.png"
+   },
+   "duration_ms": 2070,
+   "engine_requested": "WORKBENCH",
+   "engine_used": "BLENDER_WORKBENCH",
+   "blender_version": "4.5.9 LTS",
+   "voxels": 72,
+   "faces": 176,
+   "warnings": [],
+   "report": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render_workbench/render_report.json"
+  },
+  "render_cycles": {
+   "ok": true,
+   "outputs": {
+    "front": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render_cycles/front.png"
+   },
+   "duration_ms": 682,
+   "engine_requested": "CYCLES",
+   "engine_used": "CYCLES",
+   "blender_version": "4.5.9 LTS",
+   "voxels": 72,
+   "faces": 176,
+   "warnings": [],
+   "report": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render_cycles/render_report.json"
+  },
+  "bad_engine": {
+   "ok": false,
+   "outputs": {},
+   "duration_ms": 710,
+   "engine_requested": "BOGUS",
+   "error": "ValueError: 不支持的 engine: BOGUS（可选 EEVEE/WORKBENCH/CYCLES）",
+   "warnings": []
+  }
+ },
+ "duration_ms": 7932,
+ "checks": [
+  {
+   "name": "fixtures.8x6x4",
+   "ok": true,
+   "detail": "72 voxels / size {'w': 8, 'h': 6, 'd': 4} / 5 parts",
+   "critical": true
+  },
+  {
+   "name": "vengi.probe.found",
+   "ok": true,
+   "detail": "version=0.6.0.0 path=/Users/bytedance/Documents/deepseek-harness/hobby/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/MacOS/vengi-voxconvert",
+   "critical": true
+  },
+  {
+   "name": "vengi.probe.script_support",
+   "ok": true,
+   "detail": "Lua --script 实测生成: --script <file.lua>（volume:setVoxel / node:palette），无输入时默认 64³ 体积，脚本内 resize 到精确尺寸",
+   "critical": true
+  },
+  {
+   "name": "vengi.probe.formats",
+   "ok": true,
+   "detail": "44 个可导扩展名；含 vox=True obj=True gltf=True",
+   "critical": true
+  },
+  {
+   "name": "vengi.generate.lua",
+   "ok": true,
+   "detail": "method=lua voxels=72 warnings=[]",
+   "critical": true
+  },
+  {
+   "name": "vengi.generate.python",
+   "ok": true,
+   "detail": "method=python-stdlib voxels=72",
+   "critical": true
+  },
+  {
+   "name": "vengi.lua_equals_python",
+   "ok": true,
+   "detail": "Lua/Python 两路生成逐格一致=True（72 voxels, size=[8, 6, 4]）",
+   "critical": true
+  },
+  {
+   "name": "vengi.validate_vox",
+   "ok": true,
+   "detail": "size=[8, 6, 4] voxels=72 backend=python-stdlib+voxconvert-readback voxconvert_readback=True",
+   "critical": true
+  },
+  {
+   "name": "vengi.readback",
+   "ok": true,
+   "detail": "voxconvert --json all -> size=[8, 6, 4] voxels=72 mesh={'vertices': 284, 'indices': 426}",
+   "critical": true
+  },
+  {
+   "name": "vengi.black_palette_count",
+   "ok": true,
+   "detail": "纯黑 #000000 计为有效色号: palette_colors=2 (期望 2), method=lua, ok=True",
+   "critical": true
+  },
+  {
+   "name": "vengi.convert_roundtrip",
+   "ok": true,
+   "detail": "obj=True(24709B) gltf=True(76258B, meshes=1) back_vox=72",
+   "critical": true
+  },
+  {
+   "name": "vengi.validate_missing_file",
+   "ok": true,
+   "detail": "不存在的 .vox -> ok=False",
+   "critical": true
+  },
+  {
+   "name": "vengi.convert_missing_input",
+   "ok": true,
+   "detail": "不存在的输入 -> ok=False",
+   "critical": true
+  },
+  {
+   "name": "blender.probe.found",
+   "ok": true,
+   "detail": "version=4.5.9 LTS path=/Users/bytedance/Documents/deepseek-harness/hobby/tools/blender/Blender.app/Contents/MacOS/Blender",
+   "critical": true
+  },
+  {
+   "name": "blender.render_views",
+   "ok": true,
+   "detail": "engine_used=BLENDER_EEVEE_NEXT duration_ms=4057 outputs=['front', 'right', 'top', 'iso', 'exploded'] png={'front': (331, 259), 'right': (187, 259), 'top': (331, 187), 'iso': (298, 321), 'exploded': (453, 334)} error=None",
+   "critical": true
+  },
+  {
+   "name": "blender.render_workbench",
+   "ok": true,
+   "detail": "engine_used=BLENDER_WORKBENCH error=None",
+   "critical": false
+  },
+  {
+   "name": "blender.render_cycles",
+   "ok": true,
+   "detail": "engine_used=CYCLES error=None",
+   "critical": false
+  },
+  {
+   "name": "blender.bad_engine_returns_error",
+   "ok": true,
+   "detail": "未知 engine -> ok=False error=ValueError: 不支持的 engine: BOGUS（可选 EEVEE/WORKBENCH/CYCLES）",
+   "critical": true
+  },
+  {
+   "name": "blender.missing_model_returns_error",
+   "ok": true,
+   "detail": "不存在的 model.json -> ok=False",
+   "critical": true
+  }
+ ],
+ "ok": true,
+ "free_software": "全部免费本地软件（vengi MIT / Blender GPL-2.0-or-later），无需登录、无需联网运行",
+ "failures": []
+}

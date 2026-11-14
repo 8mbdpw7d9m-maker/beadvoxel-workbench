@@ -1,0 +1,36 @@
+# tools/ — 连接器（Vengi / Blender）大文件不入 git
+#
+# 说明：这两个目录里只有「可执行程序 + 下载缓存」是大文件，源码文件需要入库：
+#   tools/connectors/*.py            连接器源码（入库）
+#   tools/blender/render_views.py     Blender 渲染脚本（入库）
+#   tools/install_vengi.sh           一键下载安装 vengi-voxconvert（入库）
+#   tools/install_blender.sh         一键下载安装 Blender.app（入库）
+#   tools/smoke_connectors.py        自检脚本（入库）
+#
+# 注意：仓库根的 .gitignore 目前把整个 `tools/blender/` 和 `tools/vengi/` 都忽略了，
+# 这会连 `tools/blender/render_views.py`（源码）一起忽略。git 不允许在被忽略的父目录里
+# 重新包含文件，所以建议把根 .gitignore 的两行改成：
+#     tools/vengi/voxconvert/
+#     tools/blender/Blender.app/
+# 这样 render_views.py 会正常入库。
+
+# —— Vengi 便携版（约 11 MB，由 install_vengi.sh 重建）——
+vengi/voxconvert/
+vengi/vengi-voxconvert.app/
+vengi/*.zip
+
+# —— Blender 便携版（约 0.8 GB，由 install_blender.sh 重建）——
+blender/Blender.app/
+blender/.blender-config/
+blender/.blender-datafiles/
+blender/.blender-scripts/
+blender/*.dmg
+
+# —— 测试渲染时 Blender 的用户配置目录 ——
+evidence/**/.blender-config/
+evidence/**/.blender-datafiles/
+evidence/**/.blender-scripts/
+
+# —— Python 缓存 ——
+__pycache__/
+*.pyc

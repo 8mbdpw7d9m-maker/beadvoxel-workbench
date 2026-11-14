@@ -1,0 +1,30 @@
+{
+ "size": {
+  "w": 8,
+  "h": 6,
+  "d": 4
+ },
+ "voxels": 72,
+ "preserved_empty_margin": true,
+ "holes_through_y": [
+  [
+   3,
+   3
+  ],
+  [
+   4,
+   2
+  ],
+  [
+   2,
+   2
+  ]
+ ],
+ "pin_column": [
+  2,
+  2
+ ],
+ "parts": 5,
+ "beads_total": 72,
+ "note": "自造样例：不是 pipeline 产物，仅用于连接器往返/渲染测试"
+}

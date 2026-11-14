@@ -1,0 +1,5 @@
+# dsh-beadvoxel-workbench — bundle patch
+# 在 DSH 左侧栏注册「立体拼豆图纸工作台」入口；host 侧拉起本地服务 server/main.py（127.0.0.1:8892）。
+- insert:
+    - id: beadvoxel-workbench
+      name: dsh-beadvoxel-workbench

@@ -1,0 +1,30 @@
+{
+  "name": "dsh-beadvoxel-workbench",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BeadVoxel 立体拼豆图纸工作台：角色原画 → 整数体素 3D 模型 → 深度拆件/爆炸图 → 零件排版图 → 标准拼豆总图。DSH 插件（本地 Python 服务 + Web 工作台 + Vengi/Blender 连接器）。",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "server",
+    "web",
+    "tools",
+    "cordis.patch.yml",
+    "CONTRACT.md",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  }
+}

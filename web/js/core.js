@@ -1,0 +1,898 @@
+/**
+ * BeadVoxel 工作台 · 纯数据逻辑（core）
+ *
+ * 这里只放「不依赖 DOM / three.js」的函数，便于用 node 直接单测。
+ * 数据结构以 CONTRACT.md 为准：
+ *  - 步骤 1 产物 model.json：3.4
+ *  - 步骤 2 产物 parts.json / exploded.json：3.5 / 3.6
+ *  - 步骤 3/4 产物 layout.json / legend.json：3.7 / 3.8
+ *
+ * 渲染坐标约定（与数据坐标的映射，全局唯一）：
+ *   数据 (x, y, z)：x 右、y 前→后（深度）、z 上
+ *   渲染 (rx, ry, rz)：rx = x, ry = z（three 的 Y 轴向上）, rz = y
+ * 于是「正视」= 从渲染 -Z 方向看。
+ */
+
+/** 三视图上传槽位：方向约定见 CONTRACT.md §3.2a。 */
+export const SOURCE_ROLES = [
+  {
+    role: 'front',
+    label: '正面原图',
+    short: '正面',
+    required: true,
+    orientation: '左→右 = -X→+X · 上→下 = +Z→-Z',
+    tip: '必填：决定 W×H 与正面颜色',
+    suggestion: 'width',
+  },
+  {
+    role: 'right',
+    label: '右视图',
+    short: '右视',
+    required: false,
+    orientation: '左 = 前脸 · 右 = 后脑 · 上→下 = +Z→-Z',
+    tip: '可选：决定深度 D（建议与正面同高）',
+    suggestion: 'height',
+  },
+  {
+    role: 'top',
+    label: '俯视图',
+    short: '俯视',
+    required: false,
+    orientation: '上 = 后脑 · 下 = 前脸 · 左→右 = -X→+X',
+    tip: '可选：决定深度 D（建议与正面同宽）',
+    suggestion: 'width',
+  },
+];
+
+export const SOURCE_ROLE_MAP = Object.fromEntries(SOURCE_ROLES.map((r) => [r.role, r]));
+
+/** 四个步骤的展示信息（与 CONTRACT.md 3.1 / 6 一致）。 */
+export const STEPS = [
+  {
+    n: 1,
+    title: '原图 → 3D 立体模型',
+    short: '3D 建模',
+    sub: '去背景 · 调色板量化 · 浮雕深度',
+    desc: '把角色原画量化为整数体素 3D 模型，可旋转缩放预览，并导出 MagicaVoxel .vox。',
+  },
+  {
+    n: 2,
+    title: '拆件 · 爆炸图',
+    short: '拆件',
+    sub: '逐层切件 · 贯穿销 · 爆炸预览',
+    desc: '沿深度逐层切成 1 格厚平面件并加贯穿销，可旋转爆炸图查看装配顺序。',
+  },
+  {
+    n: 3,
+    title: '零件排版图',
+    short: '排版',
+    sub: '单页 PDF · 货架装箱 · 100% 打印',
+    desc: '把所有零件排在一张纸上，标注件号、尺寸、孔位与每格色号。',
+  },
+  {
+    n: 4,
+    title: '标准拼豆总图',
+    short: '总图',
+    sub: '三视图 · 爆炸 · 摆豆区 · 色号用量',
+    desc: '成品三视图 + 爆炸装配 + 二维摆豆区 + 颜色用量表，单页 PDF 出图。',
+  },
+];
+
+export const STEP_BY_N = Object.fromEntries(STEPS.map((s) => [s.n, s]));
+
+/** 与 CONTRACT.md 3.2 完全一致的默认设置（仅作为显示兜底，实际以后端返回为准）。 */
+export const DEFAULT_SETTINGS = {
+  max_grid: 29,
+  depth: 4,
+  relief: 0.6,
+  mode: 'relief',
+  max_colors: 24,
+  merge_delta: 12.0,
+  bg_mode: 'auto',
+  bg_tolerance: 28,
+  bead_mm: 5.0,
+  board_cols: 29,
+  board_rows: 29,
+  paper: 'A3',
+  paper_orientation: 'landscape',
+  dpi: 300,
+  pin_count: 'auto',
+  render_engine: 'builtin',
+  trim: true,
+  views_mode: 'auto',
+  right_flip: false,
+  top_flip: false,
+};
+
+/** 每步前置步骤（步骤 1 无前置，但需要已上传原图）。 */
+export const PREREQ = { 1: null, 2: 1, 3: 2, 4: 2 };
+
+/** 契约里 step1..4 的 artifacts key 约定（后端没给 artifacts 时的兜底路径）。 */
+export const DEFAULT_ARTIFACTS = {
+  1: { model: 'step1/model.json', front: 'step1/front.png', vox: 'step1/model.vox', stats: 'step1/stats.json' },
+  2: { parts: 'step2/parts.json', exploded: 'step2/exploded.json', preview: 'step2/parts-preview.png' },
+  3: { png: 'step3/parts-sheet.png', pdf: 'step3/parts-sheet.pdf', layout: 'step3/layout.json' },
+  4: { png: 'step4/final-sheet.png', pdf: 'step4/final-sheet.pdf', legend: 'step4/legend.json', views: 'step4/views/' },
+};
+
+/** 下载菜单里每种产物的人类可读名。dir=true 的目录型产物不直接下载。 */
+export const ARTIFACT_LABELS = {
+  1: {
+    model: { label: '模型数据 model.json', ext: 'json' },
+    front: { label: '正视格稿 front.png', ext: 'png' },
+    vox: { label: 'MagicaVoxel 模型 model.vox', ext: 'vox' },
+    stats: { label: '统计 stats.json', ext: 'json' },
+  },
+  2: {
+    parts: { label: '零件数据 parts.json', ext: 'json' },
+    exploded: { label: '爆炸数据 exploded.json', ext: 'json' },
+    preview: { label: '零件缩略预览 parts-preview.png', ext: 'png' },
+  },
+  3: {
+    png: { label: '零件排版图 PNG', ext: 'png' },
+    pdf: { label: '零件排版图 PDF（100% 打印）', ext: 'pdf' },
+    layout: { label: '排版数据 layout.json', ext: 'json' },
+  },
+  4: {
+    png: { label: '标准总图 PNG', ext: 'png' },
+    pdf: { label: '标准总图 PDF（100% 打印）', ext: 'pdf' },
+    legend: { label: '色号表 legend.json', ext: 'json' },
+    views: { label: '三视图目录 views/', dir: true },
+  },
+};
+
+/** step4 真实产物 view_files 的视图中文名。 */
+export const VIEW_FILE_LABELS = {
+  front: '正视',
+  right: '右视',
+  top: '俯视',
+  iso: '等轴图',
+  exploded: '爆炸视图',
+};
+
+export const STATUS_LABELS = {
+  idle: '未运行',
+  running: '运行中',
+  done: '成功',
+  error: '失败',
+};
+
+/* ------------------------------------------------------------------ */
+/* 通用小工具                                                          */
+/* ------------------------------------------------------------------ */
+
+export function clamp(v, min, max) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return min;
+  return Math.min(max, Math.max(min, n));
+}
+
+/** 整数千分位，避免依赖宿主 locale（node / 浏览器结果一致）。 */
+export function formatNumber(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '—';
+  const sign = n < 0 ? '-' : '';
+  const s = String(Math.abs(Math.trunc(n)));
+  return sign + s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+export function formatDuration(ms) {
+  if (ms == null || ms === '') return '—';
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n < 0) return '—';
+  if (n < 1000) return `${Math.round(n)} ms`;
+  if (n < 60_000) return `${(n / 1000).toFixed(1)} s`;
+  const m = Math.floor(n / 60_000);
+  const s = Math.round((n % 60_000) / 1000);
+  return `${m} 分 ${s} 秒`;
+}
+
+export function normalizeStatus(status) {
+  return status === 'running' || status === 'done' || status === 'error' ? status : 'idle';
+}
+
+export function safeJsonParse(text) {
+  if (typeof text !== 'string' || text.trim() === '') return { ok: false, value: null, error: '内容为空' };
+  try {
+    return { ok: true, value: JSON.parse(text), error: null };
+  } catch (err) {
+    return { ok: false, value: null, error: err && err.message ? err.message : 'JSON 解析失败' };
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 步骤状态 / 门禁                                                      */
+/* ------------------------------------------------------------------ */
+
+/** 读取某步状态对象（永远返回结构化结果，不抛错）。 */
+export function getStep(meta, n) {
+  const raw = meta && meta.steps && meta.steps[String(n)];
+  const step = raw && typeof raw === 'object' ? raw : {};
+  return {
+    n,
+    status: normalizeStatus(step.status),
+    error: step.error || null,
+    duration_ms: Number.isFinite(step.duration_ms) ? step.duration_ms : null,
+    artifacts: step.artifacts && typeof step.artifacts === 'object' ? step.artifacts : {},
+    stats: step.stats && typeof step.stats === 'object' ? step.stats : {},
+    warnings: Array.isArray(step.warnings) ? step.warnings : [],
+    started_at: step.started_at || null,
+    finished_at: step.finished_at || null,
+  };
+}
+
+export function getStatus(meta, n) {
+  return getStep(meta, n).status;
+}
+
+/**
+ * 归一化项目三视图来源（兼容旧项目：只有 meta.source 时视为 front）。
+ * 返回 {front?:{file,w,h,...}, right?, top?}
+ */
+export function projectSources(meta) {
+  const out = {};
+  if (!meta) return out;
+  const sources = meta.sources && typeof meta.sources === 'object' ? meta.sources : {};
+  for (const role of ['front', 'right', 'top']) {
+    const entry = sources[role];
+    if (entry && entry.file) out[role] = entry;
+  }
+  if (!out.front && meta.source && meta.source.file) out.front = meta.source;
+  return out;
+}
+
+/**
+ * 根据「已上传视图 + settings.views_mode」推断下一次步骤1 的建模模式（仅是预告，
+ * 实际以 model.modeling 为准）。
+ * intended: 'none' | 'single' | 'three_view' | 'three_view_missing'（强制三视图但缺右/俯视）
+ */
+export function sourceModeHint(meta, settings) {
+  const sources = projectSources(meta);
+  const views = ['front', 'right', 'top'].filter((role) => Boolean(sources[role]));
+  const hasFront = views.includes('front');
+  const hasSide = views.includes('right') || views.includes('top');
+  const viewsMode = settings && typeof settings.views_mode === 'string' ? settings.views_mode : 'auto';
+  let intended = 'none';
+  if (hasFront) {
+    if (viewsMode === 'single') intended = 'single';
+    else if (viewsMode === 'three_view') intended = hasSide ? 'three_view' : 'three_view_missing';
+    else intended = hasSide ? 'three_view' : 'single';
+  }
+  return { sources, views, intended, hasFront, hasSide, viewsMode };
+}
+
+/**
+ * 原图卡片「实际建模」行的展示状态（纯函数，便于状态错乱回归）。
+ * modelLoad: 'idle' | 'loading' | 'loaded' | 'error'
+ * 返回 {kind, info}：
+ *   actual   已拿到 model.modeling
+ *   idle     步骤1 未完成
+ *   loading  步骤1 已完成但模型还在加载
+ *   unloaded 步骤1 已完成但模型信息尚未加载（如深链直达步骤3/4）
+ *   legacy   模型已加载但没有 modeling 字段（旧版产物）
+ *   error    模型加载失败
+ */
+export function modelingDisplayState({ model, modelLoad, step1Done }) {
+  const info = modelingInfo(model);
+  if (info) return { kind: 'actual', info };
+  if (!step1Done) return { kind: 'idle', info: null };
+  if (modelLoad === 'loading') return { kind: 'loading', info: null };
+  if (modelLoad === 'error') return { kind: 'error', info: null };
+  if (modelLoad === 'loaded') return { kind: 'legacy', info: null };
+  return { kind: 'unloaded', info: null };
+}
+
+/** 归一化 model.modeling（旧产物可能没有该字段，返回 null）。 */
+export function modelingInfo(model) {
+  const raw = model && model.modeling;
+  if (!raw || typeof raw !== 'object') return null;
+  const mode = raw.mode === 'three_view' ? 'three_view' : raw.mode === 'single' ? 'single' : null;
+  if (!mode) return null;
+  const validViews = Array.isArray(raw.views)
+    ? raw.views.filter((v) => v === 'front' || v === 'right' || v === 'top')
+    : [];
+  const grid = raw.grid && typeof raw.grid === 'object' ? raw.grid : null;
+  return {
+    mode,
+    views: validViews,
+    grid: grid
+      ? {
+          w: Number.isFinite(Number(grid.w)) ? Number(grid.w) : null,
+          h: Number.isFinite(Number(grid.h)) ? Number(grid.h) : null,
+          d: Number.isFinite(Number(grid.d)) ? Number(grid.d) : null,
+        }
+      : null,
+  };
+}
+
+/**
+ * 某步是否能运行。返回 {ok, reason, missingStep}。
+ * 门禁规则见 CONTRACT.md 3.1：step2←step1，step3←step2，step4←step2。
+ */
+export function stepGate(meta, n) {
+  if (!meta) return { ok: false, reason: '尚未创建项目，请先上传原图', missingStep: null };
+  const prereq = PREREQ[n];
+  if (prereq == null) {
+    if (!projectSources(meta).front) {
+      return { ok: false, reason: '请先上传正面原图', missingStep: null };
+    }
+    return { ok: true, reason: '', missingStep: null };
+  }
+  const pre = getStep(meta, prereq);
+  if (pre.status !== 'done') {
+    const preStep = STEP_BY_N[prereq];
+    return {
+      ok: false,
+      reason: `需要先完成步骤 ${prereq}（${preStep ? preStep.title : ''}）`,
+      missingStep: prereq,
+    };
+  }
+  return { ok: true, reason: '', missingStep: null };
+}
+
+export function runAllGate(meta) {
+  if (!meta) return { ok: false, reason: '尚未创建项目，请先上传正面原图', missingStep: null };
+  if (!projectSources(meta).front) return { ok: false, reason: '请先上传正面原图', missingStep: null };
+  return { ok: true, reason: '', missingStep: null };
+}
+
+/** 第一个未完成的步骤（全部完成时返回 1）。 */
+export function firstIncompleteStep(meta) {
+  if (meta) {
+    for (const s of STEPS) {
+      if (getStatus(meta, s.n) !== 'done') return s.n;
+    }
+  }
+  return 1;
+}
+
+/** 下游已完成的步骤（用于提示“上游已重跑，下游可能过时”）。 */
+export function doneDownstreamSteps(meta, n) {
+  const out = [];
+  for (let m = n + 1; m <= 4; m += 1) {
+    if (getStatus(meta, m) === 'done') out.push(m);
+  }
+  return out;
+}
+
+/** 每步状态徽标文案与色调。 */
+export function badgeOf(status) {
+  const s = normalizeStatus(status);
+  return { status: s, label: STATUS_LABELS[s], tone: s };
+}
+
+/* ------------------------------------------------------------------ */
+/* 色号表                                                              */
+/* ------------------------------------------------------------------ */
+
+export function normalizeHex(raw) {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim().replace(/^['"]|['"]$/g, '');
+  const m = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(s);
+  if (!m) return null;
+  let hex = m[1].toUpperCase();
+  if (hex.length === 3) hex = hex.split('').map((c) => c + c).join('');
+  return `#${hex}`;
+}
+
+function isPaletteHeader(cells) {
+  const first = String(cells[0] || '').toLowerCase();
+  const second = String(cells[1] || '').toLowerCase();
+  const headWords = ['code', '色号', '编号', 'symbol'];
+  const hexWords = ['hex', 'color', 'colour', '颜色', '色值'];
+  return headWords.includes(first) && (hexWords.includes(second) || second === '');
+}
+
+/**
+ * 解析用户粘贴/导入的色号表。
+ * 支持：
+ *   A1,#FFF4AC
+ *   A1 #FFF4AC
+ *   code,hex 表头 + CSV（多余列忽略，全角逗号/分号也行）
+ * 返回 {colors:[{code,hex}], errors:[], warnings:[], total}
+ */
+export function parsePaletteText(text) {
+  const colors = [];
+  const errors = [];
+  const warnings = [];
+  const seen = new Set();
+  const lines = String(text == null ? '' : text)
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/);
+  lines.forEach((rawLine, idx) => {
+    const lineNo = idx + 1;
+    const line = rawLine
+      .replace(/[，]/g, ',')
+      .replace(/[；]/g, ';')
+      .replace(/\t/g, ',')
+      .trim();
+    if (line === '') return;
+    if (line.startsWith('#') || line.startsWith('//')) return;
+    const cells = line.split(/[;,]+|\s{2,}/).map((c) => c.trim()).filter((c) => c !== '');
+    const fallbackCells = cells.length >= 2 ? cells : line.split(/\s+/).filter(Boolean);
+    const parts = fallbackCells.length >= 2 ? fallbackCells : cells;
+    if (parts.length < 2) {
+      errors.push(`第 ${lineNo} 行：需要「色号,HEX」两列（${rawLine.trim()}）`);
+      return;
+    }
+    if (isPaletteHeader(parts)) return;
+    const code = parts[0].replace(/^['"]|['"]$/g, '').trim();
+    const hex = normalizeHex(parts[1]);
+    if (!code) {
+      errors.push(`第 ${lineNo} 行：色号为空`);
+      return;
+    }
+    if (!hex) {
+      errors.push(`第 ${lineNo} 行：HEX 不合法（${parts[1]}）`);
+      return;
+    }
+    if (seen.has(code)) {
+      warnings.push(`第 ${lineNo} 行：色号 ${code} 重复，已跳过`);
+      return;
+    }
+    seen.add(code);
+    colors.push({ code, hex });
+  });
+  if (colors.length === 0) {
+    errors.push('未解析到有效色号，示例：A1,#FFF4AC');
+  } else if (colors.length < 2) {
+    warnings.push('只解析到 1 个色号，量化结果会只有一种颜色');
+  }
+  return { colors, errors, warnings, total: colors.length };
+}
+
+/** 色号表统一结构（后端 /api/palettes/mard291 与项目 palette.json 同构）。 */
+export function normalizePalette(raw) {
+  const palette = raw && typeof raw === 'object' ? raw : {};
+  const colors = Array.isArray(palette.colors) ? palette.colors : [];
+  return {
+    name: typeof palette.name === 'string' && palette.name ? palette.name : '未命名色号表',
+    source: typeof palette.source === 'string' ? palette.source : '',
+    colors: colors
+      .map((c) => ({
+        code: c && c.code != null ? String(c.code) : '',
+        hex: c ? normalizeHex(c.hex) : null,
+        rgb: c && Array.isArray(c.rgb) ? c.rgb : null,
+      }))
+      .filter((c) => c.code && c.hex),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* 步骤 1：model.json → three.js 实例数据                              */
+/* ------------------------------------------------------------------ */
+
+/** 数据坐标 → 渲染坐标（格心）。 */
+export function dataToRender(x, y, z) {
+  return [x + 0.5, z + 0.5, y + 0.5];
+}
+
+/** 数据偏移 [dx,dy,dz] → 渲染偏移 [dx,dz,dy]（爆炸图只改显示位移）。 */
+export function dataOffsetToRender(offset) {
+  const [dx, dy, dz] = Array.isArray(offset) ? offset : [0, 0, 0];
+  return [Number(dx) || 0, Number(dz) || 0, Number(dy) || 0];
+}
+
+/**
+ * 把 model.json 转成渲染实例。
+ * 返回 {voxels:[{x,y,z,hex,p}], bounds:{min,max}, skipped, warnings}
+ * x/y/z 是渲染坐标（格心，three 坐标系）。
+ */
+export function buildVoxelScene(model) {
+  const warnings = [];
+  const voxels = [];
+  let skipped = 0;
+  if (!model || !Array.isArray(model.voxels)) {
+    return { voxels, bounds: null, skipped, warnings: ['模型数据为空或缺少 voxels'] };
+  }
+  const palette = Array.isArray(model.palette) ? model.palette : [];
+  const size = model.size || {};
+  const maxX = Number.isInteger(size.w) ? size.w - 1 : Infinity;
+  const maxY = Number.isInteger(size.d) ? size.d - 1 : Infinity;
+  const maxZ = Number.isInteger(size.h) ? size.h - 1 : Infinity;
+  let outside = 0;
+  for (const item of model.voxels) {
+    if (!Array.isArray(item) || item.length < 4) {
+      skipped += 1;
+      continue;
+    }
+    const [x, y, z, p] = item;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z)) {
+      skipped += 1;
+      continue;
+    }
+    if (x < 0 || y < 0 || z < 0 || x > maxX || y > maxY || z > maxZ) outside += 1;
+    const entry = palette[p];
+    const hex = entry && normalizeHex(entry.hex);
+    if (!hex) skipped += 1;
+    const [rx, ry, rz] = dataToRender(x, y, z);
+    voxels.push({ x: rx, y: ry, z: rz, hex: hex || '#B0B4BC', p, ix: x, iy: y, iz: z });
+  }
+  if (outside) warnings.push(`有 ${outside} 个体素超出模型尺寸声明`);
+  if (skipped) warnings.push(`有 ${skipped} 个体素无法渲染（索引或调色板异常）`);
+  let bounds = null;
+  if (voxels.length) {
+    // 用显式循环求包围盒：体素数量可达数万，避免 Math.min(...arr) 的大参数展开
+    let minX = Infinity;
+    let minY = Infinity;
+    let minZ = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let maxZ = -Infinity;
+    for (const v of voxels) {
+      if (v.x < minX) minX = v.x;
+      if (v.y < minY) minY = v.y;
+      if (v.z < minZ) minZ = v.z;
+      if (v.x > maxX) maxX = v.x;
+      if (v.y > maxY) maxY = v.y;
+      if (v.z > maxZ) maxZ = v.z;
+    }
+    bounds = {
+      min: [minX - 0.5, minY - 0.5, minZ - 0.5],
+      max: [maxX + 0.5, maxY + 0.5, maxZ + 0.5],
+    };
+  }
+  return { voxels, bounds, skipped, warnings };
+}
+
+/* ------------------------------------------------------------------ */
+/* 步骤 2：parts.json / exploded.json                                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 解析零件的调色板映射。
+ * parts.json 里 grid 的数值可能是：
+ *   a) part.localPalette 的局部下标（契约语义，优先）
+ *   b) 全局 palette 的下标（某些实现）
+ * 这里做启发式判定：先看局部下标是否完整 + 逐色数量是否吻合，再看全局是否吻合，
+ * 最后按「下标是否越界局部表」兜底。返回 {mode, palette, warnings}，
+ * palette 是「grid 数值 → {code,hex}」的数组。
+ */
+export function resolvePartPalette(part, modelPalette) {
+  const local = Array.isArray(part && part.localPalette) ? part.localPalette : [];
+  const globalPalette = Array.isArray(modelPalette) ? modelPalette : [];
+  const warnings = [];
+  const grid = Array.isArray(part && part.grid) ? part.grid : [];
+  const toEntry = (e) => {
+    if (!e) return null;
+    const hex = normalizeHex(e.hex);
+    return hex ? { code: e.code != null ? String(e.code) : '', hex } : null;
+  };
+  const localPalette = local.map(toEntry);
+  const globalEntries = globalPalette.map(toEntry);
+
+  // grid 直方图 & 最大下标
+  const hist = new Map();
+  let maxIdx = -1;
+  for (const row of grid) {
+    if (!Array.isArray(row)) continue;
+    for (const v of row) {
+      if (typeof v !== 'number' || v < 0 || !Number.isInteger(v)) continue;
+      hist.set(v, (hist.get(v) || 0) + 1);
+      if (v > maxIdx) maxIdx = v;
+    }
+  }
+
+  // 后端实现（server/pipeline/parts_build.py）在 localPalette 里给出 p = 全局调色板下标，
+  // 且 grid 存的是全局下标。有 p 时直接按 p 建映射，避免「局部表顺序」误判颜色。
+  const hasGlobalP = local.length > 0 && local.every((e) => e && Number.isInteger(e.p) && e.p >= 0);
+  if (hasGlobalP) {
+    let maxP = -1;
+    const mapped = [];
+    for (const entry of local) {
+      const idx = entry.p;
+      mapped[idx] = toEntry(entry);
+      if (idx > maxP) maxP = idx;
+    }
+    let palette;
+    if (globalEntries.some((e) => e !== null) && maxP < globalEntries.length) {
+      palette = globalEntries;
+    } else {
+      palette = [];
+      for (let i = 0; i <= maxP; i += 1) palette[i] = mapped[i] || null;
+    }
+    return { mode: 'global', palette, warnings: [] };
+  }
+
+  const candidateLocal = localPalette.some((e) => e !== null) && maxIdx < localPalette.length;
+  const candidateGlobal = globalEntries.some((e) => e !== null) && maxIdx < globalEntries.length;
+
+  // 数量交叉校验：localPalette 逐项 count 是否等于 grid 直方图
+  const localHasCounts = local.length > 0 && local.every((e) => e && typeof e.count === 'number');
+  const localCountsMatch =
+    localHasCounts &&
+    local.every((e, i) => e.count === (hist.get(i) || 0)) &&
+    [...hist.keys()].every((i) => i < local.length);
+  // 全局校验：把 grid 下标按全局调色板映射后，逐色数量是否与 localPalette 的 code/count 吻合
+  const globalCountsMatch =
+    localHasCounts &&
+    globalEntries.length > 0 &&
+    [...hist.entries()].every(([i, c]) => globalEntries[i] && local[i] && globalEntries[i].code === local[i].code && c === local[i].count) &&
+    local.length === hist.size;
+
+  let mode;
+  if (!candidateLocal && !candidateGlobal) {
+    mode = 'fallback';
+    warnings.push('grid 下标无法映射到调色板，颜色将使用占位灰');
+  } else if (candidateLocal && candidateGlobal) {
+    if (localHasCounts && !localCountsMatch && globalCountsMatch) {
+      mode = 'global';
+      warnings.push('按全局调色板解析零件颜色（localPalette 计数与局部下标不吻合）');
+    } else {
+      mode = 'local';
+      if (localHasCounts && !localCountsMatch) {
+        warnings.push('localPalette 的逐色数量与 grid 不一致（仍按局部下标渲染）');
+      }
+    }
+  } else if (candidateLocal) {
+    mode = 'local';
+    if (localHasCounts && !localCountsMatch) {
+      warnings.push('localPalette 的逐色数量与 grid 不一致（仍按局部下标渲染）');
+    }
+  } else {
+    mode = 'global';
+    warnings.push('grid 下标超出 localPalette，按全局调色板解析');
+  }
+
+  const palette = mode === 'global' ? globalEntries : mode === 'local' ? localPalette : [];
+  return { mode, palette, warnings };
+}
+
+/** 零件 grid → 装配世界整数坐标 [{x,y,z,idx}]。 */
+export function partVoxels(part) {
+  const grid = Array.isArray(part && part.grid) ? part.grid : [];
+  const plane = (part && part.plane) || 'XZ';
+  const origin = Array.isArray(part && part.origin) ? part.origin : [0, 0, 0];
+  const x0 = Number.isInteger(origin[0]) ? origin[0] : 0;
+  const y0 = Number.isInteger(origin[1]) ? origin[1] : 0;
+  const z0 = Number.isInteger(origin[2]) ? origin[2] : 0;
+  const out = [];
+  grid.forEach((row, r) => {
+    if (!Array.isArray(row)) return;
+    row.forEach((v, c) => {
+      if (typeof v !== 'number' || v < 0) return;
+      let x;
+      let y;
+      let z;
+      switch (plane) {
+        case 'YROD':
+          // 销：1×1×D。兼容 grid 横向（1 行 D 列）与纵向（D 行 1 列）两种写法。
+          x = x0;
+          z = z0;
+          y = y0 + (grid.length === 1 ? c : r);
+          break;
+        case 'YZ':
+          x = x0;
+          y = y0 + c;
+          z = z0 - r;
+          break;
+        case 'XY':
+          x = x0 + c;
+          y = y0 + r;
+          z = z0;
+          break;
+        case 'XZ':
+        default:
+          x = x0 + c;
+          y = y0;
+          z = z0 - r;
+          break;
+      }
+      out.push({ x, y, z, idx: v });
+    });
+  });
+  return out;
+}
+
+/** 整数体素集合的包围盒（数据坐标，单位=格）。 */
+export function voxelBounds(voxels) {
+  if (!Array.isArray(voxels) || voxels.length === 0) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  for (const v of voxels) {
+    if (v.x < minX) minX = v.x;
+    if (v.y < minY) minY = v.y;
+    if (v.z < minZ) minZ = v.z;
+    if (v.x > maxX) maxX = v.x;
+    if (v.y > maxY) maxY = v.y;
+    if (v.z > maxZ) maxZ = v.z;
+  }
+  return { min: [minX, minY, minZ], max: [maxX, maxY, maxZ], size: [maxX - minX + 1, maxY - minY + 1, maxZ - minZ + 1] };
+}
+
+/** 爆炸偏移（数据单位，已乘系数 t）。 */
+export function explodeShift(explodedDoc, partId, t = 1) {
+  const list = (explodedDoc && Array.isArray(explodedDoc.parts) && explodedDoc.parts) || [];
+  const entry = list.find((p) => p && p.id === partId);
+  const offset = entry && Array.isArray(entry.offset) ? entry.offset : [0, 0, 0];
+  const k = Number.isFinite(Number(t)) ? Number(t) : 1;
+  return offset.map((v) => {
+    const n = Number.isFinite(Number(v)) ? Number(v) * k : 0;
+    return n === 0 ? 0 : n; // 归一化 -0，保证滑杆 0 时严格等于 [0,0,0]
+  });
+}
+
+/** exploded.json 的 camera（数据坐标）→ 渲染坐标。 */
+export function explodedCamera(explodedDoc) {
+  const cam = explodedDoc && explodedDoc.camera;
+  if (!cam || !Array.isArray(cam.target)) return null;
+  const [x, y, z] = cam.target;
+  const distance = Number(cam.distance);
+  return {
+    target: [Number(x) || 0, Number(z) || 0, Number(y) || 0],
+    distance: Number.isFinite(distance) && distance > 0 ? distance : 0,
+  };
+}
+
+/**
+ * parts + exploded → 渲染所需的零件数组。
+ * 每个零件：id/name/plane/cols/rows/qty/beads/palette/paletteMode/voxels/
+ *          bounds/offset(数据单位)/order/kind/warnings
+ */
+export function buildExplodeParts(partsDoc, explodedDoc, model) {
+  const parts = partsDoc && Array.isArray(partsDoc.parts) ? partsDoc.parts : [];
+  const explodedList = explodedDoc && Array.isArray(explodedDoc.parts) ? explodedDoc.parts : [];
+  const explodedMap = new Map(explodedList.map((p) => [p && p.id, p]));
+  const modelPalette = model && Array.isArray(model.palette) ? model.palette : [];
+  return parts.map((part, index) => {
+    const resolved = resolvePartPalette(part, modelPalette);
+    const voxels = partVoxels(part);
+    const bounds = voxelBounds(voxels);
+    const ex = explodedMap.get(part.id) || null;
+    const offset = explodeShift(explodedDoc, part.id, 1);
+    const qty = Number.isFinite(Number(part.qty)) && Number(part.qty) > 0 ? Number(part.qty) : 1;
+    return {
+      id: part.id != null ? String(part.id) : `#${index + 1}`,
+      name: part.name || part.id || `零件 ${index + 1}`,
+      plane: part.plane || 'XZ',
+      layer: Number.isInteger(part.layer) ? part.layer : null,
+      qty,
+      cols: Number.isInteger(part.cols) ? part.cols : Array.isArray(part.grid) && Array.isArray(part.grid[0]) ? part.grid[0].length : 0,
+      rows: Number.isInteger(part.rows) ? part.rows : Array.isArray(part.grid) ? part.grid.length : 0,
+      beads: voxels.length,
+      palette: resolved.palette,
+      paletteMode: resolved.mode,
+      paletteWarnings: resolved.warnings,
+      voxels,
+      bounds,
+      offset,
+      order: ex && Number.isFinite(Number(ex.order)) ? Number(ex.order) : Number.isFinite(Number(part.assembleOrder)) ? Number(part.assembleOrder) : index,
+      kind: (ex && ex.kind) || (part.plane === 'YROD' ? 'pin' : 'plate'),
+      holes: Array.isArray(part.holes) ? part.holes : [],
+      warnings: [],
+    };
+  });
+}
+
+/**
+ * 前端自检：所有零件（含销）的非空格数是否等于模型体素数、是否重复占格、是否越界。
+ * 全部用后端返回的数据实时算，不填假数。
+ */
+export function checkPartsAssembly(partsDoc, model) {
+  const parts = partsDoc && Array.isArray(partsDoc.parts) ? partsDoc.parts : [];
+  const seen = new Map();
+  const duplicates = [];
+  const outside = [];
+  let beads = 0;
+  const size = model && model.size ? model.size : null;
+  for (const part of parts) {
+    const pid = part && part.id != null ? String(part.id) : '?';
+    for (const v of partVoxels(part)) {
+      beads += 1;
+      const key = `${v.x},${v.y},${v.z}`;
+      if (seen.has(key)) {
+        if (duplicates.length < 50) duplicates.push({ cell: [v.x, v.y, v.z], parts: [seen.get(key), pid] });
+      } else {
+        seen.set(key, pid);
+      }
+      if (size && (v.x < 0 || v.y < 0 || v.z < 0 || v.x >= size.w || v.y >= size.d || v.z >= size.h)) {
+        if (outside.length < 50) outside.push({ part: pid, cell: [v.x, v.y, v.z] });
+      }
+    }
+  }
+  const expected = model
+    ? Number.isFinite(Number(model.stats && model.stats.beads_total))
+      ? Number(model.stats.beads_total)
+      : Array.isArray(model.voxels)
+        ? model.voxels.length
+        : null
+    : null;
+  return {
+    beads,
+    expected,
+    matches: expected == null ? null : beads === expected,
+    duplicates,
+    outside,
+    partsCount: parts.length,
+    uniqueCells: seen.size,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* 产物 / 下载                                                         */
+/* ------------------------------------------------------------------ */
+
+/** 某步产物 map（后端没给时用契约默认路径兜底）。 */
+export function artifactsForStep(meta, n) {
+  const step = meta ? getStep(meta, n) : null;
+  const fromServer = step && step.artifacts && Object.keys(step.artifacts).length ? step.artifacts : null;
+  return { ...(DEFAULT_ARTIFACTS[n] || {}), ...(fromServer || {}) };
+}
+
+/**
+ * 下载菜单条目。只列「该步已完成」的产物；目录型产物（views）跳过。
+ * 返回 [{step, title, items:[{key,label,path,ext}]}]
+ */
+export function downloadEntries(meta) {
+  const groups = [];
+  for (const s of STEPS) {
+    const step = meta ? getStep(meta, s.n) : null;
+    if (!meta || !step || step.status !== 'done') continue;
+    const artifacts = artifactsForStep(meta, s.n);
+    const labels = ARTIFACT_LABELS[s.n] || {};
+    const items = [];
+    for (const [key, relpath] of Object.entries(artifacts)) {
+      if (!relpath || typeof relpath !== 'string') continue;
+      if (key === 'views' || key === 'view_files') continue; // 三视图单独展开
+      const metaInfo = labels[key] || {};
+      if (metaInfo.dir) continue;
+      const ext = metaInfo.ext || (relpath.split('.').pop() || 'file');
+      items.push({ key, label: metaInfo.label || relpath, path: relpath, ext });
+    }
+    // 真实后端 step4.artifacts.view_files = {front,right,top,iso,exploded: "<相对路径>"}
+    const viewFiles = artifacts.view_files;
+    if (viewFiles && typeof viewFiles === 'object' && !Array.isArray(viewFiles)) {
+      for (const [view, relpath] of Object.entries(viewFiles)) {
+        if (!relpath || typeof relpath !== 'string') continue;
+        items.push({
+          key: `views.${view}`,
+          label: `三视图 · ${VIEW_FILE_LABELS[view] || view}`,
+          path: relpath,
+          ext: 'png',
+        });
+      }
+    }
+    if (items.length) groups.push({ step: s.n, title: `步骤 ${s.n} · ${s.short}`, items });
+  }
+  return groups;
+}
+
+export function artifactBasename(relpath) {
+  const s = String(relpath || '');
+  const parts = s.split('/').filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : 'download';
+}
+
+/** 附件 URL（相对路径，同源）。relpath 逐段编码，禁止 ../。 */
+export function artifactUrl(projectId, relpath) {
+  if (!projectId || !relpath) return '';
+  const segs = String(relpath)
+    .split('/')
+    .filter((s) => s !== '' && s !== '.' && s !== '..')
+    .map(encodeURIComponent);
+  return `/api/project/${encodeURIComponent(projectId)}/artifact/${segs.join('/')}`;
+}
+
+/** 加缓存戳（避免重跑后浏览器用旧图）；失败时前端会自动退回无参数 URL。 */
+export function withCacheBust(url, version) {
+  if (!url) return '';
+  if (version == null || version === '') return url;
+  return `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(String(version))}`;
+}
+
+/** 步骤产物按类型取图片 URL。 */
+export function stepArtifactUrl(meta, projectId, n, key) {
+  if (!meta || !projectId) return '';
+  const artifacts = artifactsForStep(meta, n);
+  const relpath = artifacts[key];
+  if (!relpath) return '';
+  const version =
+    (meta.steps && meta.steps[String(n)] && (meta.steps[String(n)].finished_at || meta.steps[String(n)].duration_ms)) ||
+    meta.updated_at ||
+    '';
+  return withCacheBust(artifactUrl(projectId, relpath), version);
+}

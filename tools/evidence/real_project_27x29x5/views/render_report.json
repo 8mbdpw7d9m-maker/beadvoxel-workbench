@@ -1,0 +1,63 @@
+{
+ "ok": true,
+ "blender_version": "4.5.9 LTS",
+ "engine_requested": "EEVEE",
+ "engine_used": "BLENDER_EEVEE_NEXT",
+ "views": {
+  "front": {
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/real_project_27x29x5/views/front.png",
+   "width": 1015,
+   "height": 1087,
+   "ms": 3805,
+   "voxels": 1113
+  },
+  "right": {
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/real_project_27x29x5/views/right.png",
+   "width": 223,
+   "height": 1087,
+   "ms": 68,
+   "voxels": 1113
+  },
+  "top": {
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/real_project_27x29x5/views/top.png",
+   "width": 1015,
+   "height": 223,
+   "ms": 52,
+   "voxels": 1113
+  },
+  "iso": {
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/real_project_27x29x5/views/iso.png",
+   "width": 807,
+   "height": 992,
+   "ms": 78,
+   "voxels": 1113
+  },
+  "exploded": {
+   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/real_project_27x29x5/views/exploded.png",
+   "width": 1113,
+   "height": 1062,
+   "ms": 100,
+   "voxels": 1113
+  }
+ },
+ "warnings": [],
+ "errors": [],
+ "parts_color_mapping": {
+  "grid_value_semantics": "model.palette index (globally, -1=empty)",
+  "fallback_parts_localpalette": [],
+  "out_of_range_cells": [],
+  "cells_total": 1113,
+  "vs_model_color_mismatch": {
+   "N1": {
+    "mismatch": 1,
+    "cells": 5,
+    "plane": "YROD",
+    "note": "YROD 销件颜色来自被挖孔层主色，允许与 model 对应格不同"
+   }
+  },
+  "model_palette_colors": 24
+ },
+ "faces": 1328,
+ "voxels": 1113,
+ "duration_ms": 4280
+}

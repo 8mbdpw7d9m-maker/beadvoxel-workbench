@@ -1,0 +1,9 @@
+## blender -b --version
+Blender 4.5.9 LTS (hash 8bf95cbd38d1 built 2026-04-21 01:30:46)
+Blender 4.5.9 LTS
+	build date: 2026-04-21
+	build time: 01:30:46
+	build commit date: 2026-04-20
+	build commit time: 14:24
+	build hash: 8bf95cbd38d1
+	build branch: blender-v4.5-release

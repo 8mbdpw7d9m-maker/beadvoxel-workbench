@@ -1,0 +1,20 @@
+[20:04:06] fixtures: /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/model.json 8x6x4 72 voxels, palette=3
+[20:04:06] PASS fixtures.8x6x4: 72 voxels / size {'w': 8, 'h': 6, 'd': 4} / 5 parts
+[20:04:06] PASS vengi.probe.found: version=0.6.0.0 path=/Users/bytedance/Documents/deepseek-harness/hobby/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/MacOS/vengi-voxconvert
+[20:04:06] PASS vengi.probe.script_support: Lua --script 实测生成: --script <file.lua>（volume:setVoxel / node:palette），无输入时默认 64³ 体积，脚本内 resize 到精确尺寸
+[20:04:06] PASS vengi.probe.formats: 44 个可导扩展名；含 vox=True obj=True gltf=True
+[20:04:06] PASS vengi.generate.lua: method=lua voxels=72 warnings=[]
+[20:04:06] PASS vengi.generate.python: method=python-stdlib voxels=72
+[20:04:06] PASS vengi.lua_equals_python: Lua/Python 两路生成逐格一致=True（72 voxels, size=[8, 6, 4]）
+[20:04:06] PASS vengi.validate_vox: size=[8, 6, 4] voxels=72 backend=python-stdlib+voxconvert-readback voxconvert_readback=True
+[20:04:06] PASS vengi.readback: voxconvert --json all -> size=[8, 6, 4] voxels=72 mesh={'vertices': 284, 'indices': 426}
+[20:04:06] PASS vengi.black_palette_count: 纯黑 #000000 计为有效色号: palette_colors=2 (期望 2), method=lua, ok=True
+[20:04:06] PASS vengi.convert_roundtrip: obj=True(24709B) gltf=True(76258B, meshes=1) back_vox=72
+[20:04:06] PASS vengi.validate_missing_file: 不存在的 .vox -> ok=False
+[20:04:06] PASS vengi.convert_missing_input: 不存在的输入 -> ok=False
+[20:04:06] PASS blender.probe.found: version=4.5.9 LTS path=/Users/bytedance/Documents/deepseek-harness/hobby/tools/blender/Blender.app/Contents/MacOS/Blender
+[20:04:11] PASS blender.render_views: engine_used=BLENDER_EEVEE_NEXT duration_ms=4057 outputs=['front', 'right', 'top', 'iso', 'exploded'] png={'front': (331, 259), 'right': (187, 259), 'top': (331, 187), 'iso': (298, 321), 'exploded': (453, 334)} error=None
+[20:04:13] PASS blender.render_workbench: engine_used=BLENDER_WORKBENCH error=None
+[20:04:13] PASS blender.render_cycles: engine_used=CYCLES error=None
+[20:04:14] PASS blender.bad_engine_returns_error: 未知 engine -> ok=False error=ValueError: 不支持的 engine: BOGUS（可选 EEVEE/WORKBENCH/CYCLES）
+[20:04:14] PASS blender.missing_model_returns_error: 不存在的 model.json -> ok=False

@@ -1,0 +1,17 @@
+# 运行时数据（项目、日志、测试产物），本地生成、不入库
+data/
+# 交付产物（本地生成，体积大，不入库）
+output/
+# downloaded binaries / large tools
+tools/vengi/voxconvert/
+tools/blender/Blender.app/
+tools/mnt/
+tools/*.dmg
+tools/*.tar.*
+tools/*.zip
+# caches
+.cache/
+__pycache__/
+*.pyc
+.DS_Store
+node_modules/
