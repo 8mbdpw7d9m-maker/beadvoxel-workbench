@@ -309,6 +309,7 @@ function renderProjectSelect() {
   const list = [...state.projects];
   if (current && !list.some((p) => p.id === current.id)) list.unshift(current);
   clear(select);
+  updateDeleteProjectButton();
   if (!list.length) {
     select.hidden = true;
     if (hint) hint.hidden = false;
@@ -322,6 +323,65 @@ function renderProjectSelect() {
     option.textContent = project.name || project.id;
     if (current && project.id === current.id) option.selected = true;
     select.appendChild(option);
+  }
+}
+
+/** 删除项目按钮状态：无项目/运行中/上传中禁用。 */
+function updateDeleteProjectButton() {
+  const btn = el('btn-delete-project');
+  if (!btn) return;
+  const busy = Boolean(state.running || state.uploadBusy);
+  btn.disabled = !state.projectId || busy;
+  const name = state.project ? state.project.name || state.project.id : '';
+  btn.title = state.projectId
+    ? `删除当前项目「${name}」（二次确认，不可恢复）`
+    : '当前没有可删除的项目';
+}
+
+async function deleteProjectFlow() {
+  if (!state.projectId || !state.project) {
+    toast('当前没有可删除的项目', 'warn');
+    return;
+  }
+  if (state.running) {
+    toast('正在运行，请等待完成后再删除项目', 'warn');
+    return;
+  }
+  if (state.uploadBusy) {
+    toast('正在上传/删除原图，请稍候再删除项目', 'warn');
+    return;
+  }
+  const deletedId = state.projectId;
+  const name = state.project.name || deletedId;
+  const confirmed = await showConfirm({
+    title: `删除项目「${name}」？`,
+    desc: '将删除该项目目录及全部产物（原图/模型/爆炸图/顺序图/排版/总图），不可恢复。',
+    confirmText: '删除项目',
+  });
+  if (!confirmed) return;
+  setStatus(`正在删除项目「${name}」…`, 'busy');
+  try {
+    await api.deleteProject(deletedId);
+    state.projectId = null;
+    state.project = null;
+    try {
+      window.localStorage.removeItem(PROJECT_STORAGE_KEY);
+    } catch {
+      /* 忽略 localStorage 不可用 */
+    }
+    toast(`项目「${name}」已删除`, 'ok', 5000);
+    logLine(`已删除项目：${name}`, 'warn');
+    await loadProjects();
+    if (!state.project && !state.projects.length) {
+      renderProjectlessState();
+      toast('暂无项目，上传原图会自动新建项目', 'info', 6000);
+    }
+    setStatus('项目已删除', 'ok');
+  } catch (err) {
+    toast(`删除项目失败：${errText(err)}`, 'error', 7000);
+    setStatus('删除项目失败', 'error');
+  } finally {
+    updateDeleteProjectButton();
   }
 }
 
@@ -659,6 +719,7 @@ function renderSourceCard() {
       modelingEl.textContent = '';
     }
   }
+  updateDeleteProjectButton();
 }
 
 function openUploadPicker(role = 'front') {
@@ -1553,6 +1614,7 @@ function updateRunControls() {
       ? '<span>运行中…</span>'
       : '<svg class="icon"><use href="#i-play"></use></svg><span>运行全部 5 步</span>';
   }
+  updateDeleteProjectButton();
 }
 
 /* ------------------------------------------------------------------ */
@@ -3147,6 +3209,7 @@ function setRunning(running) {
     const node = el(id);
     if (node) node.disabled = lock;
   }
+  updateDeleteProjectButton();
   const slots = el('source-slots');
   if (slots) slots.setAttribute('aria-disabled', lock ? 'true' : 'false');
   renderStepNav();
@@ -3457,6 +3520,7 @@ function showConfirm({ title, desc = '', confirmText = '确定' }) {
 function setupStaticEvents() {
   el('btn-upload').addEventListener('click', () => el('file-input').click());
   el('btn-new-project').addEventListener('click', newProjectFlow);
+  el('btn-delete-project').addEventListener('click', deleteProjectFlow);
   el('btn-run-all').addEventListener('click', () => runAll());
   el('btn-run-all-side').addEventListener('click', () => runAll());
   el('btn-download').addEventListener('click', (event) => {

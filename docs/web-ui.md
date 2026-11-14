@@ -27,19 +27,20 @@ three.js 位于 `web/vendor/`（Lead 提供），`index.html` 用 importmap 映�
 
 ## 2. 页面结构
 
-- **顶栏**：品牌「BeadVoxel · 立体拼豆工作台」、项目下拉 + 新建、上传原图、色号表（含色数徽标）、
+- **顶栏**：品牌「BeadVoxel · 立体拼豆工作台」、项目下拉 + 新建 + **删除当前项目**（二次确认，运行/上传中禁用）、上传原图、色号表（含色数徽标）、
   Vengi / Blender 连接器徽标（绿=已安装、灰=未安装/降级、悬停显示路径/版本/原因）、下载菜单、运行全部。
-- **左侧栏**（内部滚动）：
-  - 原图卡片（三视图槽位）：**正面原图（必填）/ 右视图（可选）/ 俯视图（可选）** 三个槽位；
+- **左侧栏**（flex：上方滚动区 + 底部固定「全流程」footer）：
+  - 原图卡片（**同栏三列紧凑布局**）：**正面原图（必填）/ 右视图（可选）/ 俯视图（可选）** 三个槽位同一行并排；
     每槽支持拖拽 + 点选、缩略图、文件名/尺寸、替换/删除；空槽显示方向提示与建议尺寸
     （右视「左=前脸 · 右=后脑」、俯视「上=后脑 · 下=前脸」，并提示与正面同高/同宽）；
     顶部模式提示：只有正面 →「单图模式：浮雕立体」，有右/俯视 →「三视图模式：交集体素，更立体」；
-    步骤1 完成后显示 `model.modeling` 的实际模式与使用视图；
+    步骤1 完成后显示 `model.modeling` 的实际模式与使用视图；整块约 220–260px，窄宽（≤760/≤520px）自动折成 2/1 列；
   - 五步导航：① 原图→3D ② 拆件/爆炸 ③ 拼接顺序图 ④ 零件排版图 ⑤ 标准拼豆总图；
     状态徽标（未运行 / 运行中 / 成功 / 失败+错误）、运行本步 / 预览、前置未完成时禁用并提示；
   - 步骤参数面板：按当前步骤显示参数（写回 `POST /settings`，防抖保存）；步骤1 额外提供
     「建模依据」`views_mode`（auto/三视图/单图）与「右视图翻转」`right_flip`、「俯视图翻转」`top_flip`；
-  - 全流程面板：运行全部按钮、进度条、日志（每步成功/失败、失败停在该步、可单独重跑）。
+  - 底部**固定「全流程」footer**：不随上方滚动；含运行全部 5 步按钮、进度条、运行状态与日志（日志自身 max-height 120px 内部滚动）；
+    上方「原图卡 + 五步导航 + 步骤参数」在 `.sidebar-scroll` 内独立滚动，窗口高度变化时 footer 始终可见。
 - **主区**：
   - 步骤1：three.js 体素 3D（OrbitControls 旋转/缩放/平移、整数格方块、无平滑、地面格网、坐标轴），
     可切「格稿 PNG」；右侧模型统计 + 色号用量 + 提示；
@@ -67,14 +68,15 @@ three.js 位于 `web/vendor/`（Lead 提供），`index.html` 用 importmap 映�
 3. 上传：FileReader → base64 → `POST /upload`，body 带 `role: front|right|top`（默认 front；
    无项目时先 `POST /projects` 自动建项目）；删除视图用 `POST /upload {remove:true, role}`。
    响应 `{source, sources, views, mode_hint, project}`；任何上传/删除服务端都会清空五步状态，
-   前端刷新 meta、提示「请重新运行步骤 1–4」，并清掉缓存的 model/parts/图片。
-4. 运行本步：`POST /step/<n>`；运行全部：`POST /run-all`，期间每 1.2s 轮询 `GET /project/<id>` 更新步骤徽标
+   前端刷新 meta、提示「请重新运行步骤 1–5」，并清掉缓存的 model/parts/图片。
+4. 删除项目：`DELETE /api/project/<id>`（二次确认；删除后刷新项目列表并切到下一个项目或空态；运行/上传中禁用）。
+5. 运行本步：`POST /step/<n>`；运行全部：`POST /run-all`，期间每 1.2s 轮询 `GET /project/<id>` 更新步骤徽标
    （服务端并发处理请求时可见实况，单线程时会阻塞轮询，不影响最终结果），完成后按结果刷新并选中失败步/总图。
-5. 产物加载按需：步骤1 `GET /model`；步骤2 `GET /parts`；步骤3 `GET /artifact/...`（sequence.json + PNG）；
+6. 产物加载按需：步骤1 `GET /model`；步骤2 `GET /parts`；步骤3 `GET /artifact/...`（sequence.json + PNG）；
    步骤4/5 `GET /artifact/...`（PNG + layout/legend JSON）。
    图片 URL 会带 `?v=<finished_at|updated_at>` 缓存戳，加载失败自动退回无参数 URL。
-6. 下载：浏览器 `fetch` artifact → Blob → `<a download>`；下载菜单按各步 `artifacts` 实际内容生成，
-   自动展开 step4 的 `view_files` 对象，跳过目录型路径。
+7. 下载：浏览器 `fetch` artifact → Blob → `<a download>`；下载菜单按各步 `artifacts` 实际内容生成，
+   自动展开 step5 的 `view_files` 对象，跳过目录型路径。
 
 ## 4. 步骤状态与门禁
 
@@ -124,7 +126,7 @@ node --check web/js/viewer3d.js
 node scripts/test_web.mjs
 ```
 
-`scripts/test_web.mjs` 覆盖 66 项：
+`scripts/test_web.mjs` 覆盖 68 项：
 - 静态资源/页面结构：`GET /`、关键 DOM id（含三视图三槽与方向提示）、importmap 指向本地 vendor、无外部 CDN、JS 语法；
 - `core.js` 纯逻辑：门禁（正面原图必填）、三视图来源归一化 `projectSources`、`sourceModeHint`
   （none/single/three_view/强制三视图缺失）、`modelingInfo`、色号表解析、体素→渲染坐标、
@@ -195,6 +197,7 @@ node scripts/test_web.mjs
 
 - `POST /upload`：`role` 默认 front；`remove:true` 删除；响应需含 `source/sources/project`，
   `views`、`mode_hint` 前端会直接用于模式提示（缺失时按 `sources` 自行推导）；上传/删除后清空五步状态。
+- `DELETE /api/project/<id>`：删除项目目录与全部产物，返回 `{ok:true}`；前端删除后刷新列表/空态。
 - `meta.sources = {front,right,top}`；`meta.source` 保持兼容（=front）；预览直接用
   `meta.sources.<role>.file` 拼 `/artifact/...`。
 - `settings.views_mode/right_flip/top_flip` 通过 `POST /settings` 合并；前端参数面板已接入。

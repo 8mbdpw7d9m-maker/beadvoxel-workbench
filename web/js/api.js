@@ -138,6 +138,9 @@ export function createApi(baseUrl = '') {
     getPalette: (paletteId = 'mard291') => request(`/api/palettes/${encodeId(paletteId)}`, { timeoutMs: 15_000 }),
 
     listProjects: () => request('/api/projects', { timeoutMs: 10_000 }),
+    /** 删除项目（含项目目录与全部产物）；后端 DELETE /api/project/<id>。 */
+    deleteProject: (projectId) =>
+      request(`/api/project/${encodeId(projectId)}`, { method: 'DELETE', timeoutMs: 30_000 }),
     createProject: (name) => request('/api/projects', { method: 'POST', body: { name } }),
     getProject: (projectId) => request(`/api/project/${encodeId(projectId)}`, { timeoutMs: 15_000 }),
     /**

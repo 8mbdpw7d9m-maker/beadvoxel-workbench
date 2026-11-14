@@ -40,6 +40,7 @@
     <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 2.35 5.65M4 20v-7h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8.5" cy="9.5" r="1.8" fill="currentColor"/><path d="m4 18 5.5-6 4 4 2.5-3L20 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 1 0-5.66-5.66l-1.5 1.5M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 1 0 5.66 5.66l1.5-1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M10 11v6M14 11v6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
   </svg>
@@ -71,6 +72,9 @@
         <span id="project-empty-hint" class="muted nowrap" hidden>未创建项目</span>
         <button id="btn-new-project" class="btn ghost sm" type="button" title="新建项目">
           <svg class="icon"><use href="#i-plus"></use></svg><span>新建</span>
+        </button>
+        <button id="btn-delete-project" class="btn ghost sm danger" type="button" title="删除当前项目（需二次确认，不可恢复）" disabled>
+          <svg class="icon"><use href="#i-trash"></use></svg><span>删除</span>
         </button>
       </div>
 
@@ -107,6 +111,7 @@
 
     <div id="workspace">
       <aside id="sidebar" aria-label="工作流与参数">
+        <div id="sidebar-scroll" class="sidebar-scroll">
         <section id="source-card" class="card source-card">
           <div class="card-head">
             <span class="card-title">原图 · 三视图</span>
@@ -124,7 +129,7 @@
               </div>
               <div class="slot-empty">
                 <svg class="icon"><use href="#i-image"></use></svg>
-                <p>拖拽 / 点击上传</p>
+                <p>点击上传</p>
                 <span class="slot-orient">左→右 = -X→+X</span>
               </div>
               <div class="slot-preview" hidden>
@@ -150,7 +155,7 @@
               </div>
               <div class="slot-empty">
                 <svg class="icon"><use href="#i-image"></use></svg>
-                <p>拖拽 / 点击上传</p>
+                <p>点击上传</p>
                 <span class="slot-orient">左=前脸 · 右=后脑</span>
                 <span class="slot-suggest" id="slot-suggest-right"></span>
               </div>
@@ -177,7 +182,7 @@
               </div>
               <div class="slot-empty">
                 <svg class="icon"><use href="#i-image"></use></svg>
-                <p>拖拽 / 点击上传</p>
+                <p>点击上传</p>
                 <span class="slot-orient">上=后脑 · 下=前脸</span>
                 <span class="slot-suggest" id="slot-suggest-top"></span>
               </div>
@@ -198,9 +203,8 @@
               </div>
             </div>
           </div>
-          <div id="source-grid" class="source-grid muted small"></div>
           <div id="source-modeling" class="source-modeling" hidden></div>
-          <p class="source-tip muted small">只有正面也能跑（单图浮雕）；补充右视/俯视后按三视图交集体素建模，更立体。PNG / JPG / WEBP，建议 ≥ 512px。</p>
+          <p class="source-tip muted small">只传正面也能跑；补充右/俯视更立体（PNG/JPG/WEBP）</p>
         </section>
 
         <nav id="step-nav" class="step-nav" aria-label="五步工作流程"></nav>
@@ -212,6 +216,7 @@
           </div>
           <div id="param-form" class="param-form"></div>
         </section>
+        </div>
 
         <section id="run-panel" class="card run-panel">
           <div class="card-head">

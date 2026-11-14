@@ -81,6 +81,93 @@ def build_exploded_v2(model: dict, parts: list, raw_assembly=None, explode=None,
             vec = _fallback_offset(part)
         vec3 = _int3(vec)
         offsets[pid] = [int(round(v * gain)) for v in vec3]
+    # 爆炸方向修正：一律朝「远离装配体中心」的方向外移，避免零件内缩/相互穿插。
+    # 逐轴判断：若位移分量与「件中心 - 装配体中心」方向相反，则翻转该分量（只改显示位移）。
+    try:
+        all_pts = []
+        part_centroids = {}
+        for part in parts:
+            pts = [xyz for _row, _col, _p, xyz in sc.grid_cells_world(part)]
+            if not pts:
+                continue
+            cx = sum(p[0] for p in pts) / len(pts)
+            cy = sum(p[1] for p in pts) / len(pts)
+            cz = sum(p[2] for p in pts) / len(pts)
+            part_centroids[part.get("id")] = (cx, cy, cz)
+            all_pts.extend(pts)
+        if all_pts:
+            ox = (min(p[0] for p in all_pts) + max(p[0] for p in all_pts)) / 2.0
+            oy = (min(p[1] for p in all_pts) + max(p[1] for p in all_pts)) / 2.0
+            oz = (min(p[2] for p in all_pts) + max(p[2] for p in all_pts)) / 2.0
+            center = (ox, oy, oz)
+            flipped = 0
+            for pid, off in offsets.items():
+                cen = part_centroids.get(pid)
+                if not cen:
+                    continue
+                out = [cen[0] - center[0], cen[1] - center[1], cen[2] - center[2]]
+                new = list(off)
+                for k in range(3):
+                    if new[k] == 0:
+                        continue
+                    if abs(out[k]) <= 0.10:
+                        # 件在某轴方向几乎居中（如贯穿锁条）：用装配方向/法向决定符号
+                        part = by_id.get(pid) or {}
+                        vec = _int3(part.get("insert_dir") or [0, 0, 0])
+                        if vec[k] != 0 and vec[k] * new[k] < 0:
+                            new[k] = -new[k]
+                        continue
+                    if out[k] * new[k] < 0:
+                        new[k] = -new[k]
+                if new != list(off):
+                    flipped += 1
+                offsets[pid] = new
+            if flipped:
+                warnings.append(f"爆炸方向已按「远离装配体中心」修正 {flipped} 个零件")
+    except Exception as e:  # 修正失败不影响基本爆炸
+        warnings.append(f"爆炸方向修正跳过：{type(e).__name__}: {e}")
+
+    # 重新计算爆炸位移：一律沿自身法向/插入轴、朝远离装配体中心方向拉开足够距离，
+    # 保证相反两侧的板片不会重叠、零件不交错（只影响显示坐标）。
+    try:
+        idx = {"X": 0, "Y": 1, "Z": 2}
+        size_dims = (float(size.get("w") or 1), float(size.get("d") or 1), float(size.get("h") or 1))
+        for part in parts:
+            pid = part.get("id")
+            cen = part_centroids.get(pid)
+            if not cen:
+                continue
+            kind = sc.part_kind(part)
+            plane = str(part.get("plane") or "XZ").upper()
+            normal = str(part.get("normal") or {"XZ": "Y", "YZ": "X", "XY": "Z", "YROD": "Y"}.get(plane, "Y")).upper()
+            axis = idx.get(normal, 1)
+            ins = _int3(part.get("insert_dir") or [0, 0, 0])
+            ins_axis = next((k for k in range(3) if ins[k]), None)
+            if kind in ("tie", "pin") and ins_axis is not None:
+                axis = ins_axis
+            delta = cen[axis] - center[axis]
+            if abs(delta) > 0.2:
+                sign = 1 if delta > 0 else -1
+            elif ins_axis == axis and ins[axis] != 0:
+                sign = 1 if ins[axis] > 0 else -1
+            elif ins_axis is not None and ins[ins_axis] != 0:
+                sign = 1 if ins[ins_axis] > 0 else -1
+            else:
+                sign = 1
+            span = size_dims[axis]
+            if kind in ("tie", "pin"):
+                mag = max(span * 0.55 + 8.0, abs(delta) * 2.0 + 6.0)
+            elif kind in ("clip", "edge", "key"):
+                mag = max(abs(delta) * 1.6 + 6.0, 7.0)
+            else:
+                mag = max(abs(delta) * 2.2 + 5.0, 6.0)
+            vec = [0, 0, 0]
+            vec[axis] = sign * int(round(mag))
+            offsets[pid] = vec
+        warnings.append("爆炸位移已按「远离装配体中心」重算（分件沿法向/轴向拉开，避免交错）")
+    except Exception as e:  # 失败时保留 decompose 建议位移
+        warnings.append(f"爆炸位移重算跳过：{type(e).__name__}: {e}")
+
     # 若 decompose 的爆炸位移过于单一，补一点按件聚类的微调（只影响显示）
     axes_used = set()
     for pid, off in offsets.items():

@@ -927,6 +927,22 @@ function createMockServer() {
       sendStatic(res, null, pathname);
       return;
     }
+    if (method === 'DELETE') {
+      const match = /^\/api\/project\/([^/]+)$/.exec(pathname);
+      if (!match) {
+        sendJson(res, 404, { ok: false, error: '未知接口' });
+        return;
+      }
+      const pid = decodeURIComponent(match[1]);
+      if (!state.projects.has(pid)) {
+        sendJson(res, 200, { ok: false, error: '项目不存在' });
+        return;
+      }
+      state.projects.delete(pid);
+      for (const key of [...state.files.keys()]) if (key.startsWith(`${pid}:`)) state.files.delete(key);
+      sendJson(res, 200, { ok: true });
+      return;
+    }
 
     if (pathname === '/api/health' && method === 'GET') {
       sendJson(res, 200, { ok: true, version: '0.1.0', uptime_ms: 1234 });
@@ -1215,7 +1231,8 @@ async function main() {
       'source-slots',
       'source-mode-hint',
       'source-mode-text',
-      'source-grid',
+      'sidebar-scroll',
+      'btn-delete-project',
       'source-modeling',
       'slot-thumb-front',
       'slot-thumb-right',
@@ -1389,6 +1406,37 @@ async function main() {
     assert.ok(stylesCss.includes('three-viewport'));
   });
 
+  await test('侧栏固定 footer + 上传三栏紧凑结构（静态 DOM/CSS）', async () => {
+    // HTML：run-panel 必须在 sidebar 内、但不在 sidebar-scroll 滚动区内（sidebar-scroll 先关闭）
+    assert.ok(indexHtml.includes('id="sidebar-scroll"'));
+    assert.ok(indexHtml.includes('id="btn-delete-project"'));
+    assert.ok(indexHtml.includes('id="source-slots"'));
+    assert.ok(indexHtml.includes('data-role="front"') && indexHtml.includes('data-role="right"') && indexHtml.includes('data-role="top"'));
+    assert.ok(
+      /<\/section>\s*<\/div>\s*<section id="run-panel"/s.test(indexHtml),
+      'run-panel 应是 sidebar-scroll 的兄弟（不随上方内容滚动）',
+    );
+    const scrollPos = indexHtml.indexOf('id="sidebar-scroll"');
+    const runPos = indexHtml.indexOf('id="run-panel"');
+    const asideEnd = indexHtml.indexOf('</aside>');
+    assert.ok(scrollPos < runPos && runPos < asideEnd, 'run-panel 顺序异常');
+    // CSS：sidebar 不滚动，滚动交给 sidebar-scroll；run-panel 固定为 footer
+    assert.ok(/#sidebar\s*\{[^}]*overflow:\s*hidden/s.test(stylesCss), '#sidebar 需要 overflow:hidden');
+    assert.ok(/\.sidebar-scroll\s*\{[^}]*flex:\s*1/s.test(stylesCss), '.sidebar-scroll 需要 flex:1');
+    assert.ok(/\.sidebar-scroll\s*\{[^}]*overflow-y:\s*auto/s.test(stylesCss), '.sidebar-scroll 需要内部滚动');
+    assert.ok(/\.run-panel\s*\{[^}]*flex:\s*none/s.test(stylesCss), '.run-panel 需要固定不滚动 flex:none');
+    assert.ok(/\.run-log\s*\{[^}]*max-height:\s*120px/s.test(stylesCss), '运行日志需内部滚动 max-height:120px');
+    // CSS：三槽同一行三列，窄宽折行 2/1 列
+    assert.ok(/\.source-slots\s*\{[^}]*grid-template-columns:\s*repeat\(3/s.test(stylesCss), 'source-slots 需要三栏 grid');
+    assert.ok(/\.source-slots\s*\{[^}]*gap:\s*6px/s.test(stylesCss));
+    assert.ok(/@media \(max-width: 760px\)[\s\S]*?\.source-slots\s*\{[^}]*repeat\(2/s.test(stylesCss), '窄宽需要 2 列折行');
+    assert.ok(/@media \(max-width: 520px\)[\s\S]*?\.source-slots\s*\{[^}]*1fr/s.test(stylesCss), '超窄需要单列');
+    // 紧凑高度：缩略图 52px、隐藏 source-grid/建议文本
+    assert.ok(/\.slot-thumb\s*\{[^}]*height:\s*52px/s.test(stylesCss));
+    assert.ok(/\.slot-suggest\s*\{[^}]*display:\s*none/s.test(stylesCss));
+    assert.ok(!indexHtml.includes('id="source-grid"'), '紧凑布局下应移除 source-grid 行');
+  });
+
   await test('iframe 面板铺满：html/body → #app → #workspace 100% 高度链 + client ResizeObserver', async () => {
     // 前端自己的高度链
     assert.ok(/html,\s*body\s*\{[^}]*height:\s*100%/s.test(stylesCss), 'html/body 需要 height:100%');
@@ -1396,13 +1444,15 @@ async function main() {
     assert.ok(/#app\s*\{[^}]*min-height:\s*100%/s.test(stylesCss), '#app 需要 min-height:100% 兜底');
     assert.ok(/#workspace\s*\{[^}]*flex:\s*1/s.test(stylesCss), '#workspace 需要 flex:1');
     assert.ok(/#workspace\s*\{[^}]*min-height:\s*0/s.test(stylesCss), '#workspace 需要 min-height:0（防溢出空白）');
-    assert.ok(/#sidebar\s*\{[^}]*overflow-y:\s*auto/s.test(stylesCss), '#sidebar 需要内部滚动');
-    // DSH 插件面板（lib/client.js）用 ResizeObserver 量父容器高度并撑满 iframe
+    assert.ok(/#sidebar\s*\{[^}]*overflow:\s*hidden/s.test(stylesCss), '#sidebar 自身不滚动');
+    assert.ok(/\.sidebar-scroll\s*\{[^}]*overflow-y:\s*auto/s.test(stylesCss), '.sidebar-scroll 需要内部滚动');
+    // DSH 插件面板（lib/client.js）用 ResizeObserver 量父容器 + fixed 兜底铺满 iframe
     const clientJs = readText('lib/client.js');
     assert.ok(clientJs.includes('ResizeObserver'), 'client.js 需要 ResizeObserver 测量父容器');
-    assert.ok(clientJs.includes('fitHeight'), 'client.js 需要 fitHeight 自适应高度');
+    assert.ok(clientJs.includes("node.style.position = 'fixed'"), 'client.js 需要 fixed 兜底铺满主面板');
+    assert.ok(clientJs.includes('Math.max(240, avail)'), 'client.js 需要最小高度兜底');
+    assert.ok(clientJs.includes("window.addEventListener('resize'"), 'client.js 需要窗口 resize 重算');
     assert.ok(/\.bvx-frame\{[^}]*width:100%;height:100%/s.test(clientJs), 'iframe 需要 100% 宽高');
-    assert.ok(clientJs.includes('minHeight'), 'client.js 需要最小高度兜底');
   });
 
   await test('前端资源无外部 CDN / 绝对域名请求', async () => {
@@ -2643,6 +2693,25 @@ async function main() {
         return true;
       },
     );
+  });
+
+  await test('删除项目：DELETE /api/project/<id> → 列表减少 / 再次删除报不存在', async () => {
+    const created = await api.createProject('待删除项目');
+    const tempId = created.project.id;
+    const before = await api.listProjects();
+    assert.ok(before.projects.some((project) => project.id === tempId));
+    const res = await api.deleteProject(tempId);
+    assert.equal(res.ok, true);
+    const after = await api.listProjects();
+    assert.ok(!after.projects.some((project) => project.id === tempId));
+    assert.equal(after.projects.length, before.projects.length - 1);
+    await assert.rejects(
+      () => api.deleteProject(tempId),
+      (err) => /项目不存在/.test(err.message),
+    );
+    // 当前项目不受影响
+    const current = await api.getProject(projectId);
+    assert.equal(current.ok, true);
   });
 
   /* ---------------------------------------------------------------- */
