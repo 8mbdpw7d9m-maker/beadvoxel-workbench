@@ -1504,7 +1504,7 @@ def _insertion_ok(parts_doc: dict) -> bool:
     return True
 
 
-def _select_exploded_labels(parts, exploded, max_labels=18):
+def _select_exploded_labels(parts, exploded, max_labels=10):
     """爆炸图件号标注限量：优先大件（panel）+ tie/clip/edge；key/小件不逐件标。"""
     priority = {"panel": 0, "plate": 0, "tie": 1, "clip": 2, "edge": 3, "key": 9, "pin": 9}
     cand = []

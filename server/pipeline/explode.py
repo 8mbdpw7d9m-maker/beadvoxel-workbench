@@ -156,11 +156,11 @@ def build_exploded_v2(model: dict, parts: list, raw_assembly=None, explode=None,
                 sign = 1
             span = size_dims[axis]
             if kind in ("tie", "pin"):
-                mag = max(span * 0.55 + 8.0, abs(delta) * 2.0 + 6.0)
+                mag = max(span * 0.45 + 6.0, abs(delta) * 1.5 + 5.0)
             elif kind in ("clip", "edge", "key"):
-                mag = max(abs(delta) * 1.6 + 6.0, 7.0)
+                mag = max(abs(delta) * 1.2 + 4.0, 5.0)
             else:
-                mag = max(abs(delta) * 2.2 + 5.0, 6.0)
+                mag = max(abs(delta) * 1.5 + 3.0, 4.0)
             vec = [0, 0, 0]
             vec[axis] = sign * int(round(mag))
             offsets[pid] = vec
