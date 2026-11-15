@@ -2333,6 +2333,14 @@ class ImageViewer {
   }
 }
 
+function ensureAiViewer() {
+  if (state.aiViewer) return state.aiViewer;
+  state.aiViewer = new ImageViewer(el('ai-viewer'), el('ai-img'), {
+    onError: () => showViewError(1, 'AI 六视图加载失败（检查 step1/ai/views 产物）', 'load'),
+  });
+  return state.aiViewer;
+}
+
 function ensureFrontViewer() {
   if (state.frontViewer) return state.frontViewer;
   state.frontViewer = new ImageViewer(el('front-view-wrap'), el('front-img'), {
@@ -2489,7 +2497,8 @@ function renderAiStep() {
   if (viewer && img && selected) {
     viewer.hidden = false;
     img.alt = `AI 六视图 · ${sourceRoleLabel(selected)}`;
-    setImageWithFallback(img, aiViewUrl(selected));
+    // 用统一的 ImageViewer 做 fit / 缩放 / 拖拽（Mac 高 DPI/浏览器缩放下自动适配容器）
+    ensureAiViewer().setSrc(aiViewUrl(selected), { force: true });
   }
   el('step1-overlay').hidden = false;
   const badge = el('step1-badge');
