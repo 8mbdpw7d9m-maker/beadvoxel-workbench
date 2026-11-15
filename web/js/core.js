@@ -569,7 +569,8 @@ export function modelingInfo(model) {
   const raw = model && model.modeling;
   if (!raw || typeof raw !== 'object') return null;
   const mode =
-    raw.mode === 'three_view' || raw.mode === 'multi_view' || raw.mode === 'single' ? raw.mode : null;
+    raw.mode === 'three_view' || raw.mode === 'multi_view' || raw.mode === 'single' || raw.mode === 'partwise'
+      ? raw.mode : null;
   if (!mode) return null;
   const validViews = Array.isArray(raw.views) ? raw.views.filter((v) => MULTI_VIEW_ROLES.includes(v)) : [];
   const grid = raw.grid && typeof raw.grid === 'object' ? raw.grid : null;
@@ -1381,7 +1382,9 @@ export function modelingSourceInfo(model) {
     aiViews: aiViews.length,
     manualViews: roles.length - aiViews.length,
     kind: aiViews.length ? 'ai' : roles.length ? 'manual' : 'unknown',
-    label: aiViews.length ? `AI 六视图（${aiViews.length} 视图）` : roles.length ? `手动上传（${roles.length} 视图）` : '—',
+    label: info && info.mode === 'partwise'
+      ? '部件化建模（参考成品摆件比例）'
+      : aiViews.length ? `AI 六视图（${aiViews.length} 视图）` : roles.length ? `手动上传（${roles.length} 视图）` : '—',
   };
 }
 

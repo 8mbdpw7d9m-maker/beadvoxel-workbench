@@ -2677,3 +2677,23 @@ code {
     display: none;
   }
 }
+
+/* 参考成品图（步骤1/2 的摆件风格参考） */
+.reference-card {
+  margin-top: 6px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 5px 6px 6px;
+  background: rgba(255, 255, 255, 0.015);
+}
+.ref-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ref-title { font-size: 11.5px; font-weight: 600; }
+.ref-hint { font-size: 10px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ref-empty { margin-top: 4px; }
+.ref-preview { display: flex; align-items: center; gap: 7px; margin-top: 4px; }
+#ref-thumb.ref-thumb, .ref-thumb { width: 48px !important; height: 48px !important; object-fit: contain; border-radius: 6px; border: 1px solid var(--border); background: #0a0d11; flex: none; }
+.ref-info { min-width: 0; flex: 1; }
+.ref-file { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ref-dims { font-size: 10px; color: var(--text-dim); white-space: nowrap; }
+.ref-actions { display: flex; flex-direction: column; gap: 3px; flex: none; }
+.ref-actions .btn { padding: 1px 6px; font-size: 10.5px; }

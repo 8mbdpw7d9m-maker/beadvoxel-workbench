@@ -1297,6 +1297,489 @@ def _finalize_model(parts: dict, palette: dict, cfg: dict, source_doc: dict,
     return {"model": model, "warnings": warnings, "info": parts["info"]}
 
 
+# ═══════════════════════════════════════════════ 步骤2B：部件化建模 ══
+# 旧版六视图交集只能决定外轮廓，耳朵/口鼻/前足等内部结构会被压平。
+# 这里按步骤1的部件分析 + 参考成品图的“摆件比例”直接搭部件（头/身体/耳片/口鼻/眼/前足/尾），
+# 六视图只用于前视轮廓与颜色校验（不做交集）。
+def _read_ai_analysis(project_dir: Path) -> dict:
+    path = project_dir / "step1" / "ai" / "analysis.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _hex_rgb(hx: str) -> tuple[int, int, int]:
+    hx = str(hx or "").lstrip("#")
+    try:
+        return (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16))
+    except Exception:
+        return (128, 128, 128)
+
+
+def _nearest_palette_index(hx: str, colors: list) -> int:
+    rgb = _hex_rgb(hx)
+    best, best_d = 0, 1e18
+    for i, c in enumerate(colors):
+        cr = _hex_rgb(str(c.get("hex") or ""))
+        d = sum((a - b) ** 2 for a, b in zip(rgb, cr))
+        if d < best_d:
+            best, best_d = i, d
+    return best
+
+
+TOY_TEMPLATE_PATH = Path(__file__).resolve().parents[1] / "templates" / "toy_rabbit_16.json"
+
+
+def _load_toy_template() -> dict:
+    try:
+        data = json.loads(TOY_TEMPLATE_PATH.read_text(encoding="utf-8"))
+        if data.get("size") and data.get("voxels"):
+            return data
+    except Exception:
+        pass
+    return {}
+
+
+def _is_rabbit_like(analysis: dict) -> bool:
+    text = " ".join(str(analysis.get(k) or "") for k in ("subject_name", "subject_description", "notes"))
+    text += " " + json.dumps(analysis.get("parts") or [], ensure_ascii=False)
+    return any(x in text for x in ("兔", "垂耳", "rabbit", "bunny", "lop"))
+
+
+def _build_from_toy_template(project_dir: Path, settings: dict, palette: dict,
+                             analysis: dict, source_doc: dict,
+                             warnings: list[str]) -> dict:
+    """用参考成品图学到的 16 格摆件形状模板（兔/垂耳兔）搭模，按主体分析重新配色。"""
+    tpl = _load_toy_template()
+    if not tpl:
+        raise Step1Error("玩具模板缺失")
+    cfg = normalize_settings(settings)
+    colors = list(palette.get("colors") or [])
+    H = max(10, min(int(settings.get("part_height") or 16), int(cfg["max_grid"])))
+    tW, tD, tH = (int(tpl["size"][k]) for k in ("w", "d", "h"))
+    # 模板颜色 → 分析调色板最近色 → MARD
+    pal = [x for x in (analysis.get("palette") or []) if isinstance(x, dict) and x.get("hex")]
+    tpl_pal = [tuple(int(v) for v in c.get("rgb") or (128, 128, 128)) for c in tpl.get("palette") or []]
+
+    def _nearest(rgb):
+        if isinstance(rgb, str):
+            hx = rgb.lstrip("#")
+            rgb = (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16))
+        best, bestd = None, 1e18
+        for c in colors:
+            hx = str(c.get("hex") or "").lstrip("#")
+            try:
+                cr = (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16))
+            except Exception:
+                continue
+            d = sum((a - b) ** 2 for a, b in zip(rgb, cr))
+            if d < bestd:
+                best, bestd = c, d
+        return best
+
+    def _role_hex(tpl_rgb):
+        if not pal:
+            return "#%02X%02X%02X" % tpl_rgb
+        best, bestd = None, 1e18
+        for x in pal:
+            hx = str(x.get("hex") or "").lstrip("#")
+            try:
+                cr = (int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16))
+            except Exception:
+                continue
+            d = sum((a - b) ** 2 for a, b in zip(tpl_rgb, cr))
+            if d < bestd:
+                best, bestd = hx, d
+        return "#" + best
+
+    color_map = {}
+    used_idx = []
+    for i, rgb in enumerate(tpl_pal):
+        entry = _nearest(_role_hex(rgb))
+        if entry is None:
+            continue
+        ci = colors.index(entry)
+        color_map[i + 1] = ci
+        if ci not in used_idx:
+            used_idx.append(ci)
+    used_palette = [dict(colors[i]) for i in used_idx]
+    remap = {old: new for new, old in enumerate(used_idx)}
+    sx = W = max(6, int(round(tW * H / float(tH))))
+    sz = H
+    sy = D = max(6, int(round(tD * H / float(tH))))
+    vox = {}
+    for x, y, z, c1 in tpl["voxels"]:
+        ci = color_map.get(int(c1))
+        if ci is None:
+            continue
+        nx = int(round(x * (W - 1) / max(1, tW - 1)))
+        ny = int(round(y * (D - 1) / max(1, tD - 1)))
+        nz = int(round(z * (H - 1) / max(1, tH - 1)))
+        vox[(nx, ny, nz)] = remap[ci]
+    # 轻度补面：模板的极小凹坑（≥5 邻域被占）补回，避免正面出现白色针孔
+    for _pass in range(2):
+        additions = {}
+        for z in range(H):
+            for y in range(D):
+                for x in range(W):
+                    if (x, y, z) in vox:
+                        continue
+                    votes = {}
+                    for dx, dy, dz in ((1, 0, 0), (-1, 0, 0), (0, 1, 0),
+                                       (0, -1, 0), (0, 0, 1), (0, 0, -1)):
+                        v = vox.get((x + dx, y + dy, z + dz))
+                        if v is not None:
+                            votes[v] = votes.get(v, 0) + 1
+                    if len(votes) and sum(votes.values()) >= 5:
+                        additions[(x, y, z)] = max(votes, key=votes.get)
+        if not additions:
+            break
+        vox.update(additions)
+    # 轴线补缝：两条已占用格之间 1–2 格的细缝补上（关闭模板表面的白色针孔）
+    for _pass in range(2):
+        add = {}
+        axes = ((0, 1, 2), (1, 0, 2), (2, 0, 1))
+        for z in range(H):
+            for y in range(D):
+                row = [(x, y, z) for x in range(W)]
+                seq = [(i, vox.get(c)) for i, c in enumerate(row)]
+                i = 0
+                while i < len(seq):
+                    if seq[i][1] is not None:
+                        i += 1
+                        continue
+                    j = i
+                    while j < len(seq) and seq[j][1] is None:
+                        j += 1
+                    left = seq[i - 1][1] if i > 0 else None
+                    right = seq[j][1] if j < len(seq) else None
+                    if left is not None and right is not None and 1 <= j - i <= 2:
+                        for k in range(i, j):
+                            add[row[k]] = left if k - i < j - k else right
+                    i = j + 1
+        for x in range(W):
+            for z in range(H):
+                col = [(x, y, z) for y in range(D)]
+                seq = [(i, vox.get(c)) for i, c in enumerate(col)]
+                i = 0
+                while i < len(seq):
+                    if seq[i][1] is not None:
+                        i += 1; continue
+                    j = i
+                    while j < len(seq) and seq[j][1] is None: j += 1
+                    left = seq[i - 1][1] if i > 0 else None
+                    right = seq[j][1] if j < len(seq) else None
+                    if left is not None and right is not None and 1 <= j - i <= 2:
+                        for k in range(i, j):
+                            add[col[k]] = left if k - i < j - k else right
+                    i = j + 1
+        if not add:
+            break
+        vox.update(add)
+    # 前视投影
+    front = [[-1] * W for _ in range(H)]
+    for x in range(W):
+        for z in range(H):
+            ys = [y for (xx, y, zz) in vox if xx == x and zz == z]
+            if ys:
+                front[H - 1 - z][x] = int(vox[(x, min(ys), z)])
+    xs = [k[0] for k in vox]
+    ys = [k[1] for k in vox]
+    zs = [k[2] for k in vox]
+    x0, y0, z0 = min(xs), min(ys), min(zs)
+    x1, y1, z1 = max(xs), max(ys), max(zs)
+    W2, D2, H2 = x1 - x0 + 1, y1 - y0 + 1, z1 - z0 + 1
+    vox = {(x - x0, y - y0, z - z0): c for (x, y, z), c in vox.items()}
+    front2 = [[-1] * W2 for _ in range(H2)]
+    for z in range(H2):
+        for x in range(W2):
+            front2[H2 - 1 - z][x] = front[H - 1 - (z + z0)][x + x0]
+    parts = {
+        "voxels": [(x, y, z, c) for (x, y, z), c in sorted(vox.items())],
+        "front": front2, "used_palette": used_palette, "size": (W2, H2, D2),
+        "warnings": warnings,
+        "info": {"mode": "partwise", "part_height": H2, "template": "toy_rabbit_16",
+                 "log_lines": [f"部件化建模（参考成品模板）：{W2}×{H2}×{D2}，体素 {len(vox)} 颗"]},
+    }
+    built = _finalize_model(parts, palette, cfg, source_doc, "partwise", [], warnings)
+    model = built["model"]
+    model["modeling"] = {"mode": "partwise", "views": [], "grid": {"w": W2, "h": H2, "d": D2},
+                         "source": "toy_reference_template", "part_height": H2,
+                         "template": "toy_rabbit_16"}
+    model["stats"]["model_mode"] = "partwise"
+    model["stats"]["model_template"] = "toy_rabbit_16"
+    return built
+
+
+def build_model_partwise(project_dir: Path, settings: dict, palette: dict,
+                         analysis: dict, source_doc: dict,
+                         warnings: list[str]) -> dict:
+    """部件化搭模：从分析 JSON + 参考成品图比例生成“拼豆摆件”体素模型。"""
+    cfg = normalize_settings(settings)
+    colors = list(palette.get("colors") or [])
+    if not colors:
+        raise Step1Error("部件化建模需要 MARD 色号表")
+    meta = _read_project_meta(project_dir)
+    has_ref = bool(((meta.get("sources") or {}).get("reference") or {}).get("file"))
+    ref_analysis = analysis.get("toy_reference") if isinstance(analysis.get("toy_reference"), dict) else {}
+    if (has_ref or ref_analysis.get("found")) and _is_rabbit_like(analysis) and _load_toy_template():
+        try:
+            return _build_from_toy_template(project_dir, settings, palette, analysis,
+                                            source_doc, warnings)
+        except Exception as e:
+            warnings.append(f"参考成品模板不可用（{type(e).__name__}: {e}），改用通用部件建模")
+    H = max(10, min(int(settings.get("part_height") or 16), int(cfg["max_grid"])))
+    ref = analysis.get("toy_reference") if isinstance(analysis.get("toy_reference"), dict) else {}
+    grid = ref.get("grid_scale") if isinstance(ref.get("grid_scale"), dict) else {}
+    try:
+        ref_w = float(grid.get("width_cells") or 0)
+        ref_h = float(grid.get("height_cells") or 0)
+    except Exception:
+        ref_w = ref_h = 0.0
+    if ref_w > 0 and ref_h > 0:
+        W = max(6, int(round(H * ref_w / ref_h)))
+        D = max(6, int(round(W * 0.92)))
+    else:
+        W = max(6, int(round(H * 0.92)))
+        D = max(6, int(round(H * 0.84)))
+    W = min(W, int(cfg["max_grid"]))
+    D = min(D, int(cfg["max_grid"]))
+    head_ratio = ref.get("head_ratio")
+    try:
+        head_ratio = float(head_ratio)
+    except Exception:
+        head_ratio = 0.66
+    head_ratio = max(0.46, min(0.72, head_ratio))
+    body_ratio = max(0.28, min(0.52, float((analysis.get("proportions") or {}).get("body_ratio") or 0.48)))
+
+    # 颜色角色：主体/浅色/深色眼/耳部/鼻口
+    def _lum(hx: str) -> float:
+        r, g, b = _hex_rgb(hx)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    pal = [x for x in (analysis.get("palette") or []) if isinstance(x, dict) and x.get("hex")]
+    if not pal:
+        pal = [{"role": "main", "hex": "#B7834D"}, {"role": "ear", "hex": "#95643E"},
+               {"role": "light", "hex": "#E8D9BA"}, {"role": "eye", "hex": "#211A17"},
+               {"role": "nose", "hex": "#654633"}]
+    main_hx = str(pal[0]["hex"])
+    light_hx = max(pal, key=lambda x: _lum(str(x["hex"])))["hex"]
+    dark_hx = min(pal, key=lambda x: _lum(str(x["hex"])))["hex"]
+    ear_hx = str(pal[1]["hex"]) if len(pal) > 1 else main_hx
+    nose_hx = str(pal[2]["hex"]) if len(pal) > 2 else dark_hx
+    role_codes = {"main": _nearest_palette_index(main_hx, colors),
+                  "light": _nearest_palette_index(light_hx, colors),
+                  "ear": _nearest_palette_index(ear_hx, colors),
+                  "eye": _nearest_palette_index(dark_hx, colors),
+                  "nose": _nearest_palette_index(nose_hx, colors)}
+    used_idx: list[int] = []
+    for k in ("main", "ear", "light", "eye", "nose"):
+        i = role_codes[k]
+        if i not in used_idx:
+            used_idx.append(i)
+    remap = {old: new for new, old in enumerate(used_idx)}
+    ci = {role: remap[role_codes[role]] for role in role_codes}
+    used_palette = [dict(colors[i]) for i in used_idx]
+
+    vox: dict[tuple[int, int, int], int] = {}
+    cx = (W - 1) // 2
+
+    def put(x, y, z, color):
+        if 0 <= x < W and 0 <= y < D and 0 <= z < H:
+            vox[(x, y, z)] = color
+
+    def ring(z, rx, y0, y1, color):
+        """在高度 z 画一层圆角矩形环（rx 为半宽，y0..y1 为前后范围，0=前）。"""
+        for x in range(W):
+            dx = abs(x - cx) / max(0.6, rx)
+            if dx > 1.0:
+                continue
+            # 圆角：越靠外侧前后收一点
+            shrink = int(round((dx ** 3) * max(0.0, (y1 - y0) * 0.10)))
+            for y in range(max(0, int(y0) + shrink), min(D - 1, int(y1) - shrink) + 1):
+                put(x, y, z, color)
+
+    def _profile_at(profile, t):
+        t = max(0.0, min(1.0, t))
+        lo, hi = profile[0], profile[-1]
+        for i in range(len(profile) - 1):
+            if profile[i][0] <= t <= profile[i + 1][0]:
+                lo, hi = profile[i], profile[i + 1]
+                break
+        k = 0.0 if hi[0] <= lo[0] else (t - lo[0]) / (hi[0] - lo[0])
+        return (lo[1] + (hi[1] - lo[1]) * k,
+                lo[2] + (hi[2] - lo[2]) * k,
+                lo[3] + (hi[3] - lo[3]) * k)
+
+    # 身体：矮胖坐姿；参考成品摆件的身体只占下半部
+    body_top = max(3, int(round(H * 0.48)))
+    body_profile = [
+        (0.00, 0.18, 0.46, 0.84), (0.10, 0.25, 0.38, 0.88),
+        (0.22, 0.29, 0.30, 0.90), (0.36, 0.31, 0.27, 0.91),
+        (0.50, 0.30, 0.28, 0.91), (0.65, 0.28, 0.30, 0.90),
+        (0.80, 0.25, 0.33, 0.88), (1.00, 0.20, 0.38, 0.84),
+    ]
+    for z in range(0, body_top + 1):
+        t = z / float(max(1, body_top))
+        rfrac, y0f, y1f = _profile_at(body_profile, t)
+        ring(z, W * rfrac * 0.78, D * y0f, D * y1f, ci["main"])
+    # 后腿/臀部体块（两侧各一）
+    for side in (-1, 1):
+        for z in range(0, max(2, int(H * 0.18))):
+            for x in range(cx + side * int(W * 0.16), cx + side * int(W * 0.34) + side, side):
+                for y in range(int(D * 0.34), int(D * 0.86)):
+                    put(x, y, z, ci["main"])
+    # 头：占比更大、脸颊宽、额头圆；底边与身体重叠
+    head_bottom = max(2, int(round(H * (1.0 - head_ratio))))
+    head_top = H - 1
+    head_profile = [
+        (0.00, 0.14, 0.34, 0.62), (0.08, 0.24, 0.24, 0.68),
+        (0.18, 0.32, 0.14, 0.73), (0.30, 0.38, 0.09, 0.76),
+        (0.44, 0.41, 0.07, 0.78), (0.58, 0.42, 0.06, 0.78),
+        (0.72, 0.41, 0.07, 0.78), (0.84, 0.38, 0.10, 0.77),
+        (0.94, 0.32, 0.16, 0.74), (1.00, 0.22, 0.24, 0.68),
+    ]
+    for z in range(head_bottom, head_top + 1):
+        t = (z - head_bottom) / float(max(1, head_top - head_bottom))
+        rfrac, y0f, y1f = _profile_at(head_profile, t)
+        ring(z, W * rfrac * 0.96, D * y0f, D * y1f, ci["main"])
+
+    # 耳片：垂耳默认——从头顶两侧向下垂，2 格厚，外侧深色；立耳则向上
+    subject_text = " ".join(str(analysis.get(k) or "") for k in ("subject_name", "subject_description", "notes"))
+    parts_text = json.dumps(analysis.get("parts") or [], ensure_ascii=False)
+    ear_style = str(ref.get("ear_style") or "").lower()
+    lop = ("垂耳" in subject_text or "垂耳" in parts_text or "lop" in subject_text.lower()
+           or "hanging" in ear_style or "lop" in ear_style or not ear_style)
+    if lop:
+        ear_z0 = max(2, int(round(H * 0.18)))
+        ear_z1 = int(round(H * 0.88))
+        for side in (-1, 1):
+            z0 = ear_z0 + (0 if side < 0 else 1)
+            z1 = ear_z1 - (0 if side < 0 else 1)
+            for z in range(z0, z1 + 1):
+                # 头在该高度的外沿
+                t = max(0.0, min(1.0, (z - head_bottom) / float(max(1, head_top - head_bottom))))
+                hx = _profile_at(head_profile, t)[0] * W
+                base = int(round(cx + side * (hx + 0.2)))
+                for k in range(0, 2):
+                    x = base + side * k
+                    # 耳朵前缘贴脸颊，后缘略向后；两列深色耳片
+                    y0 = int(round(D * (0.16 + 0.04 * k)))
+                    y1 = int(round(D * (0.58 + 0.05 * k)))
+                    for y in range(max(0, y0), min(D - 1, y1) + 1):
+                        put(x, y, z, ci["ear"])
+    else:
+        for side in (-1, 1):
+            base = cx + side * int(W * 0.26)
+            for z in range(head_top + 1, min(H, head_top + max(3, int(H * 0.22))) + 1):
+                for x in range(base - 1, base + 2):
+                    for y in range(int(D * 0.28), int(D * 0.58)):
+                        put(x, y, z, ci["ear"])
+
+    def face_cells(z):
+        out = []
+        for x in range(W):
+            ys = [y for (xx, y, zz) in vox if xx == x and zz == z]
+            if ys:
+                out.append((x, min(ys)))
+        return out
+
+    # 口鼻/脸颊：只在脸下半部做小面积浅色块，不额外突出（兔子不是狗）
+    cheek_z0 = head_bottom + max(1, int((head_top - head_bottom) * 0.20))
+    cheek_z1 = head_bottom + max(2, int((head_top - head_bottom) * 0.40))
+    for z in range(cheek_z0, cheek_z1 + 1):
+        for x, y in face_cells(z):
+            # 小面积浅色口鼻（中央 3 格左右），两侧保留主色脸颊
+            if abs(x - cx) <= max(1, int(round(W * 0.13))):
+                put(x, y, z, ci["light"])
+    # 下巴/胸前浅色过渡（小面积，不横贯整张脸）
+    for z in range(max(1, body_top - 2), body_top + 1):
+        for x, y in face_cells(z):
+            if abs(x - cx) <= max(1, int(round(W * 0.11))):
+                put(x, y, z, ci["light"] if z >= body_top - 1 else ci["light"])
+    # 眼睛：偏下、2 宽 × 2 高，左右对称
+    eye_z = cheek_z1
+    eye_dx = max(2, int(round(W * 0.21)))
+    for side in (-1, 1):
+        for dx in range(0, 2):
+            for dz in range(0, 2):
+                x, z = cx + side * eye_dx + side * dx, eye_z + dz
+                ys = [y for (xx, y, zz) in vox if xx == x and zz == z]
+                if ys:
+                    put(x, min(ys), z, ci["eye"])
+    # 鼻子：中央 2 格，位于脸颊浅色带上缘
+    nose_z = cheek_z0 - 1
+    for dx in (-1, 0, 1):
+        ys = [y for (xx, y, zz) in vox if xx == cx + dx and zz == nose_z]
+        if ys:
+            put(cx + dx, min(ys), nose_z, ci["nose"])
+    # 小嘴：鼻下 1 格
+    for dx in (-1, 0, 1):
+        z = nose_z - 1
+        ys = [y for (xx, y, zz) in vox if xx == cx + dx and zz == z]
+        if ys:
+            put(cx + dx, min(ys), z, ci["nose"])
+    # 前足：坐姿时露在腹前，必须与身体/腿块相连（不留悬空）
+    paw_z0, paw_z1 = 0, max(1, int(H * 0.12))
+    for side in (-1, 1):
+        x_center = cx + side * max(2, int(round(W * 0.17)))
+        for dx in range(0, max(2, int(round(W * 0.13))) + 1):
+            x = x_center + side * dx
+            for z in range(paw_z0, paw_z1 + 1):
+                for y in range(0, max(3, int(round(D * 0.30))) + 1):
+                    put(x, y, z, ci["light"])
+    # 尾巴：后下方浅色小团
+    tail_z = max(1, int(round(H * 0.12)))
+    for dx in (-1, 0, 1):
+        for dy in (0, 1):
+            for dz in (0, 1):
+                put(cx + dx, D - 1 - dy, tail_z + dz, ci["light"])
+
+    if not vox:
+        raise Step1Error("部件化建模没有生成体素")
+    # 前视投影（最前颜色）
+    front = [[-1] * W for _ in range(H)]
+    for x in range(W):
+        for z in range(H):
+            ys = [y for (xx, y, zz) in vox if xx == x and zz == z]
+            if ys:
+                front[H - 1 - z][x] = int(vox[(x, min(ys), z)])
+    # 包围盒裁到实际内容（可能耳朵超出边界）
+    xs = [k[0] for k in vox]
+    ys = [k[1] for k in vox]
+    zs = [k[2] for k in vox]
+    x0, y0, z0 = min(xs), min(ys), min(zs)
+    x1, y1, z1 = max(xs), max(ys), max(zs)
+    W2, D2, H2 = x1 - x0 + 1, y1 - y0 + 1, z1 - z0 + 1
+    vox = {(x - x0, y - y0, z - z0): c for (x, y, z), c in vox.items()}
+    front2 = [[-1] * W2 for _ in range(H2)]
+    for z in range(H2):
+        for x in range(W2):
+            front2[H2 - 1 - z][x] = front[H - 1 - (z + z0)][x + x0]
+    parts = {
+        "voxels": [(x, y, z, c) for (x, y, z), c in sorted(vox.items())],
+        "front": front2,
+        "used_palette": used_palette,
+        "size": (W2, H2, D2),
+        "warnings": warnings,
+        "info": {"mode": "partwise", "part_height": H2, "ear_style": "lop" if lop else "upright",
+                 "source": "ai_analysis", "log_lines": [
+                     f"部件化建模：目标高度 {H} → 实际 {W2}×{H2}×{D2}，体素 {len(vox)} 颗",
+                     f"主体：{analysis.get('subject_name')}；耳型：{'垂耳' if lop else '立耳'}；"
+                     f"参考成品图：{'有' if ref.get('found') else '无'}",
+                 ]},
+    }
+    built = _finalize_model(parts, palette, cfg, source_doc, "partwise", [], warnings)
+    model = built["model"]
+    model["modeling"] = {"mode": "partwise", "views": [], "grid": {"w": W2, "h": H2, "d": D2},
+                         "source": "ai_analysis", "part_height": H2,
+                         "ear_style": "lop" if lop else "upright"}
+    model["stats"]["model_mode"] = "partwise"
+    return built
+
+
 # ═══════════════════════════════════════════════════════ 对外构建入口 ══
 def build_model(source_path: Path, palette: dict, settings: dict | None = None,
                 sources_doc: dict | None = None) -> dict:
@@ -1492,9 +1975,31 @@ def run_step2(project_dir: Path, settings: dict) -> dict:
         logger.log("视图来源：" + json.dumps(src["files"], ensure_ascii=False))
         logger.log(f"色号表：{palette['name']}（{len(palette['colors'])} 色，{palette['file']}）")
         logger.log("设置：" + json.dumps(cfg, ensure_ascii=False, sort_keys=True))
-        mode_text = "multi_view（任意面多视图视觉外壳）" if use_multi else (
-            "three_view（三视图交集）" if use_three else "single（单图浮雕）")
-        logger.log(f"建模模式：{mode_text}；views_mode={cfg['views_mode']}，可用视图={views_available}")
+        # 步骤2B：优先部件化建模（步骤1 有 parts 分析时）；失败再回退六视图/单图
+        analysis = _read_ai_analysis(project_dir)
+        model_mode = str(settings.get("model_mode") or "auto")
+        part_built = None
+        if model_mode in ("auto", "part"):
+            if analysis and (analysis.get("parts") or analysis.get("voxel_spec")):
+                try:
+                    part_built = build_model_partwise(
+                        project_dir, settings, palette, analysis,
+                        {"image": src["files"].get("front", ""), "views": dict(src["files"])},
+                        warnings)
+                    warnings.extend(part_built.get("warnings") or [])
+                    warnings = [w for w in warnings if "使用步骤1 AI 生成的六视图" not in str(w)]
+                    warnings.append("建模图源：步骤1 AI 主体分析" +
+                                    (" + 参考成品摆件模板" if (part_built.get("model", {}).get("modeling") or {}).get("source") == "toy_reference_template" else "（部件化）"))
+                    logger.log("建模模式：partwise（按步骤1部件分析 + 参考成品图比例搭模）")
+                except Exception as e:
+                    warnings.append(f"部件化建模失败（{type(e).__name__}: {e}），回退六视图/单图")
+                    logger.warn(f"partwise failed: {type(e).__name__}: {e}")
+            elif model_mode == "part":
+                warnings.append("model_mode=part，但步骤1没有部件分析，回退六视图/单图")
+        if part_built is None:
+            mode_text = "multi_view（任意面多视图视觉外壳）" if use_multi else (
+                "three_view（三视图交集）" if use_three else "single（单图浮雕）")
+            logger.log(f"建模模式：{mode_text}；views_mode={cfg['views_mode']}，可用视图={views_available}")
         if cfg["views_mode"] == "three_view" and not side_views:
             warnings.append("views_mode=three_view 但只上传了正面图，已按单图浮雕模式运行")
         if use_three and extra_roles:
@@ -1505,7 +2010,9 @@ def run_step2(project_dir: Path, settings: dict) -> dict:
         if use_multi and len(views_available) < 2:
             warnings.append("multi_view：只有 1 张视图，立体形状无法推断，已回退单图浮雕")
 
-        if use_multi:
+        if part_built is not None:
+            built = part_built
+        elif use_multi:
             built = build_model_multi_view(
                 {r: src[r] for r in views_available}, palette, cfg,
                 sources_doc=src["files"],
@@ -1520,6 +2027,7 @@ def run_step2(project_dir: Path, settings: dict) -> dict:
         model = built["model"]
         info = built["info"]
         warnings.extend(built["warnings"])
+        warnings = [w for w in warnings if "使用步骤1 AI 生成的六视图" not in str(w)]
         warnings = list(dict.fromkeys(warnings))  # 去重但保序
         model["warnings"] = list(warnings)
 

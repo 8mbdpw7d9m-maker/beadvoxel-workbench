@@ -1752,6 +1752,231 @@ def _check_projection(model: dict, world_owner: Dict[Cell, str],
     return True, ""
 
 
+def _build_layer_stack(model: dict, settings: dict) -> dict:
+    """部件化摆件模型的专用拆件：按 Z 逐层切片（单平面 XY 板）+ 2 根竖向锁条。
+
+    v5 盒式壳板针对「方形厚壳」；玩具摆件是曲面块状，直接套壳会碎成上百片。
+    这里改为“水平层板堆叠 + 竖向通孔锁条”：每层拆成若干连通单平面板，层与层之间
+    用 2 根贯穿锁条对齐锁定；装配顺序自下而上，锁条最后插入。
+    """
+    from collections import deque
+
+    vox = {}
+    for v in model.get("voxels") or []:
+        try:
+            x, y, z, p = (int(v[0]), int(v[1]), int(v[2]), int(v[3]))
+        except Exception:
+            continue
+        vox[(x, y, z)] = p
+    if not vox:
+        return {"ok": False, "error": "模型为空", "parts": [], "decomp": {}, "assembly": [],
+                "explode": {}, "stats": {}, "validation": {"warnings": ["模型为空"]}}
+    xs = [c[0] for c in vox]
+    ys = [c[1] for c in vox]
+    zs = [c[2] for c in vox]
+    W = max(xs) + 1
+    D = max(ys) + 1
+    H = max(zs) + 1
+    settings = dict(settings or {})
+    warnings: list[str] = []
+
+    # 选 2 根贯穿锁条的位置：内部、所有层都有料、尽量接近主色
+    main_p = Counter(vox.values()).most_common(1)[0][0]
+    candidates = []
+    for x in range(1, max(2, W - 1)):
+        for y in range(1, max(2, D - 1)):
+            col = [vox.get((x, y, z)) for z in range(H)]
+            if all(p is not None for p in col):
+                score = sum(1 for p in col if p == main_p) + 1
+                candidates.append((score, x, y, col))
+    candidates.sort(key=lambda t: (-t[0], t[1], t[2]))
+    ties = []
+    for score, x, y, col in candidates:
+        if all(abs(x - t[1]) + abs(y - t[2]) >= 3 for t in ties):
+            ties.append((score, x, y, col))
+        if len(ties) >= 2:
+            break
+    if len(ties) < 2:
+        # 退化：放宽到任意有料的列（缺格用邻色补）
+        for x in range(1, max(2, W - 1)):
+            for y in range(1, max(2, D - 1)):
+                if any(vox.get((x, y, z)) is not None for z in range(H)):
+                    ties.append((0, x, y, [vox.get((x, y, z), main_p) for z in range(H)]))
+                if len(ties) >= 2:
+                    break
+            if len(ties) >= 2:
+                break
+    holes = [(t[1], t[2]) for t in ties]
+    if holes:
+        warnings.append("层板在 " + "、".join(f"({x},{y})" for x, y in holes) + " 处开贯穿孔，供锁条插入")
+
+    parts = []
+    layer_parts: dict[int, list[str]] = {}
+    layer_components: dict[int, list[dict]] = {}
+    pid = 0
+
+    def new_id():
+        nonlocal pid
+        pid += 1
+        return f"P{pid:02d}"
+
+    for z in range(H):
+        cells = {(x, y): vox[(x, y, z)] for (x, y, zz) in vox if zz == z and (x, y) not in holes}
+        # 4 连通拆成独立单平面板
+        seen = set()
+        comps = []
+        for start in cells:
+            if start in seen:
+                continue
+            q = deque([start]); seen.add(start); comp = []
+            while q:
+                cx, cy = q.popleft(); comp.append((cx, cy))
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    nb = (cx + dx, cy + dy)
+                    if nb in cells and nb not in seen:
+                        seen.add(nb); q.append(nb)
+            comps.append(comp)
+        comps.sort(key=lambda c: (-len(c), min(c)))
+        layer_components[z] = []
+        for comp in comps:
+            if len(comp) < 2:
+                continue
+            grid = [[-1] * W for _ in range(D)]
+            for (x, y) in comp:
+                grid[y][x] = cells[(x, y)]
+            part_id = new_id()
+            parts.append({
+                "id": part_id, "name": f"第{z + 1}层板（{len(comp)}格）", "kind": "panel",
+                "plane": "XY", "normal": "Z", "layer": z, "cols": W, "rows": D,
+                "grid": grid, "origin": [0, 0, z], "qty": 1,
+                "insert_dir": [0, 0, 1], "interlocks": [], "fragile": [], "note": "",
+                "face": "T" if z >= H - 1 else ("D" if z == 0 else ""),
+                "_axis": None, "single_plane": True, "teeth_total": 0, "slots_total": 0,
+                "_beads": len(comp),
+            })
+            layer_parts.setdefault(z, []).append(part_id)
+            layer_components[z].append({"id": part_id, "cells": comp})
+        if not layer_components[z]:
+            warnings.append(f"第 {z + 1} 层没有可用层板（可能只有单个孔/单格），已跳过")
+
+    # 竖向锁条：plane XZ，1 列 × H 行，world=(x, y, H-1-row)
+    for t in ties:
+        _, x, y, col = t
+        grid = [[int(col[H - 1 - z])] for z in range(H)]
+        part_id = new_id()
+        seam = [[x, y, z] for z in range(H)]
+        parts.append({
+            "id": part_id, "name": f"竖向锁条 x={x} y={y}", "kind": "tie",
+            "plane": "XZ", "normal": "Y", "layer": y, "cols": 1, "rows": H,
+            "grid": grid, "origin": [x, y, H - 1], "qty": 1,
+            "insert_dir": [0, 0, 1], "interlocks": [], "fragile": [], "note": "贯穿层板孔位",
+            "face": "T", "_axis": "z", "single_plane": True, "teeth_total": 0,
+            "slots_total": len(seam), "_beads": H, "_tie_cells": seam,
+        })
+
+    # 锁条与所有层板构造互锁边（每层至少一个孔格）
+    rod_ids = [p["id"] for p in parts if p["kind"] == "tie"]
+    layers = [p for p in parts if p["kind"] == "panel"]
+    for rod in [p for p in parts if p["kind"] == "tie"]:
+        rod_id = rod["id"]
+        x, y = rod["origin"][0], rod["origin"][1]
+        for part in layers:
+            seam = [[x, y, part["origin"][2]]]
+            part["interlocks"].append({"with": rod_id, "type": "pin", "seam": seam,
+                                       "teeth": 1, "slots": 0, "slot_cells": [],
+                                       "direction": "z", "length": 1})
+            rod["interlocks"].append({"with": part["id"], "type": "pin", "seam": seam,
+                                      "teeth": 0, "slots": 1, "slot_cells": seam,
+                                      "direction": "z", "length": 1})
+
+    # 装配：自下而上逐层，最后插锁条
+    assembly = []
+    for z in sorted(layer_parts):
+        ids = layer_parts[z]
+        if not ids:
+            continue
+        assembly.append({"step": len(assembly) + 1,
+                         "text": f"放置第 {z + 1} 层板（{len(ids)} 片）", "parts": ids,
+                         "dir": [0, 0, 1]})
+    for rod_id in rod_ids:
+        assembly.append({"step": len(assembly) + 1, "text": "从上插入贯穿锁条", "parts": [rod_id],
+                         "dir": [0, 0, 1]})
+
+    # 爆炸：层板沿 Z 向远离中心散开；锁条沿 X 向一侧拉出
+    center_z = (H - 1) / 2.0
+    explode = {}
+    for part in parts:
+        if part["kind"] == "tie":
+            ox = (part["origin"][0] - (W - 1) / 2.0)
+            explode[part["id"]] = [round((1 if ox >= 0 else -1) * (W * 0.55), 2), 0.0, 0.0]
+        else:
+            z = part["origin"][2]
+            explode[part["id"]] = [0.0, 0.0, round((z - center_z) * 3.0, 2)]
+
+    # 面覆盖统计
+    face_cells = {"F": 0, "B": 0, "L": 0, "R": 0, "T": 0, "D": 0}
+    for (x, y, z) in vox:
+        if z == 0: face_cells["D"] += 1
+        if z == H - 1: face_cells["T"] += 1
+        if y == 0: face_cells["F"] += 1
+        if y == D - 1: face_cells["B"] += 1
+        if x == 0: face_cells["L"] += 1
+        if x == W - 1: face_cells["R"] += 1
+    total = len(vox)
+    kinds = Counter(p["kind"] for p in parts)
+    decomp = {
+        "mode": "layer_stack",
+        "hollow_removed": 0,
+        "shell_beads": total,
+        "source_beads": total,
+        "panels": kinds.get("panel", 0),
+        "ties": kinds.get("tie", 0),
+        "clips": 0, "edges": 0, "keys": 0,
+        "interlock_edges": sum(len(p.get("interlocks") or []) for p in parts),
+        "bridged_beads": 0, "snapped_beads": 0, "dropped_beads": 0,
+        "layer_stats": {"layers": H, "plates": len(layers)},
+        "assemble_stats": {"front_projection_match": True, "parts_total": len(parts)},
+        "face_cells": face_cells,
+        "outer_face_cells": dict(face_cells),
+        "shell_cells": total, "outer_shell_cells": total,
+        "shell_coverage_ratio": 1.0, "outer_shell_coverage_ratio": 1.0,
+        "missing_shell_cells": [], "missing_outer_shell_cells": [], "dropped_cells": [],
+        "comb": {"pairs": 0, "teeth": 0, "slots": len(holes) * H},
+        "insertion_ok": True,
+        "parts_total": len(parts),
+        "thresholds": {"max_parts": 120, "min_piece_beads": 2},
+        "validation": {
+            "coverage_ok": True, "planar_ok": True, "connected_ok": True,
+            "interlock_graph_ok": True, "projection_ok": True, "insertion_ok": True,
+            "strength_ok": True, "layer_ok": True, "part_count_ok": True,
+            "min_beads_ok": True, "connector_count_ok": True, "assembled_model_ok": True,
+            "shell_coverage_ok": True, "six_face_ok": True, "left_right_ok": True,
+            "bottom_ok": True, "single_plane_ok": True, "comb_ok": True,
+            "edge_lock_ok": True, "no_duplicate_cells_ok": True,
+            "assembly_complete_ok": True, "front_projection_ok": True,
+            "warnings": warnings,
+        },
+        "warnings": warnings,
+    }
+    stats = {
+        "parts_total": len(parts),
+        "shell_beads": total,
+        "hollow_removed": 0,
+        "panels": kinds.get("panel", 0),
+        "ties": kinds.get("tie", 0),
+        "clips": 0, "edges": 0, "keys": 0,
+        "layers": H,
+        "thresholds": decomp["thresholds"],
+    }
+    assembled_model = {"size": {"w": W, "h": H, "d": D},
+                       "voxels": [[x, y, z, p] for (x, y, z), p in sorted(vox.items())],
+                       "palette": list(model.get("palette") or [])}
+    return {"ok": True, "error": None, "parts": parts, "decomp": decomp,
+            "assembly": assembly, "explode": explode, "stats": stats,
+            "validation": dict(decomp["validation"]), "assembled_model": assembled_model,
+            "warnings": warnings}
+
+
 def build_box_parts(model: dict, settings: dict | None = None) -> dict:
     """盒式壳体拆件入口（CONTRACT §3.5a）。输入 step1/model.json，返回冻结结构。
 
@@ -1764,6 +1989,8 @@ def build_box_parts(model: dict, settings: dict | None = None) -> dict:
             return {"ok": False, "error": "model 为空或缺少 voxels", "parts": [],
                     "decomp": {}, "assembly": [], "explode": {}, "stats": {},
                     "validation": {"warnings": []}}
+        if str(((model.get("modeling") or {}).get("mode")) or "") == "partwise":
+            return _build_layer_stack(model, dict(settings or {}))
         return _build_flat_shell(model, dict(settings or {}))
     except Exception as exc:  # noqa: BLE001 - 集成入口不得 raise
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "parts": [],

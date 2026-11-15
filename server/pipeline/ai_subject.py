@@ -52,71 +52,102 @@ def _load_meta(project_dir: Path) -> dict:
         return {}
 
 
-def _pick_source(project_dir: Path, meta: dict) -> Path | None:
+def _pick_sources(project_dir: Path, meta: dict) -> tuple[dict[str, Path], Path | None]:
+    """收集所有主体照片（front/back/left/right/top/bottom）+ 可选参考成品图。"""
     sources = meta.get("sources") or {}
-    # 优先正面，其次任意已上传文件；兼容旧版 source.*
-    order = ["front"] + [r for r in VIEW_ROLES if r != "front"]
+    subject: dict[str, Path] = {}
+    order = ["front", "back", "left", "right", "top", "bottom"]
     for role in order:
         entry = sources.get(role) or {}
         f = str(entry.get("file") or "")
         if f and (project_dir / f).is_file():
-            return project_dir / f
-    legacy = meta.get("source") or {}
-    f = str(legacy.get("file") or "")
+            subject[role] = project_dir / f
+    if not subject:
+        legacy = meta.get("source") or {}
+        f = str(legacy.get("file") or "")
+        if f and (project_dir / f).is_file():
+            subject["front"] = project_dir / f
+        else:
+            for p in sorted(project_dir.glob("source.*")):
+                if p.is_file():
+                    subject["front"] = p
+                    break
+    ref_path = None
+    entry = sources.get("reference") or {}
+    f = str(entry.get("file") or "")
     if f and (project_dir / f).is_file():
-        return project_dir / f
-    for p in sorted(project_dir.glob("source.*")):
-        if p.is_file():
-            return p
-    return None
+        ref_path = project_dir / f
+    return subject, ref_path
 
 
 def _split_stdout_lines(text: str) -> list[str]:
     return [ln for ln in (text or "").splitlines() if ln.strip()]
 
 
-def _build_prompt(source: Path, ai_dir: Path) -> str:
+def _build_prompt(subjects: dict[str, Path], reference: Path | None, ai_dir: Path) -> str:
+    photos = "\n".join(f"  - {r.upper()}: {p}" for r, p in subjects.items())
+    ref_line = (f"\nREFERENCE FINISHED MODEL PHOTO (attached): {reference}\n"
+                "This is a photo of an existing perler-bead toy. Use it ONLY to learn the toy\n"
+                "proportions, blocky construction, face layout and how features are simplified\n"
+                "into beads; do NOT copy its species/colors if the subject photos differ.\n"
+                if reference else "\nNo reference finished-model photo was uploaded.\n")
     views = "\n".join(f"  {r}.png  ← {ROLE_LABEL[r]}" for r in VIEW_ROLES)
     return f"""You are preparing assets for a perler-bead (拼豆) voxel modeling pipeline.
 
-REFERENCE IMAGE (attached): {source}
-The user wants the MAIN SUBJECT in the image turned into a voxel 3D model. Ignore background,
-UI chrome, text, watermarks, and anything that is not part of the subject (for example, if the
-image contains a rabbit character, the subject is the rabbit, not the photo frame).
+SUBJECT PHOTOS (all attached; use ALL of them, not only the front one):
+{photos}
+{ref_line}
+The user wants the MAIN SUBJECT in these photos turned into a small blocky perler-bead figurine
+(like the reference finished-model photo when provided). Ignore background, UI chrome, text,
+watermarks, and anything that is not part of the subject.
 
-IMPORTANT PRIVACY/SAFETY CONSTRAINT:
-Use the attached reference image ONLY to understand the subject, colors and proportions.
-Do NOT pass, attach or feed the reference image into the image_gen tool. Generate all six
-views as text-to-image from your written description (an original simplified character design
-inspired by the subject), not as an edit of the reference image. This is required for the
-pipeline to stay within image generation safety policy.
+IMPORTANT SAFETY CONSTRAINT:
+Use the attached photos ONLY to understand the subject, colors and proportions.
+Do NOT pass, attach or feed the photos into the image_gen tool. Generate all six views as
+text-to-image from your written analysis, not as an edit of the photos.
 
-STEP A — UNDERSTAND
-Analyze the reference image and identify the main subject. Write a structured JSON analysis with:
-- subject_name, subject_description (Chinese OK), style
+STEP A — UNDERSTAND (use every subject photo)
+Identify the main subject and write a structured JSON analysis:
+- subject_name, subject_description (Chinese OK), style, species/anatomy cues
 - palette: list of {{role, hex, where}} for the main colors actually used by the subject
-- parts: list of {{name, description, approximate_size, color}} (ears/head/body/arms/legs/tail/...)
-- proportions: {{height_to_width, depth_to_width, head_ratio}} approximate
-- asymmetry: anything that differs between left and right
-- notes: what is NOT visible in the reference and must be inferred (e.g. the back side)
+- parts: list of {{name, description, approximate_size, color}} (ears/head/muzzle/eyes/body/limbs/tail/...)
+- proportions: {{height_to_width, depth_to_width, head_ratio, body_ratio}} and ear_style
+  (lop/hanging vs upright), posture (seated/standing), face_layout, muzzle_style
+- asymmetry: anything that differs between left and right (state whether it is a photo-angle
+  artifact instead of a structural difference)
+- notes: what is visible in which photo, and what must be inferred. Do not claim a body part is
+  invisible if one of the uploaded photos shows it (e.g. a back photo shows the tail).
+- toy_reference: if a reference finished-model photo was provided, extract
+  {{grid_scale: height_cells/width_cells, head_ratio, ear_style, body_style,
+  face_layout, construction_notes, palette}}. If not, set found=false.
+- voxel_spec: a compact part plan for a blocky toy, normalized to heights (0..1):
+  list of {{part, role_color, shape, center:[x,y,z], size:[w,d,h], rounded, notes}},
+  plus {{target_height_cells, head_ratio, ear_style, eye_layout, nose_cells}}.
+  Coordinates are relative to the final box: x centered at 0, y front=0, z bottom=0.
+  Keep the subject's identity: for a lop-eared rabbit the muzzle must be small and flush with
+  the cheeks, eyes set laterally, ears hang along the head; never add a protruding dog muzzle.
 
-STEP B — GENERATE SIX CONSISTENT ORTHOGRAPHIC VIEWS
-Generate exactly SIX images of the SAME character, one image per view:
+STEP B — GENERATE SIX CONSISTENT ORTHOGRAPHIC VIEWS (same character)
 {views}
+ORIENTATION RULES (must follow exactly; these are the natural front/side profiles):
+- front: subject faces the viewer; image left = subject's right side.
+- back: viewed from behind; image left = subject's left side.
+- left: subject's LEFT side profile, nose points toward the LEFT edge of the image.
+- right: subject's RIGHT side profile, nose points toward the RIGHT edge of the image.
+- top: looking down; nose/face points toward the BOTTOM edge of the image.
+- bottom: looking up; nose/face points toward the TOP edge of the image.
 Requirements for every view:
-- the same character, same colors/patterns/proportions in all six views;
+- the same character, same colors/patterns/proportions as the analysis;
 - orthographic / no perspective, full body, centered, plain pure white background;
 - no shadows, no text, no watermark, no extra objects, no frame;
 - clean flat 2D game-art / chibi style with a simple readable silhouette, suitable for pixelization;
-- keep the character design from the reference image; infer unseen sides plausibly from the design.
-Use your built-in image_gen tool with text-to-image (no reference image input). Call it once per
-view (six separate calls). Request 1024x1024 square. If any generation is refused by a safety
-check, rephrase the prompt to be more neutral and generic (e.g. "a cute cartoon animal mascot
-character, flat colors, white background") while keeping the same colors/proportions, and retry;
-do not give up on a view while retries remain. Never include real people, logos, brands or
-copyrighted characters in the prompt.
-After each generation, copy the resulting PNG to exactly:
-  {ai_dir}/views/{'{role}'}.png   (create views/ first; one file per role above)
+- preserve the identity cues listed in the analysis (do not genericize into a dog/cat mascot);
+  infer unseen sides conservatively from the design, do not invent protruding features.
+Use your built-in image_gen tool with text-to-image (no reference image input). One call per view.
+Request 1024x1024 square. If a generation is refused by safety, rephrase neutrally and retry.
+After each generation, copy the PNG to exactly:
+  {ai_dir}/views/{'{role}'}.png
+Write the exact prompt used for each view to {ai_dir}/generation_prompts.json.
 If one generation fails or looks wrong, retry once; never leave a role missing.
 
 STEP C — WRITE FILES
@@ -146,6 +177,9 @@ def _normalize_analysis(raw: dict, source_name: str) -> dict:
         "proportions": raw.get("proportions") if isinstance(raw.get("proportions"), dict) else {},
         "asymmetry": str(raw.get("asymmetry") or ""),
         "notes": str(raw.get("notes") or ""),
+        "toy_reference": raw.get("toy_reference") if isinstance(raw.get("toy_reference"), dict)
+                          else {"found": False},
+        "voxel_spec": raw.get("voxel_spec") if isinstance(raw.get("voxel_spec"), dict) else {},
         "source_image": source_name,
         "provider": raw.get("provider") or "",
     }
@@ -197,14 +231,16 @@ def _run_mock(project_dir: Path, settings: dict) -> tuple[dict, dict, list[str]]
         "proportions": {},
         "asymmetry": "",
         "notes": f"mock provider，视图源 {mock_dir}",
+        "toy_reference": {"found": False},
+        "voxel_spec": {},
         "source_image": "mock",
         "provider": "mock",
     }
     return analysis, found, []
 
 
-def _run_codex(project_dir: Path, source: Path, settings: dict,
-               ai_dir: Path, log_lines: list[str]) -> tuple[dict, dict, list[str]]:
+def _run_codex(project_dir: Path, subjects: dict[str, Path], reference: Path | None,
+               settings: dict, ai_dir: Path, log_lines: list[str]) -> tuple[dict, dict, list[str]]:
     cli = str(settings.get("ai_cli") or CODEX_DEFAULT)
     if not Path(cli).is_file():
         # 兼容 PATH 上的 codex
@@ -217,12 +253,17 @@ def _run_codex(project_dir: Path, source: Path, settings: dict,
     ai_dir = ai_dir
     views_dir = ai_dir / "views"
     views_dir.mkdir(parents=True, exist_ok=True)
-    prompt = _build_prompt(source, ai_dir)
+    prompt = _build_prompt(subjects, reference, ai_dir)
     (ai_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
+    images = list(subjects.values()) + ([reference] if reference is not None else [])
     cmd = [cli, "exec", "--enable", "image_generation", "--skip-git-repo-check",
-           "--sandbox", "workspace-write", "-i", str(source), "--", prompt]
+           "--sandbox", "workspace-write"]
+    for image in images:
+        cmd += ["-i", str(image)]
+    cmd += ["--", prompt]
     log_lines.append(f"[{_now()}] 调用 Codex CLI：{cli} exec --enable image_generation ...")
-    log_lines.append(f"[{_now()}] 参考图：{source}；超时 {timeout}s；工作目录：{ai_dir}")
+    log_lines.append(f"[{_now()}] 主体照片：{list(subjects.keys())}；参考成品图：{reference is not None}；"
+                     f"超时 {timeout}s；工作目录：{ai_dir}")
     t0 = time.time()
     try:
         proc = subprocess.run(cmd, cwd=str(ai_dir), capture_output=True, text=True,
@@ -256,6 +297,25 @@ def _run_codex(project_dir: Path, source: Path, settings: dict,
         raise RuntimeError("Codex 未产出足够的六视图（至少需要 front + 1 张）" + hint +
                            ("；Codex 返回：" + reason if reason else "") +
                            "；详见 step1/ai/codex.log")
+    normalized_views: list[str] = []
+    try:
+        from PIL import Image, ImageOps
+        flips = {"left": ImageOps.mirror, "right": ImageOps.mirror, "bottom": ImageOps.flip}
+        for role, fn in flips.items():
+            path = found.get(role)
+            if not path:
+                continue
+            img = Image.open(path).convert("RGBA")
+            img = fn(img)
+            white = Image.new("RGBA", img.size, (255, 255, 255, 255))
+            white.alpha_composite(img)
+            white.convert("RGB").save(path)
+            normalized_views.append(role)
+        if normalized_views:
+            warnings.append("已把 AI 生成视图归一化到建模朝向：" + "、".join(normalized_views))
+    except Exception as e:
+        warnings.append(f"AI 视图朝向归一化失败（{type(e).__name__}: {e}）")
+
     analysis_path = ai_dir / "analysis.json"
     if analysis_path.is_file():
         try:
@@ -266,8 +326,10 @@ def _run_codex(project_dir: Path, source: Path, settings: dict,
     else:
         raw = {}
         warnings.append("Codex 未写 analysis.json，已使用兜底分析")
-    analysis = _normalize_analysis(raw, source.name)
+    analysis = _normalize_analysis(raw, " + ".join(p.name for p in subjects.values()))
     analysis["provider"] = "codex"
+    analysis["photos"] = {r: str(p) for r, p in subjects.items()}
+    analysis["reference_photo"] = reference.name if reference else None
     return analysis, found, warnings
 
 
@@ -294,15 +356,17 @@ def run_step1(project_dir, settings: dict = None) -> dict:
                 "warnings": ["已跳过 AI 主体解析，步骤2使用手动上传的视图"]}
 
     meta = _load_meta(project_dir)
-    source = _pick_source(project_dir, meta)
-    if source is None:
-        raise RuntimeError("步骤1需要原图：请先上传至少一张图片")
+    subjects, reference = _pick_sources(project_dir, meta)
+    if not subjects:
+        raise RuntimeError("步骤1需要原图：请先上传至少一张主体照片")
     if provider == "mock":
         analysis, found, warnings = _run_mock(project_dir, settings)
         log_lines.append(f"[{_now()}] mock 提供者：拷贝 {len(found)} 张六视图")
     else:
-        analysis, found, warnings = _run_codex(project_dir, source, settings, ai_dir, log_lines)
+        analysis, found, warnings = _run_codex(project_dir, subjects, reference, settings,
+                                               ai_dir, log_lines)
 
+    normalized_views = ["left", "right", "bottom"] if provider == "codex" else []
     views = [{"role": r, "file": f"step1/ai/views/{r}.png"} for r in VIEW_ROLES if r in found]
     model_params = {
         "views_mode": "multi_view",
@@ -313,7 +377,10 @@ def run_step1(project_dir, settings: dict = None) -> dict:
     kit = {
         "version": 1,
         "provider": provider,
-        "source_image": source.name,
+        "source_image": ", ".join(p.name for p in subjects.values()),
+        "subject_photos": {r: p.name for r, p in subjects.items()},
+        "reference_photo": reference.name if reference else None,
+        "normalized_views": normalized_views,
         "subject": analysis.get("subject_name") or "",
         "analysis": analysis,
         "views": views,
@@ -337,7 +404,9 @@ def run_step1(project_dir, settings: dict = None) -> dict:
         "views": len(views),
         "subject": kit["subject"],
         "duration_ms": int((time.time() - t0) * 1000),
-        "source_image": source.name,
+        "source_image": ", ".join(p.name for p in subjects.values()),
+        "subject_photos": len(subjects),
+        "reference_photo": 1 if reference else 0,
     }
     artifacts = {
         "kit": "step1/ai/kit.json",

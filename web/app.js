@@ -55,6 +55,8 @@ import {
   stepGate,
   withCacheBust,
 } from './js/core.js';
+
+const REFERENCE_META = { role: 'reference', label: '参考成品图', required: false, orientation: '' };
 import { VoxelViewer, ExplodeViewer } from './js/viewer3d.js';
 
 const api = createApi('');
@@ -177,7 +179,7 @@ const state = {
   sequenceStageIndex: null,
   layoutDoc: null,
   legendDoc: null,
-  sourcePreviewUrls: { front: null, right: null, top: null },
+  sourcePreviewUrls: { front: null, right: null, top: null, reference: null },
   uploadRole: 'front',
   multiAddRole: 'front',
   uploadBusy: false,
@@ -294,7 +296,7 @@ function resetProjectData() {
   state.legendError = null;
   state.layoutFetching = false;
   state.legendFetching = false;
-  state.sourcePreviewUrls = { front: null, right: null, top: null };
+  state.sourcePreviewUrls = { front: null, right: null, top: null, reference: null };
   state.uploadRole = 'front';
   state.multiAddRole = 'front';
   state.uploadBusy = false;
@@ -615,11 +617,13 @@ function modelingLabel(info) {
       ? '三视图交集（three_view）'
       : info.mode === 'multi_view'
         ? '多视图重建（multi_view）'
-        : '单图浮雕（single）';
+        : info.mode === 'partwise'
+          ? '部件化建模（partwise · 参考成品摆件）'
+          : '单图浮雕（single）';
   return {
     modeText,
     viewsText: viewNames.length ? viewNames.join(' + ') : '—',
-    countText: info.mode === 'multi_view' ? `（${info.views.length}/6 面）` : '',
+    countText: info.mode === 'multi_view' ? `（${info.views.length}/6 面）` : '' ,
     inferredText:
       info.mode === 'three_view' && Array.isArray(info.inferredViews) && info.inferredViews.length
         ? `推定视图：${info.inferredViews.map((value) => inferredViewLabel(value)).join('、')}`
@@ -769,7 +773,26 @@ function renderSourceCard() {
       modelingEl.textContent = '';
     }
   }
+  renderReferenceCard();
   updateDeleteProjectButton();
+}
+
+function renderReferenceCard() {
+  const sources = sourcesOfProject();
+  const projectSources = (state.project && state.project.sources) || {};
+  const ref = projectSources.reference || sources.reference || null;
+  const empty = el('ref-empty');
+  const preview = el('ref-preview');
+  if (empty) empty.hidden = Boolean(ref && ref.file);
+  if (preview) preview.hidden = !(ref && ref.file);
+  if (!ref || !ref.file) return;
+  const thumb = el('ref-thumb');
+  setImageWithFallback(thumb, sourcePreviewUrlFor('reference', ref));
+  if (thumb) thumb.alt = '参考成品图缩略图';
+  const fileEl = el('ref-file');
+  if (fileEl) fileEl.textContent = ref.filename || ref.file || '参考成品图';
+  const dimsEl = el('ref-dims');
+  if (dimsEl) dimsEl.textContent = sourceDimsText(ref);
 }
 
 /** 任意传图模式：已上传视图卡片（方向可改）+ 「添加一张」卡片。 */
@@ -974,7 +997,7 @@ function openUploadPicker(role = 'front') {
     toast('正在上传，请稍候…', 'warn');
     return;
   }
-  const roleMeta = SOURCE_ROLE_MAP[role] || SOURCE_ROLE_MAP.front;
+  const roleMeta = role === 'reference' ? REFERENCE_META : (SOURCE_ROLE_MAP[role] || SOURCE_ROLE_MAP.front);
   state.uploadRole = roleMeta.role;
   const input = el('file-input');
   if (input) input.click();
@@ -1078,6 +1101,9 @@ function setupUpload() {
   });
 
   for (const roleMeta of SOURCE_ROLES) bindSourceSlot(roleMeta);
+  if (el('btn-ref-upload')) el('btn-ref-upload').addEventListener('click', () => openUploadPicker('reference'));
+  if (el('btn-ref-replace')) el('btn-ref-replace').addEventListener('click', () => openUploadPicker('reference'));
+  if (el('btn-ref-remove')) el('btn-ref-remove').addEventListener('click', () => removeSource('reference'));
 
   qsa('[data-replace-role]').forEach((btn) => {
     btn.addEventListener('click', (event) => {
@@ -1140,7 +1166,7 @@ async function handleUploadFile(file, role = 'front') {
     return;
   }
   if (!file) return;
-  const roleMeta = SOURCE_ROLE_MAP[role] || SOURCE_ROLE_MAP.front;
+  const roleMeta = role === 'reference' ? REFERENCE_META : (SOURCE_ROLE_MAP[role] || SOURCE_ROLE_MAP.front);
   const isImage = /^image\//.test(file.type || '') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name || '');
   if (!isImage) {
     toast('请上传图片文件（PNG / JPG / WEBP）', 'warn');
@@ -1209,7 +1235,7 @@ async function handleUploadFile(file, role = 'front') {
 }
 
 async function removeSource(role) {
-  const roleMeta = SOURCE_ROLE_MAP[role];
+  const roleMeta = role === 'reference' ? REFERENCE_META : SOURCE_ROLE_MAP[role];
   if (!roleMeta) return;
   if (!state.projectId || !state.project) {
     toast('请先创建项目', 'warn');
@@ -1230,7 +1256,9 @@ async function removeSource(role) {
     desc:
       role === 'front'
         ? '正面原图是步骤 2 的必填依据。删除后需要重新上传才能运行，现有六步产物会失效。'
-        : `删除${roleMeta.label}后，三视图模式将不再使用该视图；现有六步产物会失效，需要重新运行。`,
+        : role === 'reference'
+          ? '删除参考成品图后，步骤 2 会退回通用部件/六视图建模，现有六步产物会失效。'
+          : `删除${roleMeta.label}后，三视图模式将不再使用该视图；现有六步产物会失效，需要重新运行。`,
     confirmText: '删除',
   });
   if (!confirmed) return;
@@ -1622,6 +1650,16 @@ function renderParamPanel() {
   }
   if (n === 2) {
     form.append(
+      fieldSelect({
+        key: 'model_mode',
+        label: '建模方式',
+        options: [
+          { value: 'auto', label: '自动（有 AI 分析 → 部件化建模）' },
+          { value: 'part', label: '部件化建模（推荐：先搭头/身/耳/脚，再拼豆）' },
+          { value: 'hull', label: '六视图交集（旧版）' },
+        ],
+      }),
+      fieldRange({ key: 'part_height', label: '摆件高度', min: 10, max: 28, step: 1, unit: ' 格' }),
       fieldRange({ key: 'max_grid', label: '目标格数', min: 12, max: 48, step: 1, unit: ' 格' }),
       fieldRange({ key: 'depth', label: '深度层数（仅单图）', min: 2, max: 8, step: 1, unit: ' 层' }),
       fieldRange({

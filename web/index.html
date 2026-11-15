@@ -210,6 +210,28 @@
           <div id="multi-slots" class="multi-slots" hidden></div>
           <div id="source-modeling" class="source-modeling" hidden></div>
           <p class="source-tip muted small">只传正面也能跑；补充右/俯视更立体（PNG/JPG/WEBP）</p>
+          <div id="reference-card" class="reference-card">
+            <div class="ref-head">
+              <span class="ref-title">参考成品图</span>
+              <span class="ref-hint">可选 · 学摆件比例/五官/耳形</span>
+            </div>
+            <div id="ref-empty" class="ref-empty">
+              <button id="btn-ref-upload" class="btn sm" type="button">
+                <svg class="icon"><use href="#i-upload"></use></svg><span>上传参考成品图</span>
+              </button>
+            </div>
+            <div id="ref-preview" class="ref-preview" hidden>
+              <img id="ref-thumb" class="ref-thumb" alt="参考成品图缩略图">
+              <div class="ref-info">
+                <div id="ref-file" class="ref-file"></div>
+                <div id="ref-dims" class="ref-dims"></div>
+              </div>
+              <div class="ref-actions">
+                <button id="btn-ref-replace" class="btn sm" type="button">替换</button>
+                <button id="btn-ref-remove" class="btn sm" type="button">删除</button>
+              </div>
+            </div>
+          </div>
         </section>
 
         <nav id="step-nav" class="step-nav" aria-label="六步工作流程"></nav>

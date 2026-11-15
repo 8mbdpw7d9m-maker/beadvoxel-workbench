@@ -61,8 +61,8 @@ $PY server/main.py         # 或：BEADVOXEL_PORT=8892 python3 server/main.py
 | 0 · 上传 | `source.png` | 原图上传；支持 png/jpg/webp/bmp/gif，自动去白底/透明背景、剪裁、格化 |
 | 1 · 3D 建模 | `step1/model.json` `front.png` `model.vox` | 原图 → **整数体素 3D 模型**；Three.js 可旋转预览 + 2D 格稿 |
 | 2 · 拆件 / 爆炸图 | `step2/parts.json` `exploded.json` `assembled_model.json` | **v4 盒式壳体拆件**：单平面壳板（六面混合）+ 挖中空 + 真实交错梳齿 + H 卡/贯穿锁条/封边条互锁；Three.js 爆炸图可旋转、多方向分离 |
-| 1 · AI 主体解析 · 六视图（NEW） | `step1/ai/{kit.json,analysis.json,views/*.png,codex.log}` | 调本机 Codex（内置 image_gen，订阅额度）识别主体、拆解部件/配色/比例，生成同一角色六视图；也可 mock/off 跳过 |
-| 2 · 3D 立体建模 | `step2/model.json` `model.vox` `front.png` | 优先消费 AI 六视图（也可手动上传）→ 整数体素模型、可旋转预览 |
+| 1 · AI 主体解析（NEW） | `step1/ai/{kit.json,analysis.json,views/*.png,codex.log}` | 传**全部**主体照片（front/back/…）+ 可选**参考成品图** → Codex 识别主体、拆部件/配色/比例、提取摆件比例，生成同角色六视图与 `voxel_spec`；也可 mock/off 跳过 |
+| 2 · 3D 立体建模 | `step2/model.json` `model.vox` `front.png` | **部件化建模（默认）**：先搭头/身/耳/口鼻/眼/前足/尾再拼豆；兔/垂耳兔+参考成品图用 16 格摆件形状模板重配色；可切回六视图交集 |
 | 3 · 拆件 / 爆炸图 | `step3/parts.json` `exploded.json` `assembled_model.json` | 单平面壳板 + 互锁件（梳齿/H卡/锁条/封边），可旋转爆炸图 |
 | 4 · 拼接顺序图 | `step4/sequence.json` `sequence-sheet.png/pdf` `stage_XX.png` | 反向拆卸法计算物理可行装配顺序；单页 A3 |
 | 5 · 零件排版图 | `step5/parts-sheet.png/pdf` `layout.json` | 所有零件排在一张纸上（A3/A2 单页；放不下自动升档） |
@@ -215,7 +215,7 @@ python3 scripts/acceptance.py           # 端到端：上传样例→跑全流�
 | 单图示例「粉发角色」 | 1 张原画 390×505 | 27×29×**4** 格 / 846 颗 / 24 色（浮雕） | step2 v5：**25 件**（板16/锁2/H卡3/封边4）、装配体 747 颗（挖空 99）、梳齿 20 对/齿460/槽29、完整六面覆盖；总图 A3、零件排版 A2 |
 | 三视图示例「体素小人」 | front/right/top 三张（缺左视→按右视镜像推定） | 24×30×**10** 格 / 2924 颗 / 6 色（交集，厚度真实） | step2 v5：**60 件**（板52/锁2/H卡2/封边4）、装配体 1350 颗（挖空 1574）、全壳覆盖 100%、L/R/D 保留率 100%、梳齿 49 对/齿302/槽128；**步骤3：60 步/12 阶段、可行**；总图 A3、零件排版 A2 |
 
-- 端到端验收：`acceptance.py --three-view --multi-view` **112/112**（六步全链路：单图/三视图 + v5 六面/咬合 + AI mock 六视图链路 IoU=1.000）；拆件自测 `test_decompose.py` **148/148**；前端 `test_web.mjs` **74/74**；真实 Codex 六视图实测已跑通步骤①→⑥（示例C）；
+- 端到端验收：`acceptance.py --three-view --multi-view` **112/112**（六步全链路：单图/三视图 + v5 六面/咬合 + AI mock 六视图链路 IoU=1.000）；拆件自测 `test_decompose.py` **148/148**；前端 `test_web.mjs` **74/74**；真实 Codex 六视图链路已跑通（示例C/D）。示例D 摸摸：**2 张照片 + 1 张参考成品图** → Codex 684s 生成六视图/分析（11 部件、7 色、voxel_spec）→ 部件化 16×16×15 / 1711 颗 → 19 件（17 层板 + 2 锁条）→ 步骤⑥ A3 总图；
 - 步骤1 自测 **1109/1109**；前端 `test_web.mjs` **60/60**；连接器 smoke **19/19**（Vengi 0.6.0.0 / Blender 4.5.9 LTS 真机）；
 - 当前保留两个示例项目：`data/projects/p20261114-200433-af7c`（单图示例 A）、`data/projects/p20261114-200438-12b5`（三视图示例 B）；
 - 工作台界面截图：`docs/screenshots/v4-workbench-step{1,2,4}.png`；
@@ -223,6 +223,8 @@ python3 scripts/acceptance.py           # 端到端：上传样例→跑全流�
 
 ## 8.6 工作台交互（2026-11-15）
 
+- 步骤①新增「参考成品图」上传（可选）：Codex 学习摆件比例/五官/耳形；步骤②新增「建模方式」（自动/部件化/六视图交集）与「摆件高度」参数；
+- 部件化模型（partwise）使用专用「层板 + 竖锁条」拆件（single-plane，层板开贯穿孔、锁条最后插入），不再把曲面摆件硬塞进 v5 盒式壳板；
 - 底部「全流程」区**只保留一条进度条**（+ 状态标签 +「运行全部 5 步」按钮），运行日志等细节默认不展示，界面更干净；
 
 - 上传区三视图改为**同栏三列紧凑布局**（正面/右视/俯视同排，约 140px 高），参数与全流程首屏可见；窄宽自动折行；

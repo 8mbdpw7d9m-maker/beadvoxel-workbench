@@ -53,6 +53,8 @@ DEFAULT_SETTINGS = {
     "ai_cli": "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
     "ai_timeout": 1200,
     "ai_mock_dir": "",
+    "model_mode": "auto",
+    "part_height": 16,
     "right_flip": False,
     "top_flip": False,
 }

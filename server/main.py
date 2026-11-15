@@ -249,6 +249,10 @@ def validate_settings(partial: dict, current: dict) -> dict:
         out["ai_timeout"] = _clamp(partial["ai_timeout"], 60, 3600, int)
     if isinstance(partial.get("ai_mock_dir"), str):
         out["ai_mock_dir"] = partial["ai_mock_dir"].strip()
+    if partial.get("model_mode") in ("auto", "part", "hull"):
+        out["model_mode"] = partial["model_mode"]
+    if "part_height" in partial:
+        out["part_height"] = _clamp(partial["part_height"], 10, 40, int)
     if "right_flip" in partial:
         out["right_flip"] = bool(partial["right_flip"])
     if "top_flip" in partial:
@@ -365,7 +369,8 @@ def _gate(meta: dict, n: int) -> str | None:
     pdir = PROJECTS_DIR / meta["id"]
     if n == 1:
         sources = meta.get("sources") or {}
-        any_ok = any(bool(v.get("file")) and (pdir / v["file"]).is_file() for v in sources.values())
+        any_ok = any(role != "reference" and bool(v.get("file")) and (pdir / v["file"]).is_file()
+                     for role, v in sources.items())
         if not any_ok:
             legacy = meta.get("source") or {}
             any_ok = bool(legacy.get("file")) and (pdir / legacy["file"]).is_file()
@@ -698,12 +703,13 @@ class Handler(BaseHTTPRequestHandler):
         """
         data = self._body_json()
         role = str(data.get("role") or "front").strip().lower()
-        _roles = ("front", "back", "left", "right", "top", "bottom")
+        _roles = ("front", "back", "left", "right", "top", "bottom", "reference")
         if role not in _roles:
-            return self._err("role 只支持 front/back/left/right/top/bottom")
+            return self._err("role 只支持 front/back/left/right/top/bottom/reference")
         pid = meta["id"]
         label = {"front": "正面图", "back": "背面图", "left": "左视图",
-                 "right": "右视图", "top": "俯视图", "bottom": "仰视图"}[role]
+                 "right": "右视图", "top": "俯视图", "bottom": "仰视图",
+                 "reference": "参考成品图"}[role]
         with _project_lock(pid):
             meta = load_meta(pid) or meta
             # 删除该角色
@@ -780,6 +786,8 @@ class Handler(BaseHTTPRequestHandler):
                 "sources": meta.get("sources") or {}, "project": meta}
         views = [k for k in ("front", "back", "left", "right", "top", "bottom")
                  if (meta.get("sources") or {}).get(k)]
+        if (meta.get("sources") or {}).get("reference"):
+            resp["reference"] = True
         resp["views"] = views
         if len(views) >= 4 or any(k in ("back", "left", "bottom") for k in views):
             resp["mode_hint"] = "multi_view"

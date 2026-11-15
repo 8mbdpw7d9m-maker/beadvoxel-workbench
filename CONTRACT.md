@@ -253,7 +253,7 @@ occupied(x,y,z) = F(x,z) AND (R(y,z) if right else True) AND (T(x,y) if top else
 
 ### 3.2b 任意传图模式（multi_view，最多 6 视图）
 
-上传 `role ∈ {front, back, left, right, top, bottom}`（每个方向一张，meta.sources 六槽，文件名 `source_<role>.*`）。步骤1 按正交/近正交假定做**多视图视觉外壳交集**：
+上传 `role ∈ {front, back, left, right, top, bottom, reference}`（每个方向一张，meta.sources 六槽，文件名 `source_<role>.*`）。步骤1 按正交/近正交假定做**多视图视觉外壳交集**：
 
 方向/投影约定（与三视图一致，图像 row0 = 上）：
 - front：行 = H-1-z，列 = x；颜色取该列最前（y 最小）；
@@ -322,9 +322,11 @@ occupied(x,y,z) = F(x,z) AND (R(y,z) if right else True) AND (T(x,y) if top else
 输入：用户上传的原图（优先 front，其次任意已上传图）。设置：
 - `ai_provider` = `codex|mock|off`（默认 codex）；`ai_cli`（默认 ChatGPT.app 自带 codex CLI 路径）；`ai_timeout` 秒；`ai_mock_dir`（mock 视图目录）。
 
+输入：全部主体照片（front/back/left/right/top/bottom，**全部附加给 Codex**，不再只取正面）+ 可选 `reference` 参考成品拼豆摆件照片（学习摆件比例/五官/耳形，不照抄物种/配色）。
+
 产物（`step1/ai/`）：
 - `views/front.png` `back.png` `left.png` `right.png` `top.png` `bottom.png`（同一角色、正交、白底、全身、风格一致；1024² 左右）
-- `analysis.json`：`subject_name/subject_description/style/palette[{role,hex,where}]/parts[{name,description,size,color}]/proportions/asymmetry/notes`
+- `analysis.json`：`subject_name/subject_description/style/palette[{role,hex,where}]/parts[{name,description,size,color}]/proportions/asymmetry/notes`，以及 **`toy_reference`**（参考成品图的 grid_scale/head_ratio/ear_style/body_style/face_layout/construction_notes）与 **`voxel_spec`**（部件级蓝图：target_height_cells/head_ratio/ear_style/eye_layout，parts[] 的归一化 center/size/shape/颜色角色）。
 - `kit.json`：`{version,provider,source_image,subject,analysis,views:[{role,file}],model_params{views_mode,max_grid_hint,...},generated_at,util warnings}`
 - `prompt.txt` `analysis.md` `codex.log`
 
@@ -332,7 +334,7 @@ occupied(x,y,z) = F(x,z) AND (R(y,z) if right else True) AND (T(x,y) if top else
 - Codex 调内置 `image_gen`（gpt-image-2，订阅额度，无需 API Key）逐张生成六视图，并按角色落盘；不足 2 张或缺少 front → 步骤失败并给出可读错误；缺 1–5 张时允许子集（warning）。
 - `ai_provider=off`：写空 kit，步骤2回退用户手动上传视图。
 - `ai_provider=mock`：从 `ai_mock_dir`（默认 docs/fixtures/multi-view）拷贝六视图，供测试/验收；不调 Codex。
-- 步骤2 `model_build.run_step2` **优先读取** `step1/ai/views/*.png` 并走 multi_view；无 AI 视图时回退上传图（六角色/旧三视图/单图）。
+- 步骤2 `model_build.run_step2`：`model_mode=auto/part` 且 analysis 有 parts 时优先 **部件化建模（partwise）**——按主体分析 + 参考成品图比例搭头/身/耳/口鼻/眼/前足/尾（兔/垂耳兔且上传参考图时用内置 16 格摆件形状模板并重配色）；失败或 `model_mode=hull` 时回退六视图交集/三视图/单图。
 - 失败不静默：CLI 未登录/超时/未产出图 → 明确 error，详情写 `codex.log`。
 
 ### 3.5b `step4/sequence.json`（步骤4 · 拼接顺序图）
