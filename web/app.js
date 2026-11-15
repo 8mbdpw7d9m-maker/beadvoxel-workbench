@@ -1974,7 +1974,7 @@ function applyViewerActivity() {
   }
   const explode = state.viewers.explode;
   if (explode) {
-    if (threeActive === 2 && state.partsDoc && explode.available) explode.start();
+    if (state.selectedStep === 3 && state.partsDoc && explode.available) explode.start();
     else explode.stop();
   }
 }
