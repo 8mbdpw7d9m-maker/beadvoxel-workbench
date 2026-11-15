@@ -1,4 +1,4 @@
-"""步骤3 · 零件排版图（所有零件排在一张纸上，单页 PNG/PDF）。
+"""步骤5 · 零件排版图（所有零件排在一张纸上，单页 PNG/PDF）。
 
 规则（CONTRACT 3.7 / task-4）：
 - 每件网格图：件号、名称、plane、尺寸(cols×rows)、份数、↑朝上边、
@@ -7,7 +7,7 @@
   放不下时自动升档纸幅 A3→A2→A1 并写 warnings；
 - 单页 PDF，纸幅准确，页脚标注「按 100% 打印」，附 0–10 格校准尺。
 
-产物：step4/parts-sheet.png、step4/parts-sheet.pdf、step4/layout.json
+产物：step5/parts-sheet.png、step5/parts-sheet.pdf、step5/layout.json
 """
 
 from __future__ import annotations
@@ -232,17 +232,17 @@ def _render_sheet(parts, palette, symbols, layout, settings, page, warnings, tit
     return img
 
 
-def run_step4(project_dir, settings: dict = None) -> dict:
+def run_step5(project_dir, settings: dict = None) -> dict:
     start = time.time()
     project_dir = Path(project_dir)
-    step_dir = project_dir / "step4"
+    step_dir = project_dir / "step5"
     warnings = []
     log = []
 
     def finish(result):
         result["duration_ms"] = int((time.time() - start) * 1000)
         try:
-            sc.write_text(step_dir / "step4.log",
+            sc.write_text(step_dir / "step5.log",
                           "\n".join(log + ["", f"[done] ok={result.get('ok')} "
                                                f"duration_ms={result['duration_ms']}"]))
         except Exception:
@@ -252,15 +252,15 @@ def run_step4(project_dir, settings: dict = None) -> dict:
     try:
         settings = sc.merge_settings(settings)
         sc.ensure_dir(step_dir)
-        log.append(f"step4 start {sc.now_iso()}")
+        log.append(f"step5 start {sc.now_iso()}")
         parts_doc, parts_path = sc.load_parts(project_dir)
         if parts_doc is None:
-            return finish({"ok": False, "error": "需要先完成步骤2（缺少 step2/parts.json）",
+            return finish({"ok": False, "error": "需要先完成步骤3（缺少 step3/parts.json）",
                            "artifacts": {}, "stats": {}, "warnings": []})
         parts = [p for p in (parts_doc.get("parts") or []) if p.get("grid")]
         parts = sc.order_parts_for_sheet(parts)
         if not parts:
-            return finish({"ok": False, "error": "步骤2 parts.json 没有可排版的零件",
+            return finish({"ok": False, "error": "步骤3 parts.json 没有可排版的零件",
                            "artifacts": {}, "stats": {}, "warnings": []})
         log.append(f"input: {parts_path}, parts={len(parts)}")
         model, _model_path = sc.load_model(project_dir)
@@ -307,7 +307,7 @@ def run_step4(project_dir, settings: dict = None) -> dict:
         model_beads = int(pstats.get("beads_model") or shell_beads)
         hollow = int(decomp.get("hollow_removed") or pstats.get("hollow_removed") or 0)
         planes = sorted({str(p.get("plane")) for p in parts})
-        title = "步骤4 · 零件排版图 · v5 单平面壳板 + 交错梳齿（单页）"
+        title = "步骤5 · 零件排版图 · v5 单平面壳板 + 交错梳齿（单页）"
         hollow_txt = (f" · 挖空中空 {hollow} 颗" if hollow else "")
         comb = pstats.get("comb") or {}
         inference = sc.inferred_views_note(model)
@@ -420,9 +420,9 @@ def run_step4(project_dir, settings: dict = None) -> dict:
             "ok": True,
             "error": None,
             "artifacts": {
-                "png": "step4/parts-sheet.png",
-                "pdf": "step4/parts-sheet.pdf",
-                "layout": "step4/layout.json",
+                "png": "step5/parts-sheet.png",
+                "pdf": "step5/parts-sheet.pdf",
+                "layout": "step5/layout.json",
             },
             "stats": {
                 "parts_total": len(parts),
@@ -441,7 +441,7 @@ def run_step4(project_dir, settings: dict = None) -> dict:
     except Exception as exc:  # 不得 raise 到 HTTP 层
         log.append(sc.traceback_text())
         return finish({"ok": False,
-                       "error": f"步骤3 内部错误：{type(exc).__name__}: {exc}",
+                       "error": f"步骤5 内部错误：{type(exc).__name__}: {exc}",
                        "artifacts": {}, "stats": {}, "warnings": warnings})
 
 
@@ -462,7 +462,12 @@ def _check_placement(rects, page, margin_px=118):
     return {"ok": not problems, "problems": problems[:8]}
 
 
-# 兼容别名（旧名；产物仍写 step4/）
+# 兼容别名（旧名；产物仍写 step5/）
 def run_step3(project_dir, settings: dict = None) -> dict:
-    """已迁移为步骤4 零件排版图；旧调用走别名。"""
-    return run_step4(project_dir, settings)
+    """已迁移为步骤5 零件排版图；旧调用走别名。"""
+    return run_step5(project_dir, settings)
+
+
+# 兼容旧调用名（历史脚本/旧代码）
+def run_step4(project_dir, settings: dict = None):
+    return run_step5(project_dir, settings)

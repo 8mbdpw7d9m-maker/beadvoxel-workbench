@@ -1,4 +1,4 @@
-"""步骤3 · 拼接顺序图（sequence.json + stage_XX.png + sequence-sheet.png/pdf）。
+"""步骤4 · 拼接顺序图（sequence.json + stage_XX.png + sequence-sheet.png/pdf）。
 
 优先使用 decompose 的 `decomp.sequence`（order/insert_dir/stages/feasible），
 缺失时用反向拆卸法自行计算：从装配体出发逐步移除可沿其插入方向无碰撞抽出的件，
@@ -355,7 +355,7 @@ def _render_sheet(page: dict, project: str, model_size: dict, parts: list, stage
     label_font = sc.load_font(mm(4.2), bold=True)
     text_font = sc.load_font(mm(3.8))
     small_font = sc.load_font(mm(3.2))
-    draw.text((m, m), f"拼接顺序图 · {project}（步骤3）", font=title_font, fill=(32, 26, 20))
+    draw.text((m, m), f"拼接顺序图 · {project}（步骤4）", font=title_font, fill=(32, 26, 20))
     draw.text((W - m, m + mm(1)), f"{page['name']} {page['w_mm']:g}×{page['h_mm']:g}mm · "
               f"{dpi}dpi · {len(order)} 步 / {len(stages)} 阶段 · 单页",
               font=sub_font, fill=(120, 104, 86), anchor="ra")
@@ -445,10 +445,10 @@ def _render_sheet(page: dict, project: str, model_size: dict, parts: list, stage
     return {"w_px": W, "h_px": H, "caption_fit": caption_fit}
 
 
-def run_step3(project_dir, settings: dict = None) -> dict:
+def run_step4(project_dir, settings: dict = None) -> dict:
     start = time.time()
     project_dir = Path(project_dir)
-    step_dir = project_dir / "step3"
+    step_dir = project_dir / "step4"
     warnings = []
     log = []
 
@@ -461,7 +461,7 @@ def run_step3(project_dir, settings: dict = None) -> dict:
         if result.get("error"):
             log.append(f"[error] {result['error']}")
         try:
-            sc.write_text(step_dir / "step3.log", "\n".join(log))
+            sc.write_text(step_dir / "step4.log", "\n".join(log))
         except Exception:
             pass
         return result
@@ -469,17 +469,17 @@ def run_step3(project_dir, settings: dict = None) -> dict:
     try:
         settings = sc.merge_settings(settings)
         sc.ensure_dir(step_dir)
-        log.append(f"step3 sequence start {sc.now_iso()}")
+        log.append(f"step4 sequence start {sc.now_iso()}")
         parts_doc, _ = sc.load_parts(project_dir)
         if not parts_doc or not (parts_doc.get("parts") or []):
-            return finish({"ok": False, "error": "需要先完成步骤2（缺少 step2/parts.json）",
+            return finish({"ok": False, "error": "需要先完成步骤3（缺少 step3/parts.json）",
                            "artifacts": {}, "stats": {}})
         model, _ = sc.load_model(project_dir)
         if model is None:
-            return finish({"ok": False, "error": "需要先完成步骤1（缺少 step1/model.json）",
+            return finish({"ok": False, "error": "需要先完成步骤2（缺少 step2/model.json）",
                            "artifacts": {}, "stats": {}})
-        assembled_doc = sc.load_json(project_dir / "step2" / "assembled_model.json")
-        exploded = sc.load_json(project_dir / "step2" / "exploded.json") or {}
+        assembled_doc = sc.load_json(project_dir / "step3" / "assembled_model.json")
+        exploded = sc.load_json(project_dir / "step3" / "exploded.json") or {}
         parts = [p for p in (parts_doc.get("parts") or []) if p.get("grid")]
         parts_by_id = {p["id"]: p for p in parts}
         palette = sc.resolve_palette(model, project_dir)
@@ -568,7 +568,7 @@ def run_step3(project_dir, settings: dict = None) -> dict:
             stage_file = step_dir / f"stage_{stage['index']:02d}.png"
             _stage_image(stage, cumulative, cells_by_id, parts_by_id, palette_ext,
                          stage_file, STAGE_CELL_PX, highlight_index)
-            rel = f"step3/{stage_file.name}"
+            rel = f"step4/{stage_file.name}"
             stage["image"] = rel
             stage_items.append({"path": stage_file, "stage": stage})
             stage_paths.append(stage_file)
@@ -627,7 +627,7 @@ def run_step3(project_dir, settings: dict = None) -> dict:
             "warnings": list(warnings),
         }
         sc.save_json(step_dir / "sequence.json", sequence_doc)
-        log.append("wrote step3/sequence.json")
+        log.append("wrote step4/sequence.json")
 
         # 4) 单页拼接顺序图
         page = sc.paper_geometry("A3" if not settings.get("paper") else settings.get("paper", "A3"),
@@ -642,11 +642,11 @@ def run_step3(project_dir, settings: dict = None) -> dict:
         log.append(f"sheet page={page['name']} {page['w_mm']}x{page['h_mm']} pdf_pages={pdf_info.get('pages')}")
 
         artifacts = {
-            "sequence": "step3/sequence.json",
-            "png": "step3/sequence-sheet.png",
-            "pdf": "step3/sequence-sheet.pdf",
-            "stages": [f"step3/{p.name}" for p in stage_paths],
-            "stage_files": {str(i + 1): f"step3/{p.name}" for i, p in enumerate(stage_paths)},
+            "sequence": "step4/sequence.json",
+            "png": "step4/sequence-sheet.png",
+            "pdf": "step4/sequence-sheet.pdf",
+            "stages": [f"step4/{p.name}" for p in stage_paths],
+            "stage_files": {str(i + 1): f"step4/{p.name}" for i, p in enumerate(stage_paths)},
         }
         stats = {
             "steps": len(order), "stages": len(stages),
@@ -670,4 +670,9 @@ def run_step3(project_dir, settings: dict = None) -> dict:
                        "artifacts": {}, "stats": {}, "warnings": warnings})
 
 
-__all__ = ["run_step3", "STAGE_CELL_PX", "SEQ_BAND_MM"]
+__all__ = ["run_step4", "STAGE_CELL_PX", "SEQ_BAND_MM"]
+
+
+# 兼容旧调用名（历史脚本/旧代码）
+def run_step3(project_dir, settings: dict = None):
+    return run_step4(project_dir, settings)

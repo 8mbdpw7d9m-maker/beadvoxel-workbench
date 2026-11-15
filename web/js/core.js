@@ -88,38 +88,45 @@ export function uploadModeOf(settings) {
 
 export const SOURCE_ROLE_MAP = Object.fromEntries(SOURCE_ROLES.map((r) => [r.role, r]));
 
-/** 五个步骤的展示信息（CONTRACT §6；步骤3 为拼接顺序图）。 */
+/** 六个步骤（CONTRACT：步骤① AI 主体解析）。 */
 export const STEPS = [
   {
     n: 1,
-    title: '原图 → 3D 立体模型',
-    short: '3D 建模',
-    sub: '去背景 · 调色板量化 · 浮雕/三视图',
-    desc: '把角色原画量化为整数体素 3D 模型，可旋转缩放预览，并导出 MagicaVoxel .vox。',
+    title: 'AI 主体解析 · 六视图',
+    short: 'AI 解析',
+    sub: 'Codex 识别主体 · 生成正/背/左/右/俯/仰',
+    desc: '调用 Codex 识别角色主体、拆解部件/配色/比例并生成六视图；耗时约 2–8 分钟，也可跳过 AI 手动传图。',
   },
   {
     n: 2,
+    title: '3D 立体建模',
+    short: '3D 建模',
+    sub: 'AI 六视图优先 · 整数体素 · 可旋转',
+    desc: '优先消费步骤① 的 AI 六视图（或手动上传视图）生成整数体素 3D 模型，可旋转缩放预览并导出 .vox。',
+  },
+  {
+    n: 3,
     title: '拆件 · 爆炸图',
     short: '拆件',
     sub: '盒式壳体 · 互锁件 · 多方向爆炸',
     desc: '盒式壳体拆解：挖空中空，六面主板 + 锁条/卡子/封边/键互锁，三维多方向爆炸预览装配顺序。',
   },
   {
-    n: 3,
+    n: 4,
     title: '拼接顺序图',
     short: '顺序',
     sub: '先拼哪个 · 插入方向 · 物理不可穿透',
     desc: '按物理不可穿透的反向拆卸法计算装配顺序：每一步装入哪些件、从哪个方向插入、已装进度。',
   },
   {
-    n: 4,
+    n: 5,
     title: '零件排版图',
     short: '排版',
     sub: '单页 PDF · 货架装箱 · 100% 打印',
     desc: '把所有零件排在一张纸上，标注件号、尺寸、孔位与每格色号。',
   },
   {
-    n: 5,
+    n: 6,
     title: '标准拼豆总图',
     short: '总图',
     sub: '三视图 · 爆炸 · 摆豆区 · 色号用量',
@@ -151,18 +158,27 @@ export const DEFAULT_SETTINGS = {
   views_mode: 'auto',
   right_flip: false,
   top_flip: false,
+  ai_provider: 'codex',
 };
 
 /** 每步前置步骤（步骤 1 无前置，但需要已上传原图）：3←2，4←3，5←4。 */
-export const PREREQ = { 1: null, 2: 1, 3: 2, 4: 3, 5: 4 };
+export const PREREQ = { 1: null, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5 };
 
 /** 契约里 step1..4 的 artifacts key 约定（后端没给 artifacts 时的兜底路径）。 */
 export const DEFAULT_ARTIFACTS = {
-  1: { model: 'step1/model.json', front: 'step1/front.png', vox: 'step1/model.vox', stats: 'step1/stats.json' },
-  2: { parts: 'step2/parts.json', exploded: 'step2/exploded.json', preview: 'step2/parts-preview.png' },
-  3: { png: 'step3/sequence-sheet.png', pdf: 'step3/sequence-sheet.pdf', sequence: 'step3/sequence.json' },
-  4: { png: 'step4/parts-sheet.png', pdf: 'step4/parts-sheet.pdf', layout: 'step4/layout.json' },
-  5: { png: 'step5/final-sheet.png', pdf: 'step5/final-sheet.pdf', legend: 'step5/legend.json', views: 'step5/views' },
+  1: {
+    kit: 'step1/ai/kit.json',
+    analysis: 'step1/ai/analysis.json',
+    analysis_md: 'step1/ai/analysis.md',
+    prompt: 'step1/ai/prompt.txt',
+    log: 'step1/ai/codex.log',
+    views: 'step1/ai/views',
+  },
+  2: { model: 'step2/model.json', front: 'step2/front.png', vox: 'step2/model.vox', stats: 'step2/stats.json' },
+  3: { parts: 'step3/parts.json', exploded: 'step3/exploded.json', assembled: 'step3/assembled_model.json', preview: 'step3/parts-preview.png' },
+  4: { png: 'step4/sequence-sheet.png', pdf: 'step4/sequence-sheet.pdf', sequence: 'step4/sequence.json' },
+  5: { png: 'step5/parts-sheet.png', pdf: 'step5/parts-sheet.pdf', layout: 'step5/layout.json' },
+  6: { png: 'step6/final-sheet.png', pdf: 'step6/final-sheet.pdf', legend: 'step6/legend.json', views: 'step6/views/front.png' },
 };
 
 /**
@@ -171,27 +187,35 @@ export const DEFAULT_ARTIFACTS = {
  */
 const ARTIFACT_ALIASES = {
   1: {
+    kit: { keys: ['kit'], suffixes: ['kit.json'] },
+    analysis: { keys: ['analysis'], suffixes: ['analysis.json'] },
+    analysis_md: { keys: ['analysis_md'], suffixes: ['analysis.md'] },
+    prompt: { keys: ['prompt'], suffixes: ['prompt.txt'] },
+    log: { keys: ['log'], suffixes: ['codex.log'] },
+  },
+  2: {
     model: { keys: ['model'], suffixes: ['model.json'] },
     front: { keys: ['front'], suffixes: ['front.png'] },
     vox: { keys: ['vox'], suffixes: ['.vox'] },
     stats: { keys: ['stats'], suffixes: ['stats.json'] },
   },
-  2: {
+  3: {
     parts: { keys: ['parts'], suffixes: ['parts.json'] },
     exploded: { keys: ['exploded'], suffixes: ['exploded.json'] },
+    assembled: { keys: ['assembled'], suffixes: ['assembled_model.json'] },
     preview: { keys: ['preview'], suffixes: ['parts-preview.png'] },
   },
-  3: {
+  4: {
     png: { keys: ['png'], suffixes: ['sequence-sheet.png'] },
     pdf: { keys: ['pdf'], suffixes: ['sequence-sheet.pdf'] },
-    sequence: { keys: ['sequence', 'json', 'sequence_json'], suffixes: ['sequence.json'] },
+    sequence: { keys: ['sequence', 'json'], suffixes: ['sequence.json'] },
   },
-  4: {
+  5: {
     png: { keys: ['png'], suffixes: ['parts-sheet.png'] },
     pdf: { keys: ['pdf'], suffixes: ['parts-sheet.pdf'] },
     layout: { keys: ['layout'], suffixes: ['layout.json'] },
   },
-  5: {
+  6: {
     png: { keys: ['png'], suffixes: ['final-sheet.png'] },
     pdf: { keys: ['pdf'], suffixes: ['final-sheet.pdf'] },
     legend: { keys: ['legend'], suffixes: ['legend.json'] },
@@ -201,27 +225,36 @@ const ARTIFACT_ALIASES = {
 /** 下载菜单里每种产物的人类可读名。dir=true 的目录型产物不直接下载。 */
 export const ARTIFACT_LABELS = {
   1: {
+    kit: { label: 'AI 汇总 kit.json', ext: 'json' },
+    analysis: { label: '主体分析 analysis.json', ext: 'json' },
+    analysis_md: { label: '主体分析报告 analysis.md', ext: 'md' },
+    prompt: { label: 'Codex 提示词 prompt.txt', ext: 'txt' },
+    log: { label: 'Codex 运行日志 codex.log', ext: 'log' },
+    views: { label: '六视图目录 views/', dir: true },
+  },
+  2: {
     model: { label: '模型数据 model.json', ext: 'json' },
     front: { label: '正视格稿 front.png', ext: 'png' },
     vox: { label: 'MagicaVoxel 模型 model.vox', ext: 'vox' },
     stats: { label: '统计 stats.json', ext: 'json' },
   },
-  2: {
+  3: {
     parts: { label: '零件数据 parts.json', ext: 'json' },
     exploded: { label: '爆炸数据 exploded.json', ext: 'json' },
+    assembled: { label: '装配体 assembled_model.json', ext: 'json' },
     preview: { label: '零件缩略预览 parts-preview.png', ext: 'png' },
   },
-  3: {
+  4: {
     png: { label: '拼接顺序图 PNG', ext: 'png' },
     pdf: { label: '拼接顺序图 PDF（100% 打印）', ext: 'pdf' },
     sequence: { label: '顺序数据 sequence.json', ext: 'json' },
   },
-  4: {
+  5: {
     png: { label: '零件排版图 PNG', ext: 'png' },
     pdf: { label: '零件排版图 PDF（100% 打印）', ext: 'pdf' },
     layout: { label: '排版数据 layout.json', ext: 'json' },
   },
-  5: {
+  6: {
     png: { label: '标准总图 PNG', ext: 'png' },
     pdf: { label: '标准总图 PDF（100% 打印）', ext: 'pdf' },
     legend: { label: '色号表 legend.json', ext: 'json' },
@@ -565,15 +598,9 @@ export function stepGate(meta, n) {
   if (!meta) return { ok: false, reason: '尚未创建项目，请先上传原图', missingStep: null };
   const prereq = PREREQ[n];
   if (prereq == null) {
-    const sources = projectSources(meta);
-    if (meta.settings && meta.settings.views_mode === 'multi_view') {
-      if (Object.keys(sources).length === 0) {
-        return { ok: false, reason: '请先上传至少 1 张原图（任意方向）', missingStep: null };
-      }
-      return { ok: true, reason: '', missingStep: null };
-    }
-    if (!sources.front) {
-      return { ok: false, reason: '请先上传正面原图', missingStep: null };
+    // 步骤①：至少 1 张上传原图（AI 解析输入；off 模式则回退手动视图）
+    if (Object.keys(projectSources(meta)).length === 0) {
+      return { ok: false, reason: '请先上传至少 1 张原图（步骤① AI 解析输入）', missingStep: null };
     }
     return { ok: true, reason: '', missingStep: null };
   }
@@ -592,13 +619,9 @@ export function stepGate(meta, n) {
 export function runAllGate(meta) {
   if (!meta) return { ok: false, reason: '尚未创建项目，请先上传原图', missingStep: null };
   const sources = projectSources(meta);
-  if (meta.settings && meta.settings.views_mode === 'multi_view') {
-    if (Object.keys(sources).length === 0) {
-      return { ok: false, reason: '请先上传至少 1 张原图（任意方向）', missingStep: null };
-    }
-    return { ok: true, reason: '', missingStep: null };
+  if (Object.keys(sources).length === 0) {
+    return { ok: false, reason: '请先上传至少 1 张原图（步骤① AI 解析输入）', missingStep: null };
   }
-  if (!sources.front) return { ok: false, reason: '请先上传正面原图', missingStep: null };
   return { ok: true, reason: '', missingStep: null };
 }
 
@@ -1326,6 +1349,40 @@ export function withCacheBust(url, version) {
   if (!url) return '';
   if (version == null || version === '') return url;
   return `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(String(version))}`;
+}
+
+/** 步骤① AI 六视图角色顺序（CONTRACT §3.5a-ai）。 */
+export const AI_VIEW_ROLES = ['front', 'back', 'left', 'right', 'top', 'bottom'];
+
+/** 步骤① AI 六视图条目：优先用后端 artifacts.views 数组，缺失时回退契约默认路径。 */
+export function aiViewEntries(meta) {
+  const artifacts = artifactsForStep(meta, 1);
+  const raw = Array.isArray(artifacts.views) ? artifacts.views.filter((p) => typeof p === 'string' && p) : [];
+  const paths = raw.length ? raw : AI_VIEW_ROLES.map((role) => `step1/ai/views/${role}.png`);
+  return paths.map((path, index) => {
+    const lower = path.toLowerCase();
+    const role =
+      AI_VIEW_ROLES.find((r) => lower.includes(`/${r}.`) || lower.endsWith(`${r}.png`) || lower.endsWith(`${r}.jpg`)) ||
+      AI_VIEW_ROLES[index] ||
+      `view_${index + 1}`;
+    return { role, path };
+  });
+}
+
+/** 步骤② 建模图源：AI 六视图（step1/ai）优先，否则手动上传。 */
+export function modelingSourceInfo(model) {
+  const info = modelingInfo(model);
+  const views = model && model.source && model.source.views && typeof model.source.views === 'object' ? model.source.views : {};
+  const roles = Object.keys(views).filter((role) => typeof views[role] === 'string' && views[role]);
+  const aiViews = roles.filter((role) => String(views[role]).startsWith('step1/ai/'));
+  return {
+    mode: info ? info.mode : null,
+    views: roles,
+    aiViews: aiViews.length,
+    manualViews: roles.length - aiViews.length,
+    kind: aiViews.length ? 'ai' : roles.length ? 'manual' : 'unknown',
+    label: aiViews.length ? `AI 六视图（${aiViews.length} 视图）` : roles.length ? `手动上传（${roles.length} 视图）` : '—',
+  };
 }
 
 /** 步骤产物按类型取图片 URL。 */

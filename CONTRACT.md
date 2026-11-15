@@ -11,11 +11,12 @@
 
 一个 DSH 插件（本地服务 + Web 工作台 + 建模软件连接器）。用户上传角色原画，逐步/一键生成：
 
-1. **步骤 1 · 3D 建模**：原图 → 整数体素 3D 模型（立体的、有图形界面、可旋转预览）
-2. **步骤 2 · 拆件**：3D 模型 → 单平面壳板 + 互锁件（梳齿/H卡/锁条/封边）→ 可旋转爆炸图
-3. **步骤 3 · 拼接顺序图**（NEW）：按「零件不能穿过彼此」的物理约束计算可行装配顺序，逐步图示先装哪块、后装哪块、从哪个方向插入（单页 PDF/PNG + sequence.json）
-4. **步骤 4 · 零件排版**：所有零件示意图排在一张纸上（单页 PDF/PNG）
-5. **步骤 5 · 标准拼豆总图**：立体图（三视图+等轴）+ 爆炸图 + 拼接顺序摘要 + 零件摆豆图 + 色号用量表 → 一张大图纸（单页 PDF）
+1. **步骤 1 · AI 主体解析 · 六视图生成**（NEW）：上传原图 → Codex（内置 image_gen + 视觉）识别主体、拆解部件/配色/比例，并生成同一角色的六视图（正/背/左/右/俯/仰）→ `step1/ai/{analysis.json,kit.json,views/*.png,codex.log}`；也可 `ai_provider=mock`（测试）或 `off`（跳过，回退手动上传图）
+2. **步骤 2 · 3D 建模**：优先消费 AI 六视图（或手动上传视图）→ 整数体素 3D 模型（可旋转预览、.vox）
+3. **步骤 3 · 拆件**：3D 模型 → 单平面壳板 + 互锁件（梳齿/H卡/锁条/封边）→ 可旋转爆炸图
+4. **步骤 4 · 拼接顺序图**：按「零件不能穿过彼此」的物理约束计算可行装配顺序，逐步图示先装哪块、后装哪块、从哪个方向插入（单页 PDF/PNG + sequence.json）
+5. **步骤 5 · 零件排版**：所有零件示意图排在一张纸上（单页 PDF/PNG）
+6. **步骤 6 · 标准拼豆总图**：立体图（三视图+等轴）+ 爆炸图 + 拼接顺序摘要 + 零件摆豆图 + 色号用量表 → 一张大图纸（单页 PDF）
 
 约束（硬）：
 - **永远整数格**：几何体只有 1×1×1 立方体，无平滑、无倒角、无亚像素尺寸；视口缩放只影响显示。
@@ -316,7 +317,25 @@ occupied(x,y,z) = F(x,z) AND (R(y,z) if right else True) AND (T(x,y) if top else
 
 **降级**：若模型过薄（如单图 depth≤2）导致中空/互锁不足，允许自动降级为简化模式（仍保留六面分类），在 warnings 说明；不得回退到 v1 逐层切片。
 
-### 3.5b `step3/sequence.json`（步骤3 · 拼接顺序图）
+### 3.5a-ai `step1/ai/kit.json`（步骤1 · AI 主体解析与六视图）
+
+输入：用户上传的原图（优先 front，其次任意已上传图）。设置：
+- `ai_provider` = `codex|mock|off`（默认 codex）；`ai_cli`（默认 ChatGPT.app 自带 codex CLI 路径）；`ai_timeout` 秒；`ai_mock_dir`（mock 视图目录）。
+
+产物（`step1/ai/`）：
+- `views/front.png` `back.png` `left.png` `right.png` `top.png` `bottom.png`（同一角色、正交、白底、全身、风格一致；1024² 左右）
+- `analysis.json`：`subject_name/subject_description/style/palette[{role,hex,where}]/parts[{name,description,size,color}]/proportions/asymmetry/notes`
+- `kit.json`：`{version,provider,source_image,subject,analysis,views:[{role,file}],model_params{views_mode,max_grid_hint,...},generated_at,util warnings}`
+- `prompt.txt` `analysis.md` `codex.log`
+
+要求：
+- Codex 调内置 `image_gen`（gpt-image-2，订阅额度，无需 API Key）逐张生成六视图，并按角色落盘；不足 2 张或缺少 front → 步骤失败并给出可读错误；缺 1–5 张时允许子集（warning）。
+- `ai_provider=off`：写空 kit，步骤2回退用户手动上传视图。
+- `ai_provider=mock`：从 `ai_mock_dir`（默认 docs/fixtures/multi-view）拷贝六视图，供测试/验收；不调 Codex。
+- 步骤2 `model_build.run_step2` **优先读取** `step1/ai/views/*.png` 并走 multi_view；无 AI 视图时回退上传图（六角色/旧三视图/单图）。
+- 失败不静默：CLI 未登录/超时/未产出图 → 明确 error，详情写 `codex.log`。
+
+### 3.5b `step4/sequence.json`（步骤4 · 拼接顺序图）
 
 输入：`step2/parts.json` / `exploded.json` / `assembled_model.json` / `step1/model.json`。
 

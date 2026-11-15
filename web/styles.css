@@ -1766,6 +1766,63 @@ code {
   line-height: 1.35;
 }
 
+/* 步骤① AI 六视图 -------------------------------------------------- */
+
+.ai-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.ai-thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #0d1117;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.ai-thumb img {
+  width: 100%;
+  height: 46px;
+  object-fit: contain;
+  border-radius: 4px;
+  background: #0a0d11;
+}
+.ai-thumb:hover,
+.ai-thumb.active {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.ai-log {
+  margin: 7px 0 0;
+  padding: 6px;
+  max-height: 140px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #0a0d11;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+#step1-analysis .stat-value,
+#step1-run-info .stat-value {
+  text-align: right;
+  word-break: break-word;
+}
+#step1-empty .empty-actions {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
 /* 上传模式切换 / 任意传图六方向 ------------------------------------ */
 
 .mode-switch {

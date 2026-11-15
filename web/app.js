@@ -18,6 +18,7 @@ import {
   MULTI_VIEW_ROLES,
   MULTI_VIEW_MAX,
   autoMultiView,
+  aiViewEntries,
   inferredViewLabel,
   sourceRoleLabel,
   uploadModeOf,
@@ -39,6 +40,7 @@ import {
   getStep,
   modelingDisplayState,
   modelingInfo,
+  modelingSourceInfo,
   normalizeSequence,
   sequenceDirLabel,
   projectSources,
@@ -56,7 +58,7 @@ import {
 import { VoxelViewer, ExplodeViewer } from './js/viewer3d.js';
 
 const api = createApi('');
-const STEP_IDS = { 1: 'step1', 2: 'step2', 3: 'step3', 4: 'step4', 5: 'step5' };
+const STEP_IDS = { 1: 'step1', 2: 'step2', 3: 'step3', 4: 'step4', 5: 'step5', 6: 'step6' };
 
 /* ------------------------------------------------------------------ */
 /* DOM 缓存与基础工具                                                  */
@@ -155,7 +157,14 @@ const state = {
   openingProject: false,
   running: null, // {mode:'all'|'step', step?:n, startedAt}
   lastRun: null, // {mode, finishedAt, failedAt}
-  step1Mode: '3d',
+  step2Mode: '3d',
+  aiKit: null,
+  aiAnalysis: null,
+  aiAnalysisMd: '',
+  aiLogText: '',
+  aiViews: [],
+  aiSelectedRole: 'front',
+  aiFetching: false,
   model: null,
   modelLoad: 'idle',
   modelRenderWarnings: [],
@@ -304,8 +313,8 @@ function resetProjectData() {
   for (const key of Object.keys(state.imageViewers)) {
     state.imageViewers[key].clear();
   }
-  if (el('step5-views-card')) el('step5-views-card').hidden = true;
-  if (el('step5-views')) clear(el('step5-views'));
+  if (el('step6-views-card')) el('step6-views-card').hidden = true;
+  if (el('step6-views')) clear(el('step6-views'));
   resetRunLog();
   updateProgress(0, false);
 }
@@ -511,8 +520,8 @@ async function openProject(projectId, { initialStep = null } = {}) {
     const requested = Number(initialStep);
     const target = STEP_BY_N[requested] ? requested : firstIncompleteStep(state.project);
     await selectStep(target);
-    if (getStatus(state.project, 1) === 'done' && !state.model) {
-      // 深链直达步骤 3/4 等场景：后台补拉 model，让原图卡片能显示实际建模模式
+    if (getStatus(state.project, 2) === 'done' && !state.model) {
+      // 深链直达步骤 4/4 等场景：后台补拉 model，让原图卡片能显示实际建模模式
       loadModelData({ background: true });
     }
     setStatus('就绪', 'ok');
@@ -724,7 +733,7 @@ function renderSourceCard() {
     } else if (mode === 'three_view') {
       text = `三视图模式：${names} 交集体素，更立体。`;
     } else {
-      text = '已设置「强制三视图」，但当前缺少右视图 / 俯视图；运行步骤 1 时会回退为单图浮雕，并在 warnings 说明。';
+      text = '已设置「强制三视图」，但当前缺少右视图 / 俯视图；运行步骤 2 时会回退为单图浮雕，并在 warnings 说明。';
     }
     hint.dataset.mode = mode;
     hintText.textContent = text;
@@ -732,8 +741,8 @@ function renderSourceCard() {
 
   const modelingEl = el('source-modeling');
   if (modelingEl) {
-    const step1Done = Boolean(project) && getStatus(project, 1) === 'done';
-    const display = modelingDisplayState({ model: state.model, modelLoad: state.modelLoad, step1Done });
+    const step2Done = Boolean(project) && getStatus(project, 2) === 'done';
+    const display = modelingDisplayState({ model: state.model, modelLoad: state.modelLoad, step2Done });
     if (display.kind === 'actual') {
       const label = modelingLabel(display.info);
       modelingEl.hidden = false;
@@ -746,15 +755,15 @@ function renderSourceCard() {
     } else if (display.kind === 'unloaded') {
       modelingEl.hidden = false;
       modelingEl.dataset.mode = 'loading';
-      modelingEl.textContent = '实际建模：模型信息未加载（打开步骤 1 后显示）。';
+      modelingEl.textContent = '实际建模：模型信息未加载（打开步骤 2 后显示）。';
     } else if (display.kind === 'error') {
       modelingEl.hidden = false;
       modelingEl.dataset.mode = 'error';
-      modelingEl.textContent = '实际建模：模型信息读取失败（打开步骤 1 可重试）。';
+      modelingEl.textContent = '实际建模：模型信息读取失败（打开步骤 2 可重试）。';
     } else if (display.kind === 'legacy') {
       modelingEl.hidden = false;
       modelingEl.dataset.mode = '';
-      modelingEl.textContent = '实际建模：旧版产物未标注 modeling，重跑步骤 1 后可显示。';
+      modelingEl.textContent = '实际建模：旧版产物未标注 modeling，重跑步骤 2 后可显示。';
     } else {
       modelingEl.hidden = true;
       modelingEl.textContent = '';
@@ -888,11 +897,11 @@ function setUploadMode(mode) {
   renderStepNav();
   const msg =
     next === 'multi_view'
-      ? '已切换为任意传图模式（最多 6 张），请重跑步骤 1'
-      : '已切换为三视图模式（front/right/top），请重跑步骤 1';
+      ? '已切换为任意传图模式（最多 6 张），请重跑步骤 2'
+      : '已切换为三视图模式（front/right/top），请重跑步骤 2';
   toast(msg, 'ok', 6500);
   logLine(msg, 'warn');
-  if (state.selectedStep === 1 && state.project && getStatus(state.project, 1) !== 'done') renderEmptyState(1);
+  if (state.selectedStep === 2 && state.project && getStatus(state.project, 2) !== 'done') renderEmptyState(2);
 }
 
 async function blobToBase64(blob) {
@@ -1102,7 +1111,7 @@ function setupUpload() {
   });
 }
 
-/** 上传/删除视图后：清空步骤状态、缓存与选中态，提示重跑步骤 1–5。 */
+/** 上传/删除视图后：清空步骤状态、缓存与选中态，提示重跑步骤 1–6。 */
 async function afterSourceChanged(message) {
   invalidateStepData(1);
   state.errors = {};
@@ -1116,7 +1125,7 @@ async function afterSourceChanged(message) {
   renderParamPanel();
   updateDownloadMenu();
   await selectStep(1, { reload: true });
-  toast(`${message}；五步状态已清空，请重新运行步骤 1–5`, 'ok', 7000);
+  toast(`${message}；六步状态已清空，请重新运行步骤 1–6`, 'ok', 7000);
   logLine(`${message}，步骤状态已清空`, 'warn');
   setStatus(`${message}，等待重跑`, 'ok');
 }
@@ -1220,8 +1229,8 @@ async function removeSource(role) {
     title: `删除${roleMeta.label}？`,
     desc:
       role === 'front'
-        ? '正面原图是步骤 1 的必填依据。删除后需要重新上传才能运行，现有五步产物会失效。'
-        : `删除${roleMeta.label}后，三视图模式将不再使用该视图；现有五步产物会失效，需要重新运行。`,
+        ? '正面原图是步骤 2 的必填依据。删除后需要重新上传才能运行，现有六步产物会失效。'
+        : `删除${roleMeta.label}后，三视图模式将不再使用该视图；现有六步产物会失效，需要重新运行。`,
     confirmText: '删除',
   });
   if (!confirmed) return;
@@ -1394,7 +1403,7 @@ function updatePaletteApplyState() {
   btn.textContent = parsed && parsed.total > 0 ? `应用 ${parsed.total} 个色号` : '应用到当前项目';
   if (hint) {
     hint.textContent = hasProject
-      ? '应用后需重新运行步骤 1–5，所有产物会按新色号表重算。'
+      ? '应用后需重新运行步骤 1–6，所有产物会按新色号表重算。'
       : '先创建 / 选择项目后才能应用。';
   }
 }
@@ -1463,7 +1472,7 @@ async function applyPalette() {
   }
   const confirmed = await showConfirm({
     title: '应用自定义色号表',
-    desc: `将用 ${parsed.total} 个色号覆盖项目色号表；应用后需要重跑步骤 1–5。`,
+    desc: `将用 ${parsed.total} 个色号覆盖项目色号表；应用后需要重跑步骤 1–6。`,
     confirmText: '应用',
   });
   if (!confirmed) return;
@@ -1476,8 +1485,8 @@ async function applyPalette() {
     for (const n of affected) state.staleSteps.add(n);
     await refreshProject({ quiet: true });
     renderPaletteSummary();
-    toast(`色号表已更新（${parsed.total} 色），请重跑步骤 1–5`, 'ok', 7000);
-    logLine(`已应用自定义色号表：${parsed.total} 色，需重跑步骤 1–5`, 'warn');
+    toast(`色号表已更新（${parsed.total} 色），请重跑步骤 1–6`, 'ok', 7000);
+    logLine(`已应用自定义色号表：${parsed.total} 色，需重跑步骤 1–6`, 'warn');
     closePaletteDrawer();
   } catch (err) {
     toast(`应用色号表失败：${errText(err)}`, 'error', 7000);
@@ -1504,8 +1513,8 @@ function saveSetting(key, value) {
       }
       if (key === 'views_mode' || key === 'right_flip' || key === 'top_flip') {
         renderSourceCard();
-        if (state.selectedStep === 1 && state.project && getStatus(state.project, 1) !== 'done') {
-          renderEmptyState(1);
+        if (state.selectedStep === 2 && state.project && getStatus(state.project, 2) !== 'done') {
+          renderEmptyState(2);
         }
       }
       setStatus('参数已保存，重跑对应步骤后生效', 'ok');
@@ -1596,6 +1605,23 @@ function renderParamPanel() {
 
   if (n === 1) {
     form.append(
+      fieldSelect({
+        key: 'ai_provider',
+        label: 'AI 解析器',
+        options: [
+          { value: 'codex', label: 'Codex（真实解析，约 2–8 分钟）' },
+          { value: 'mock', label: 'Mock（测试用六视图）' },
+          { value: 'off', label: '关（跳过 AI，手动传图建模）' },
+        ],
+      }),
+      fieldNote(
+        'Codex 会调用本机 ChatGPT.app 自带 codex CLI 识别主体并生成六视图；耗时约 2–8 分钟，请勿关闭页面。「跳过 AI」= ai_provider=off，步骤②将使用你手动上传的视图。',
+      ),
+    );
+    return;
+  }
+  if (n === 2) {
+    form.append(
       fieldRange({ key: 'max_grid', label: '目标格数', min: 12, max: 48, step: 1, unit: ' 格' }),
       fieldRange({ key: 'depth', label: '深度层数（仅单图）', min: 2, max: 8, step: 1, unit: ' 层' }),
       fieldRange({
@@ -1651,13 +1677,13 @@ function renderParamPanel() {
       fieldToggle({ key: 'right_flip', label: '右视图左右翻转（左=后脸 · 右=前脸）' }),
       fieldToggle({ key: 'top_flip', label: '俯视图上下翻转（上=前脸 · 下=后脸）' }),
       fieldNote(
-        '参数保存到项目设置；重跑「步骤 1」后生效。建模依据「自动」= 有右视/俯视时按三视图交集体素，否则单图浮雕；方向与默认约定相反时打开对应翻转。色号表变化会影响全部步骤。',
+        '参数保存到项目设置；重跑「步骤 2」后生效。建模依据「自动」= 有右视/俯视时按三视图交集体素，否则单图浮雕；方向与默认约定相反时打开对应翻转。色号表变化会影响全部步骤。',
       ),
     );
     const modeInfo = sourceModeHint(state.project, state.settings);
     const modeling = modelingInfo(state.model);
     if (modeInfo.intended === 'three_view_missing') {
-      form.appendChild(fieldNote('当前设置为「三视图」但缺少右视图/俯视图；运行步骤 1 会回退单图并在 warnings 说明。'));
+      form.appendChild(fieldNote('当前设置为「三视图」但缺少右视图/俯视图；运行步骤 2 会回退单图并在 warnings 说明。'));
     }
     if (modeInfo.intended === 'multi_view' || modeInfo.intended === 'multi_view_single' || (modeling && modeling.mode === 'multi_view')) {
       const viewNames = modeInfo.views.map((role) => sourceRoleLabel(role)).join(' + ') || '—';
@@ -1678,7 +1704,7 @@ function renderParamPanel() {
         ),
       );
     }
-  } else if (n === 2) {
+  } else if (n === 3) {
     form.append(
       fieldSelect({
         key: 'pin_count',
@@ -1690,16 +1716,16 @@ function renderParamPanel() {
           { value: '3', label: '3 根' },
         ],
       }),
-      fieldNote('销在「全深度列」中自动选取，影响拆件孔位与装配顺序；修改后需重跑步骤 2–5。爆炸滑杆只改显示位移，不改变整数格几何。'),
+      fieldNote('销在「全深度列」中自动选取，影响拆件孔位与装配顺序；修改后需重跑步骤 3–5。爆炸滑杆只改显示位移，不改变整数格几何。'),
     );
-  } else if (n === 3) {
+  } else if (n === 4) {
     form.append(
       fieldNote(
         '拼接顺序由后端按「物理不可穿透反向拆卸法」自动计算：从装配体出发逐步移除可沿法向/轴向无碰撞抽出的零件，倒序即装配顺序；顺序原则是先内部/锁条骨架 → 主板（后→侧→前）→ 封边 → 卡子。没有可调参数。',
       ),
       fieldNote('不可行时 sequence.json 会如实给出 feasible=false 与 warnings，前端不会伪造顺序。'),
     );
-  } else if (n === 4) {
+  } else if (n === 5) {
     form.append(
       fieldSelect({
         key: 'paper',
@@ -1741,7 +1767,7 @@ function renderParamPanel() {
       }),
       fieldNote('单页货架装箱；放不下会自动升纸幅并写入 warnings。请按 100% 比例打印。'),
     );
-  } else if (n === 5) {
+  } else if (n === 6) {
     form.append(
       fieldSelect({
         key: 'paper',
@@ -1889,14 +1915,14 @@ function updateRunControls() {
     const btn = el(id);
     if (!btn) continue;
     btn.disabled = busy || !allGate.ok;
-    btn.title = allGate.ok ? '顺序运行步骤 1–5，失败停在该步' : allGate.reason;
+    btn.title = allGate.ok ? '顺序运行步骤 1–6，失败停在该步' : allGate.reason;
   }
   const runState = el('run-state');
   if (runState) {
     let text = '就绪';
     let tone = '';
     if (busy) {
-      text = state.running.mode === 'all' ? '运行中（1–5）' : `运行中（步骤 ${state.running.step}）`;
+      text = state.running.mode === 'all' ? '运行中（1–6）' : `运行中（步骤 ${state.running.step}）`;
       tone = 'busy';
     } else if (state.lastRun && state.lastRun.failedAt) {
       text = `失败于步骤 ${state.lastRun.failedAt}`;
@@ -1912,7 +1938,7 @@ function updateRunControls() {
   if (sideBtnLabel) {
     sideBtnLabel.innerHTML = busy
       ? '<span>运行中…</span>'
-      : '<svg class="icon"><use href="#i-play"></use></svg><span>运行全部 5 步</span>';
+      : '<svg class="icon"><use href="#i-play"></use></svg><span>运行全部 6 步</span>';
   }
   updateDeleteProjectButton();
 }
@@ -1943,7 +1969,7 @@ function applyViewerActivity() {
   const threeActive = state.selectedStep;
   const voxel = state.viewers.voxel;
   if (voxel) {
-    if (threeActive === 1 && state.step1Mode === '3d' && state.model && voxel.available) voxel.start();
+    if (state.selectedStep === 2 && state.step2Mode === '3d' && state.model && voxel.available) voxel.start();
     else voxel.stop();
   }
   const explode = state.viewers.explode;
@@ -1985,6 +2011,14 @@ async function ensureStepData(n, { force = false } = {}) {
   }
   hideViewError(n);
   if (n === 1) {
+    if (force || !state.aiKit) {
+      await loadAiData();
+    } else {
+      renderAiStep();
+    }
+    return;
+  }
+  if (n === 2) {
     if (force || !state.model) {
       const ok = await loadModelData();
       if (!ok) return;
@@ -1993,7 +2027,7 @@ async function ensureStepData(n, { force = false } = {}) {
     }
     return;
   }
-  if (n === 2) {
+  if (n === 3) {
     if (force || !state.partsDoc) {
       const ok = await loadPartsData();
       if (!ok) return;
@@ -2002,11 +2036,11 @@ async function ensureStepData(n, { force = false } = {}) {
     }
     return;
   }
-  if (n === 3) {
+  if (n === 4) {
     await loadSequenceData(n, { force });
     return;
   }
-  if (n === 4 || n === 5) {
+  if (n === 5 || n === 6) {
     await loadSheetData(n, { force });
   }
 }
@@ -2056,94 +2090,69 @@ function hideEmptyState(n) {
 
 function renderEmptyState(n) {
   const project = state.project;
-  if (n === 1) {
-    const sources = sourcesOfProject();
-    const hasAny = Object.keys(sources).length > 0;
-    const multiMode = effectiveUploadMode(sources, state.settings) === 'multi_view';
-    if (!project) {
+  const stepTitles = {
+    1: { title: 'AI 主体解析 · 六视图', text: '上传原图后运行步骤①：Codex 识别主体并生成正/背/左/右/俯/仰六视图（约 2–8 分钟）；也可跳过我手动传图。', action: 'AI 解析并生成六视图' },
+    2: { title: '还没有 3D 模型', text: '先完成步骤 1（AI 主体解析·六视图），再运行步骤 2 生成整数体素 3D 模型。', action: '运行步骤 2' },
+    3: { title: '还没有拆件数据', text: '先完成步骤 2（3D 立体建模），再运行步骤 3：挖空中空，生成六面主板 + 锁条/卡子/封边/键互锁件与多方向爆炸图。', action: '运行步骤 3' },
+    4: { title: '还没有拼接顺序图', text: '先完成步骤 3（拆件/爆炸图），再运行步骤 4：按物理不可穿透反向拆卸计算装配顺序。', action: '运行步骤 4' },
+    5: { title: '还没有零件排版图', text: '先完成步骤 4（拼接顺序图），再运行步骤 5：把全部零件排到单页图纸上。', action: '运行步骤 5' },
+    6: { title: '还没有标准总图', text: '先完成步骤 5（零件排版图），再运行步骤 6：生成含三视图、爆炸图、摆豆区与色号用量表的单页总图。', action: '运行步骤 6' },
+  };
+  const meta = stepTitles[n] || stepTitles[1];
+  if (!project) {
+    if (n === 1) {
+      const multiMode = effectiveUploadMode(sourcesOfProject(), state.settings) === 'multi_view';
       setEmptyState(1, {
         title: '上传角色原画开始',
         text: multiMode
-          ? '任意传图模式：最多 6 张不同方向照片，至少 1 张即可运行。没有项目时会自动创建。'
-          : '三视图模式：上传正面原图（必填）；右视图 / 俯视图可选，补充后模型更立体。没有项目时会自动创建。',
+          ? '任意传图模式：最多 6 张不同方向照片，至少 1 张即可作为步骤① AI 输入。没有项目时会自动创建。'
+          : '三视图模式：上传正面原图（必填）；右视图 / 俯视图可选。没有项目时会自动创建。',
         actionLabel: multiMode ? '上传第 1 张' : '上传正面原图',
         action: { icon: 'i-upload', handler: () => openUploadPicker(preferredUploadRole()) },
       });
-    } else if (!hasAny) {
-      setEmptyState(1, {
-        title: multiMode ? '还没有上传任何视图' : '还没有上传正面原图',
-        text: multiMode
-          ? '任意传图模式至少上传 1 张任意方向照片即可运行；≥2 张会按多视图重建，更立体。'
-          : '三视图模式需要正面原图（必填，PNG / JPG / WEBP）；右视图 / 俯视图可选。',
-        actionLabel: multiMode ? '上传第 1 张' : '上传正面原图',
-        action: { icon: 'i-upload', handler: () => openUploadPicker(preferredUploadRole()) },
-      });
-    } else if (state.running) {
-      setEmptyState(1, { title: '正在运行步骤 1…', loading: true });
-    } else {
-      const gate = stepGate(project, 1);
-      const modeInfo = sourceModeHint(project, state.settings);
-      const relevantRoles = modeInfo.uploadMode === 'multi_view' ? modeInfo.views : modeInfo.views.filter((role) => THREE_VIEW_ROLES.includes(role));
-      const viewsText = relevantRoles.map((role) => sourceRoleLabel(role)).join(' + ') || '—';
-      let sideText = '当前只有正面原图：按单图浮雕建模；在左侧补充右视图/俯视图可更立体。';
-      if (modeInfo.intended === 'multi_view') {
-        sideText = `将按多视图重建（${viewsText}），更立体。`;
-      } else if (modeInfo.intended === 'multi_view_single') {
-        sideText = `目前只有 1 张（${viewsText}）：按单图浮雕建模；再补充其它方向可多视图重建。`;
-      } else if (modeInfo.intended === 'three_view') {
-        sideText = `将按三视图交集体素建模（${viewsText}）。`;
-      } else if (modeInfo.intended === 'three_view_missing') {
-        sideText = '设置为强制三视图但缺少右/俯视图，运行时会回退单图（以实际产物为准）。';
-      }
-      setEmptyState(1, {
-        title: getStatus(project, 1) === 'error' ? '步骤 1 运行失败' : '原图已就绪，等待生成模型',
-        text: gate.ok ? `运行步骤 1 生成整数体素 3D 模型。${sideText}` : gate.reason,
-        actionLabel: '运行步骤 1',
-        action: { handler: () => runStep(1) },
-      });
+      return;
     }
+    setEmptyState(n, meta);
     return;
   }
-  if (n === 2) {
-    const step1Done = getStatus(project, 1) === 'done';
-    setEmptyState(2, {
-      title: getStatus(project, 2) === 'error' ? '步骤 2 运行失败' : '还没有拆件数据',
-      text: step1Done ? '运行步骤 2：沿深度切层 + 贯穿销，生成可旋转爆炸图。' : '需要先完成步骤 1（生成 3D 模型）。',
-      actionLabel: step1Done ? '运行步骤 2' : '先运行步骤 1',
-      action: { handler: () => runStep(step1Done ? 2 : 1) },
+  if (n === 1) {
+    const sources = sourcesOfProject();
+    const hasAny = Object.keys(sources).length > 0;
+    if (!hasAny) {
+      setEmptyState(1, {
+        title: '还没有上传原图',
+        text: '步骤① AI 解析需要至少 1 张上传原图（优先使用正面）。上传后即可运行 AI 解析，或直接「跳过我手动传图」。',
+        actionLabel: '上传原图',
+        action: { icon: 'i-upload', handler: () => openUploadPicker(preferredUploadRole()) },
+      });
+      return;
+    }
+    if (state.running) {
+      setEmptyState(1, { title: '正在调用 AI 解析…', loading: true });
+      return;
+    }
+    const status = getStatus(project, 1);
+    const gate = stepGate(project, 1);
+    setEmptyState(1, {
+      title: status === 'error' ? '步骤 1 运行失败' : '原图已就绪，等待 AI 解析',
+      text: gate.ok
+        ? `运行步骤①：Codex 识别主体并生成六视图（约 2–8 分钟，请勿关闭页面）；也可点「跳过我手动传图」让步骤② 直接用上传图建模。`
+        : gate.reason,
+      actionLabel: 'AI 解析并生成六视图',
+      action: { handler: () => runStep(1) },
     });
     return;
   }
-  if (n === 3) {
-    const step2Done = getStatus(project, 2) === 'done';
-    setEmptyState(3, {
-      title: getStatus(project, 3) === 'error' ? '步骤 3 运行失败' : '还没有拼接顺序图',
-      text: step2Done
-        ? '运行步骤 3：按物理不可穿透反向拆卸计算装配顺序，输出逐步图示与 sequence.json。'
-        : '需要先完成步骤 2（拆件/爆炸图）。',
-      actionLabel: step2Done ? '运行步骤 3' : '先运行步骤 2',
-      action: { handler: () => runStep(step2Done ? 3 : 2) },
-    });
-    return;
-  }
-  if (n === 4) {
-    const step3Done = getStatus(project, 3) === 'done';
-    setEmptyState(4, {
-      title: getStatus(project, 4) === 'error' ? '步骤 4 运行失败' : '还没有零件排版图',
-      text: step3Done ? '运行步骤 4：把所有零件排到单页图纸上，标注件号/尺寸/孔位/色号。' : '需要先完成步骤 3（拼接顺序图）。',
-      actionLabel: step3Done ? '运行步骤 4' : '先运行步骤 3',
-      action: { handler: () => runStep(step3Done ? 4 : 3) },
-    });
-    return;
-  }
-  const step4Done = getStatus(project, 4) === 'done';
-  setEmptyState(5, {
-    title: getStatus(project, 5) === 'error' ? '步骤 5 运行失败' : '还没有标准总图',
-    text: step4Done ? '运行步骤 5：生成含三视图、爆炸图、摆豆区与色号用量表的单页总图。' : '需要先完成步骤 4（零件排版图）。',
-    actionLabel: step4Done ? '运行步骤 5' : '先运行步骤 4',
-    action: { handler: () => runStep(step4Done ? 5 : 4) },
+  // 步骤 2–6：前置完成则直接运行本步，否则先跑前置步
+  const prereq = n - 1;
+  const preDone = getStatus(project, prereq) === 'done';
+  const status = getStatus(project, n);
+  setEmptyState(n, {
+    title: status === 'error' ? `步骤 ${n} 运行失败` : meta.title,
+    text: status === 'error' ? (state.errors[n] && state.errors[n].message) || `步骤 ${n} 运行失败，可重试。` : meta.text,
+    actionLabel: preDone ? meta.action : `先运行步骤 ${prereq}`,
+    action: { handler: () => runStep(preDone ? n : prereq) },
   });
-
 }
 
 function showViewError(n, message, kind = 'run') {
@@ -2328,14 +2337,14 @@ function ensureFrontViewer() {
   if (state.frontViewer) return state.frontViewer;
   state.frontViewer = new ImageViewer(el('front-view-wrap'), el('front-img'), {
     pixelated: true,
-    onError: () => showViewError(1, '格稿 PNG 加载失败（服务端未提供 step1/front.png？）', 'load'),
+    onError: () => showViewError(2, '格稿 PNG 加载失败（服务端未提供 step2/front.png？）', 'load'),
   });
   return state.frontViewer;
 }
 
 function sheetViewerEls(n) {
-  if (n === 3) return { container: 'sequence-viewer', img: 'sequence-img' };
-  if (n === 4) return { container: 'sheet-parts-viewer', img: 'sheet-parts-img' };
+  if (n === 4) return { container: 'sequence-viewer', img: 'sequence-img' };
+  if (n === 5) return { container: 'sheet-parts-viewer', img: 'sheet-parts-img' };
   return { container: 'sheet-final-viewer', img: 'sheet-final-img' };
 }
 
@@ -2368,7 +2377,7 @@ function zoomSheet(n, action) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 步骤 1：3D 模型                                                     */
+/* 步骤 2：3D 模型                                                     */
 /* ------------------------------------------------------------------ */
 
 function ensureVoxelViewer() {
@@ -2382,7 +2391,7 @@ function ensureVoxelViewer() {
       onError: (err) => {
         // 延迟到构造器返回、viewer 实例已写入 state 之后，再走降级逻辑
         window.setTimeout(() => {
-          showViewError(1, `3D 视图初始化失败：${errText(err)}。可切换到「格稿 PNG」查看。`, 'load');
+          showViewError(2, `3D 视图初始化失败：${errText(err)}。可切换到「格稿 PNG」查看。`, 'load');
           if (hasFrontArtifact()) {
             toast('当前环境 WebGL 不可用，已切换到格稿 PNG', 'warn', 6000);
             setStep1Mode('front');
@@ -2397,23 +2406,252 @@ function ensureVoxelViewer() {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* 步骤① AI 主体解析 · 六视图                                          */
+/* ------------------------------------------------------------------ */
+
+async function fetchArtifactText(project, projectId, n, key) {
+  const url = stepArtifactUrl(project, projectId, n, key);
+  if (!url) return { ok: false, error: '后端没有返回该产物路径' };
+  try {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return { ok: true, value: await res.text() };
+  } catch (err) {
+    return { ok: false, error: errText(err) };
+  }
+}
+
+async function loadAiData() {
+  if (!state.projectId || !state.project) return false;
+  state.aiFetching = true;
+  setEmptyLoading(1, '正在加载 AI 解析产物…');
+  try {
+    const project = state.project;
+    state.aiViews = aiViewEntries(project);
+    if (!state.aiSelectedRole || !state.aiViews.some((item) => item.role === state.aiSelectedRole)) {
+      state.aiSelectedRole = state.aiViews[0] ? state.aiViews[0].role : 'front';
+    }
+    const [kitRes, analysisRes, mdRes, logRes] = await Promise.all([
+      fetchArtifactText(project, state.projectId, 1, 'kit'),
+      fetchArtifactText(project, state.projectId, 1, 'analysis'),
+      fetchArtifactText(project, state.projectId, 1, 'analysis_md'),
+      fetchArtifactText(project, state.projectId, 1, 'log'),
+    ]);
+    const kitParsed = kitRes.ok ? safeJsonParse(kitRes.value) : null;
+    state.aiKit = kitParsed && kitParsed.ok ? kitParsed.value : null;
+    const analysisParsed = analysisRes.ok ? safeJsonParse(analysisRes.value) : null;
+    state.aiAnalysis =
+      (analysisParsed && analysisParsed.ok ? analysisParsed.value : null) ||
+      (state.aiKit && state.aiKit.analysis) || null;
+    state.aiAnalysisMd = mdRes.ok ? mdRes.value : '';
+    state.aiLogText = logRes.ok ? logRes.value : '';
+    state.aiFetching = false;
+    hideViewError(1);
+    renderAiStep();
+    return true;
+  } catch (err) {
+    state.aiFetching = false;
+    showViewError(1, `AI 产物加载失败：${errText(err)}`, 'load');
+    return false;
+  }
+}
+
+function aiViewUrl(role) {
+  const entry = state.aiViews.find((item) => item.role === role);
+  if (!entry || !state.projectId) return '';
+  const version =
+    (state.project && state.project.steps && state.project.steps['1'] && (state.project.steps['1'].finished_at || state.project.steps['1'].duration_ms)) ||
+    (state.project && state.project.updated_at) ||
+    '';
+  return withCacheBust(artifactUrl(state.projectId, entry.path), version);
+}
+
+function renderAiStep() {
+  const project = state.project;
+  if (!project) {
+    renderEmptyState(1);
+    return;
+  }
+  const status = getStatus(project, 1);
+  if (status !== 'done') {
+    renderEmptyState(1);
+    if (status === 'error') showViewError(1, stepErrorText(1) || 'AI 解析失败', 'run');
+    return;
+  }
+  hideEmptyState(1);
+  hideViewError(1);
+  const viewer = el('ai-viewer');
+  const img = el('ai-img');
+  const selected = state.aiViews.some((item) => item.role === state.aiSelectedRole)
+    ? state.aiSelectedRole
+    : state.aiViews[0] && state.aiViews[0].role;
+  if (viewer && img && selected) {
+    viewer.hidden = false;
+    img.alt = `AI 六视图 · ${sourceRoleLabel(selected)}`;
+    setImageWithFallback(img, aiViewUrl(selected));
+  }
+  el('step1-overlay').hidden = false;
+  const badge = el('step1-badge');
+  if (badge) {
+    badge.hidden = false;
+    const kit = state.aiKit || {};
+    badge.textContent = `AI 六视图 · ${state.aiViews.length} 张 · ${kit.provider || (state.settings.ai_provider || '—')}`;
+  }
+  renderAiRail();
+}
+
+function renderAiRail() {
+  const project = state.project;
+  const step = getStep(project, 1);
+  const stats = (step && step.stats) || (state.aiKit && state.aiKit.stats) || {};
+  const kit = state.aiKit || {};
+  const analysis = state.aiAnalysis || {};
+  const provider = kit.provider || stats.provider || (state.settings.ai_provider || '—');
+  const providerEl = el('step1-provider');
+  if (providerEl) providerEl.textContent = `· ${provider}`;
+
+  const analysisBox = el('step1-analysis');
+  if (analysisBox) {
+    clear(analysisBox);
+    if (kit.skipped) {
+      analysisBox.appendChild(h('div', 'rail-empty muted', '已跳过 AI：步骤② 将使用你手动上传的视图建模。'));
+    } else if (!state.aiAnalysis && !state.aiKit) {
+      analysisBox.appendChild(h('div', 'rail-empty muted', 'AI 产物读取失败或无产物。'));
+    } else {
+      const palette = Array.isArray(analysis.palette) ? analysis.palette : [];
+      const parts = Array.isArray(analysis.parts) ? analysis.parts : [];
+      const proportions = analysis.proportions && typeof analysis.proportions === 'object' ? analysis.proportions : {};
+      const pctText = Object.entries(proportions)
+        .slice(0, 4)
+        .map(([key, value]) => `${key}=${value}`)
+        .join(' · ');
+      analysisBox.append(
+        statRow('主体', analysis.subject_name || kit.subject || stats.subject || '—'),
+        statRow('描述', analysis.subject_description || '—'),
+        statRow('风格', analysis.style || '—'),
+        statRow('部件', `${parts.length} 个${parts.length ? `（${parts.slice(0, 4).map((p) => p.name || p.description || '—').join('、')}）` : ''}`),
+        statRow('配色', `${palette.length} 色${palette.length ? `（${palette.slice(0, 6).map((c) => c.hex || c.color || '—').join(' ')}）` : ''}`),
+      );
+      if (pctText) analysisBox.appendChild(statRow('比例', pctText));
+      if (analysis.asymmetry) analysisBox.appendChild(statRow('非对称', analysis.asymmetry));
+      if (analysis.notes) analysisBox.appendChild(statRow('备注', analysis.notes));
+    }
+  }
+
+  const viewsBox = el('step1-views');
+  const viewsCount = el('step1-views-count');
+  if (viewsCount) viewsCount.textContent = state.aiViews.length ? `· ${state.aiViews.length}/6` : '';
+  if (viewsBox) {
+    clear(viewsBox);
+    if (!state.aiViews.length) {
+      viewsBox.appendChild(h('div', 'rail-empty muted', '暂无视图'));
+    } else {
+      for (const entry of state.aiViews) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `ai-thumb${entry.role === state.aiSelectedRole ? ' active' : ''}`;
+        btn.dataset.aiRole = entry.role;
+        btn.title = `预览${sourceRoleLabel(entry.role)}`;
+        const thumb = document.createElement('img');
+        thumb.alt = sourceRoleLabel(entry.role);
+        thumb.loading = 'lazy';
+        setImageWithFallback(thumb, aiViewUrl(entry.role));
+        const label = document.createElement('span');
+        label.textContent = sourceRoleLabel(entry.role);
+        btn.append(thumb, label);
+        viewsBox.appendChild(btn);
+      }
+    }
+  }
+
+  const runInfo = el('step1-run-info');
+  if (runInfo) {
+    clear(runInfo);
+    runInfo.append(
+      statRow('提供者', provider),
+      statRow('视图数', String(state.aiViews.length || stats.views || 0)),
+      statRow('主体', kit.subject || stats.subject || '—'),
+      statRow('耗时', stats.duration_ms != null ? formatDuration(stats.duration_ms) : '—'),
+      statRow('输入图', stats.source_image || kit.source_image || '—'),
+    );
+  }
+  const logEl = el('step1-log');
+  if (logEl) {
+    const logText = state.aiLogText || (state.aiKit && Array.isArray(state.aiKit.warnings) ? state.aiKit.warnings.join('\n') : '');
+    if (logText) {
+      logEl.hidden = false;
+      logEl.textContent = logText.slice(-4000);
+    } else {
+      logEl.hidden = true;
+      logEl.textContent = '';
+    }
+  }
+
+  const warnCard = el('step1-warn-card');
+  const warnBox = el('step1-warnings');
+  const warnings = dedupeStrings([
+    ...(kit.warnings || []),
+    ...(step && Array.isArray(step.warnings) ? step.warnings : []),
+    ...(state.aiAnalysis && state.aiAnalysis.notes ? [] : []),
+  ]);
+  if (warnCard && warnBox) {
+    clear(warnBox);
+    warnCard.hidden = warnings.length === 0;
+    for (const warning of warnings.slice(0, 6)) warnBox.appendChild(h('li', '', escapeHtml(warning)));
+  }
+
+  renderDownloadList(el('step1-downloads'), 1, artifactsForStep(project, 1));
+}
+
+function selectAiView(role) {
+  if (!role) return;
+  state.aiSelectedRole = role;
+  renderAiStep();
+}
+
+async function skipAiAndRun() {
+  if (!state.projectId || !state.project) {
+    toast('请先上传原图创建项目', 'warn');
+    return;
+  }
+  if (state.running) {
+    toast('正在运行，请等待完成', 'warn');
+    return;
+  }
+  try {
+    if (state.settings.ai_provider !== 'off') {
+      const res = await api.updateSettings(state.projectId, { ai_provider: 'off' });
+      if (res && res.settings) state.settings = { ...DEFAULT_SETTINGS, ...res.settings };
+      state.settings.ai_provider = 'off';
+      if (state.project) state.project.settings = { ...(state.project.settings || {}), ai_provider: 'off' };
+      renderAiStep();
+      renderParamPanel();
+    }
+    toast('已跳过 AI：步骤① 生成空 kit，步骤② 将使用手动上传视图', 'ok', 6000);
+    await runStep(1);
+  } catch (err) {
+    toast(`跳过 AI 失败：${errText(err)}`, 'error', 7000);
+  }
+}
+
 function hasFrontArtifact() {
   if (!state.project) return false;
-  return Boolean(artifactsForStep(state.project, 1).front);
+  return Boolean(artifactsForStep(state.project, 2).front);
 }
 
 async function loadModelData({ background = false } = {}) {
   if (!state.projectId) return false;
   state.modelLoad = 'loading';
   renderSourceCard();
-  if (!background) setEmptyLoading(1, '正在加载 3D 模型…');
+  if (!background) setEmptyLoading(2, '正在加载 3D 模型…');
   try {
     const res = await api.getModel(state.projectId);
     state.model = res.model || null;
     if (!state.model) throw new Error('后端返回的 model 为空');
     state.modelLoad = 'loaded';
-    hideViewError(1);
-    state.errors[1] = state.errors[1] && state.errors[1].kind === 'run' ? state.errors[1] : null;
+    hideViewError(2);
+    state.errors[2] = state.errors[2] && state.errors[2].kind === 'run' ? state.errors[2] : null;
     renderStep1();
     // model 到位后刷新原图卡片「实际建模」行（此前可能仍是加载中/未加载状态）
     renderSourceCard();
@@ -2421,7 +2659,7 @@ async function loadModelData({ background = false } = {}) {
   } catch (err) {
     state.modelLoad = 'error';
     if (!background) {
-      showViewError(1, `模型加载失败：${errText(err)}`, 'load');
+      showViewError(2, `模型加载失败：${errText(err)}`, 'load');
       setStatus('模型加载失败', 'error');
     }
     renderSourceCard();
@@ -2431,18 +2669,18 @@ async function loadModelData({ background = false } = {}) {
 
 function renderStep1() {
   const project = state.project;
-  if (!project || getStatus(project, 1) !== 'done' || !state.model) {
-    renderEmptyState(1);
+  if (!project || getStatus(project, 2) !== 'done' || !state.model) {
+    renderEmptyState(2);
     return;
   }
-  hideEmptyState(1);
-  hideViewError(1);
+  hideEmptyState(2);
+  hideViewError(2);
 
-  const mode = state.step1Mode;
+  const mode = state.step2Mode;
   const frontAvailable = hasFrontArtifact();
-  qsa('[data-step1-mode="front"]').forEach((btn) => {
+  qsa('[data-step2-mode="front"]').forEach((btn) => {
     btn.disabled = !frontAvailable;
-    btn.title = frontAvailable ? '切换正视格稿 PNG' : '服务端没有提供 step1/front.png';
+    btn.title = frontAvailable ? '切换正视格稿 PNG' : '服务端没有提供 step2/front.png';
   });
 
   const viewer = ensureVoxelViewer();
@@ -2454,11 +2692,11 @@ function renderStep1() {
   if (mode === 'front' && frontAvailable) {
     el('viewer-3d').hidden = true;
     el('front-view-wrap').hidden = false;
-    el('step1-overlay').hidden = true;
+    el('step2-overlay').hidden = true;
     viewer.stop();
-    const url = stepArtifactUrl(project, state.projectId, 1, 'front');
+    const url = stepArtifactUrl(project, state.projectId, 2, 'front');
     ensureFrontViewer().setSrc(url);
-    const badge = el('step1-badge');
+    const badge = el('step2-badge');
     badge.hidden = false;
     badge.textContent = '格稿 PNG';
     applyViewerActivity();
@@ -2472,17 +2710,17 @@ function renderStep1() {
       setStep1Mode('front');
       return;
     }
-    showViewError(1, '当前环境不支持 WebGL，且后端没有提供格稿 PNG。', 'load');
-    renderEmptyState(1);
+    showViewError(2, '当前环境不支持 WebGL，且后端没有提供格稿 PNG。', 'load');
+    renderEmptyState(2);
     return;
   }
 
   el('front-view-wrap').hidden = true;
   el('viewer-3d').hidden = false;
-  el('step1-overlay').hidden = false;
+  el('step2-overlay').hidden = false;
   const built = viewer.setModel(state.model);
   state.modelRenderWarnings = built.warnings || [];
-  const badge = el('step1-badge');
+  const badge = el('step2-badge');
   badge.hidden = false;
   badge.textContent = `3D 体素 · ${formatNumber(built.voxels.length)} 格`;
   applyViewerActivity();
@@ -2496,16 +2734,16 @@ function statRow(label, value) {
 }
 
 function renderStep1Rail(extraWarnings = []) {
-  const container = el('step1-stats');
+  const container = el('step2-stats');
   const project = state.project;
   clear(container);
-  const step = getStep(project, 1);
+  const step = getStep(project, 2);
   if (!state.model) {
     container.appendChild(h('div', 'rail-empty muted', '暂无模型数据'));
-    clear(el('step1-colors'));
-    el('step1-colors').appendChild(h('div', 'rail-empty muted', '暂无数据'));
-    el('step1-color-count').textContent = '';
-    el('step1-warn-card').hidden = true;
+    clear(el('step2-colors'));
+    el('step2-colors').appendChild(h('div', 'rail-empty muted', '暂无数据'));
+    el('step2-color-count').textContent = '';
+    el('step2-warn-card').hidden = true;
     return;
   }
   const stats = state.model.stats || step.stats || {};
@@ -2521,6 +2759,7 @@ function renderStep1Rail(extraWarnings = []) {
         ? modeling.views.map((role) => (SOURCE_ROLE_MAP[role] ? SOURCE_ROLE_MAP[role].short : role)).join(' + ')
         : '—',
     ),
+    statRow('建模图源', modelingSourceInfo(state.model).label),
     ...(modeling && modeling.mode === 'three_view' && modeling.inferredViews.length
       ? [statRow('推定视图', modeling.inferredViews.map((value) => inferredViewLabel(value)).join('、'))]
       : []),
@@ -2553,10 +2792,10 @@ function renderStep1Rail(extraWarnings = []) {
     statRow('豆径', stats.bead_mm != null ? `${Number(stats.bead_mm)} mm` : '—'),
   );
 
-  const colorsBox = el('step1-colors');
+  const colorsBox = el('step2-colors');
   clear(colorsBox);
   const byColor = Array.isArray(stats.by_color) ? stats.by_color : [];
-  el('step1-color-count').textContent = byColor.length ? `${byColor.length} 色` : '';
+  el('step2-color-count').textContent = byColor.length ? `${byColor.length} 色` : '';
   if (!byColor.length) {
     colorsBox.appendChild(h('div', 'rail-empty muted', '暂无逐色统计'));
   } else {
@@ -2576,8 +2815,8 @@ function renderStep1Rail(extraWarnings = []) {
 
   // 后端会把同一批 warnings 同时写进 model.json 与 meta.steps[1]，这里去重
   const warnings = dedupeStrings([...(Array.isArray(state.model.warnings) ? state.model.warnings : []), ...(step.warnings || []), ...extraWarnings]);
-  const warnCard = el('step1-warn-card');
-  const warnList = el('step1-warnings');
+  const warnCard = el('step2-warn-card');
+  const warnList = el('step2-warnings');
   clear(warnList);
   if (warnings.length) {
     warnCard.hidden = false;
@@ -2588,23 +2827,23 @@ function renderStep1Rail(extraWarnings = []) {
 }
 
 function setStep1Mode(mode) {
-  state.step1Mode = mode === 'front' ? 'front' : '3d';
-  qsa('[data-step1-mode]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.step1Mode === state.step1Mode);
+  state.step2Mode = mode === 'front' ? 'front' : '3d';
+  qsa('[data-step2-mode]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.step2Mode === state.step2Mode);
   });
   renderStep1();
   applyViewerActivity();
 }
 
 /* ------------------------------------------------------------------ */
-/* 步骤 2：爆炸图                                                      */
+/* 步骤 3：爆炸图                                                      */
 /* ------------------------------------------------------------------ */
 
 function ensureExplodeViewer() {
   if (state.viewers.explode) return state.viewers.explode;
   const viewer = new ExplodeViewer(el('viewer-explode'), {
     onSelect: (partId) => selectPart(partId, { fromViewer: true }),
-    onError: (err) => showViewError(2, `3D 爆炸图初始化失败：${errText(err)}`, 'load'),
+    onError: (err) => showViewError(3, `3D 爆炸图初始化失败：${errText(err)}`, 'load'),
   });
   state.viewers.explode = viewer;
   return viewer;
@@ -2612,7 +2851,7 @@ function ensureExplodeViewer() {
 
 async function loadPartsData() {
   if (!state.projectId) return false;
-  setEmptyLoading(2, '正在加载拆件数据…');
+  setEmptyLoading(3, '正在加载拆件数据…');
   try {
     const res = await api.getParts(state.projectId);
     state.partsDoc = res.parts || null;
@@ -2629,11 +2868,11 @@ async function loadPartsData() {
       }
       renderSourceCard();
     }
-    hideViewError(2);
+    hideViewError(3);
     renderStep2();
     return true;
   } catch (err) {
-    showViewError(2, `拆件数据加载失败：${errText(err)}`, 'load');
+    showViewError(3, `拆件数据加载失败：${errText(err)}`, 'load');
     setStatus('拆件数据加载失败', 'error');
     return false;
   }
@@ -2646,22 +2885,22 @@ function builtParts() {
 
 function renderStep2() {
   const project = state.project;
-  if (!project || getStatus(project, 2) !== 'done' || (!state.partsDoc && !state.explodedDoc)) {
-    renderEmptyState(2);
+  if (!project || getStatus(project, 3) !== 'done' || (!state.partsDoc && !state.explodedDoc)) {
+    renderEmptyState(3);
     return;
   }
-  hideEmptyState(2);
-  hideViewError(2);
-  el('step2-overlay').hidden = false;
+  hideEmptyState(3);
+  hideViewError(3);
+  el('step3-overlay').hidden = false;
   const viewer = ensureExplodeViewer();
   if (!viewer.available) {
-    showViewError(2, '当前环境不支持 WebGL，无法显示可旋转爆炸图；可查看零件清单与下载步骤 3 排版图。', 'load');
+    showViewError(3, '当前环境不支持 WebGL，无法显示可旋转爆炸图；可查看零件清单与下载步骤 4 排版图。', 'load');
     renderStep2Rail();
     return;
   }
   const parts = viewer.setData(state.partsDoc, state.explodedDoc, state.model, { explode: 1 });
   state.selectedPartId = null;
-  const badge = el('step2-badge');
+  const badge = el('step3-badge');
   badge.hidden = false;
   badge.textContent = `爆炸图 · ${parts.length} 件`;
   el('explode-slider').value = '1';
@@ -2674,11 +2913,11 @@ function renderStep2() {
 function renderStep2Rail(parts = null) {
   const built = parts || builtParts();
   const project = state.project;
-  const step = getStep(project, 2);
+  const step = getStep(project, 3);
   const stats = (state.partsDoc && state.partsDoc.stats) || step.stats || {};
   const decomp = decompInfo(state.partsDoc);
   const kindCounts = countPartKinds(built);
-  const statsBox = el('step2-stats');
+  const statsBox = el('step3-stats');
   clear(statsBox);
   const totalBeads = built.reduce((sum, part) => sum + part.beads, 0);
   const interlockSum = built.reduce((sum, part) => sum + (part.interlockCount || 0), 0);
@@ -2718,7 +2957,7 @@ function renderStep2Rail(parts = null) {
       statRow('零件颗数合计', stats.beads_total != null ? formatNumber(stats.beads_total) : formatNumber(totalBeads)),
       statRow('使用色数', Array.isArray(stats.by_color) ? `${formatNumber(stats.by_color.length)} 色` : '—'),
     );
-    statsBox.appendChild(h('div', 'rail-note', '旧版拆件数据（v1 逐层切片）；运行步骤 2 可升级为盒式壳体 v2。'));
+    statsBox.appendChild(h('div', 'rail-note', '旧版拆件数据（v1 逐层切片）；运行步骤 3 可升级为盒式壳体 v2。'));
   }
 
   // 零件清单：kind 徽标 / 尺寸 / 颗数 / 互锁数
@@ -2784,7 +3023,7 @@ function renderStep2Rail(parts = null) {
   }
 
   // 前端自检
-  const checksBox = el('step2-checks');
+  const checksBox = el('step3-checks');
   clear(checksBox);
   if (!state.partsDoc) {
     checksBox.appendChild(h('div', 'rail-empty muted', '暂无数据'));
@@ -2878,7 +3117,7 @@ function syncPartSelection({ scroll = false } = {}) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 步骤 3 / 4：图片预览与信息                                          */
+/* 步骤 4 / 4：图片预览与信息                                          */
 /* ------------------------------------------------------------------ */
 
 async function loadArtifactJson(n, key) {
@@ -2907,7 +3146,7 @@ function sequenceArtifactUrl(relpath) {
 
 function renderSequenceViewer() {
   const project = state.project;
-  if (!project || getStatus(project, 3) !== 'done') return;
+  if (!project || getStatus(project, 4) !== 'done') return;
   const viewer = ensureSheetViewer(3);
   const { container } = sheetViewerEls(3);
   const containerEl = el(container);
@@ -2921,22 +3160,22 @@ function renderSequenceViewer() {
     url = sequenceArtifactUrl(stage.image);
     label = `阶段 ${stage.index}/${seq.stages.length} · ${stage.title}`;
   } else {
-    const artifacts = artifactsForStep(project, 3);
-    url = stepArtifactUrl(project, state.projectId, 3, 'png');
+    const artifacts = artifactsForStep(project, 4);
+    url = stepArtifactUrl(project, state.projectId, 4, 'png');
     if (!url && artifacts.png) url = sequenceArtifactUrl(artifacts.png);
   }
   if (!url) {
-    showViewError(3, '步骤已完成，但后端没有返回拼接顺序图 PNG 产物路径。', 'load');
-    renderEmptyState(3);
+    showViewError(4, '步骤已完成，但后端没有返回拼接顺序图 PNG 产物路径。', 'load');
+    renderEmptyState(4);
     return;
   }
-  hideEmptyState(3);
-  hideViewError(3);
+  hideEmptyState(4);
+  hideViewError(4);
   if (containerEl) containerEl.hidden = false;
-  const overlay = el('step3-overlay');
+  const overlay = el('step4-overlay');
   if (overlay) overlay.hidden = false;
   viewer.setSrc(url);
-  const badge = el('step3-badge');
+  const badge = el('step4-badge');
   if (badge) {
     badge.hidden = false;
     badge.textContent = label;
@@ -3012,10 +3251,10 @@ function renderSequenceStages() {
 function renderStep3Rail() {
   const seq = state.sequenceDoc;
   const project = state.project;
-  const step = getStep(project, 3);
-  const artifacts = artifactsForStep(project, 3);
+  const step = getStep(project, 4);
+  const artifacts = artifactsForStep(project, 4);
 
-  const principleBox = el('step3-principle');
+  const principleBox = el('step4-principle');
   clear(principleBox);
   if (seq) {
     if (seq.feasible === true) principleBox.appendChild(checkRow('ok', '物理可行：按反向拆卸法计算装配顺序'));
@@ -3040,7 +3279,7 @@ function renderStep3Rail() {
 
   renderSequenceStages();
 
-  const checksBox = el('step3-checks');
+  const checksBox = el('step4-checks');
   clear(checksBox);
   if (seq) {
     const checkMeta = [
@@ -3076,8 +3315,8 @@ function renderStep3Rail() {
   }
 
   const warnings = dedupeStrings([...(seq ? [...seq.warnings, ...seq.validation.warnings] : []), ...(step.warnings || [])]);
-  const warnCard = el('step3-warn-card');
-  const warnList = el('step3-warnings');
+  const warnCard = el('step4-warn-card');
+  const warnList = el('step4-warnings');
   clear(warnList);
   if (warnings.length) {
     warnCard.hidden = false;
@@ -3086,10 +3325,10 @@ function renderStep3Rail() {
     warnCard.hidden = true;
   }
 
-  renderDownloadList(el('step3-downloads'), 3, artifacts);
+  renderDownloadList(el('step4-downloads'), 4, artifacts);
 }
 
-async function loadSequenceData(n = 3, { force = false } = {}) {
+async function loadSequenceData(n = 4, { force = false } = {}) {
   const project = state.project;
   const step = getStep(project, n);
   if (!project || step.status !== 'done') {
@@ -3131,7 +3370,7 @@ function setSequenceStage(index) {
 /* ---- 步骤4/5：图片型产物（零件排版图 / 标准总图） ---- */
 
 function sheetStepConfig(n) {
-  if (n === 4) {
+  if (n === 5) {
     return {
       jsonKey: 'layout',
       jsonName: 'layout.json',
@@ -3140,7 +3379,7 @@ function sheetStepConfig(n) {
       urlKey: 'layoutUrl',
       errorKey: 'layoutError',
       container: 'sheet-parts-viewer',
-      overlay: 'step4-overlay',
+      overlay: 'step5-overlay',
     };
   }
   return {
@@ -3151,7 +3390,7 @@ function sheetStepConfig(n) {
     urlKey: 'legendUrl',
     errorKey: 'legendError',
     container: 'sheet-final-viewer',
-    overlay: 'step5-overlay',
+    overlay: 'step6-overlay',
   };
 }
 
@@ -3207,16 +3446,16 @@ function renderSheet(n) {
   if (container) container.hidden = false;
   const overlay = el(cfg.overlay);
   if (overlay) overlay.hidden = false;
-  if (n === 4) renderStep4Rail();
+  if (n === 5) renderStep4Rail();
   else renderStep5Rail();
 }
 
 function renderStep4Rail() {
-  const box = el('step4-info');
+  const box = el('step5-info');
   clear(box);
-  const step = getStep(state.project, 4);
+  const step = getStep(state.project, 5);
   const layout = state.layoutDoc;
-  const artifacts = artifactsForStep(state.project, 4);
+  const artifacts = artifactsForStep(state.project, 5);
   if (layout) {
     const paper = layout.paper || {};
     box.append(
@@ -3232,16 +3471,16 @@ function renderStep4Rail() {
   } else {
     box.appendChild(h('div', 'rail-empty muted', escapeHtml(state.layoutError || '正在读取 layout.json…')));
   }
-  renderDownloadList(el('step4-downloads'), 4, artifacts);
+  renderDownloadList(el('step5-downloads'), 5, artifacts);
 }
 
-/** step5.artifacts.view_files = {front,right,top,iso,exploded} → 可点击下载的缩略图。 */
+/** step6.artifacts.view_files = {front,right,top,iso,exploded} → 可点击下载的缩略图。 */
 function renderStepViewFiles() {
-  const card = el('step5-views-card');
-  const box = el('step5-views');
+  const card = el('step6-views-card');
+  const box = el('step6-views');
   if (!card || !box) return;
   clear(box);
-  const artifacts = state.project ? artifactsForStep(state.project, 5) : {};
+  const artifacts = state.project ? artifactsForStep(state.project, 6) : {};
   const viewFiles = artifacts.view_files;
   if (!viewFiles || typeof viewFiles !== 'object' || Array.isArray(viewFiles) || !Object.keys(viewFiles).length) {
     card.hidden = true;
@@ -3249,7 +3488,7 @@ function renderStepViewFiles() {
   }
   card.hidden = false;
   const version =
-    (state.project.steps && state.project.steps['5'] && state.project.steps['5'].finished_at) ||
+    (state.project.steps && state.project.steps['6'] && state.project.steps['6'].finished_at) ||
     state.project.updated_at ||
     '';
   for (const [view, relpath] of Object.entries(viewFiles)) {
@@ -3277,12 +3516,12 @@ function renderStepViewFiles() {
 }
 
 function renderStep5Rail(symbolsFallback = []) {
-  const checksBox = el('step5-checks');
-  const legendBox = el('step5-legend');
-  const totalEl = el('step5-total');
-  const warnCard = el('step5-warn-card');
-  const warnList = el('step5-warnings');
-  const step = getStep(state.project, 5);
+  const checksBox = el('step6-checks');
+  const legendBox = el('step6-legend');
+  const totalEl = el('step6-total');
+  const warnCard = el('step6-warn-card');
+  const warnList = el('step6-warnings');
+  const step = getStep(state.project, 6);
   clear(checksBox);
   clear(legendBox);
   if (totalEl) totalEl.textContent = '';
@@ -3387,7 +3626,7 @@ function renderStep5Rail(symbolsFallback = []) {
       legendBox.appendChild(row);
     }
   }
-  renderDownloadList(el('step5-downloads'), 5, artifactsForStep(state.project, 5));
+  renderDownloadList(el('step6-downloads'), 5, artifactsForStep(state.project, 6));
 }
 
 function renderDownloadList(container, n, artifacts) {
@@ -3493,34 +3732,41 @@ function toggleDownloadMenu(force) {
 
 function invalidateStepData(n) {
   if (n <= 1) {
+    state.aiKit = null;
+    state.aiAnalysis = null;
+    state.aiAnalysisMd = '';
+    state.aiLogText = '';
+    state.aiViews = [];
+  }
+  if (n <= 2) {
     state.model = null;
     state.modelLoad = 'idle';
     state.modelRenderWarnings = [];
     if (state.viewers.voxel) state.viewers.voxel.clearContent();
     renderSourceCard();
   }
-  if (n <= 2) {
+  if (n <= 3) {
     state.partsDoc = null;
     state.explodedDoc = null;
     state.selectedPartId = null;
     if (state.viewers.explode) state.viewers.explode.clearContent();
   }
-  if (n <= 3) {
+  if (n <= 4) {
     state.sequenceDoc = null;
     state.sequenceUrl = null;
     state.sequenceError = null;
     state.sequenceFetching = false;
     state.sequenceStageIndex = null;
-    const seqViewer = state.imageViewers[3];
+    const seqViewer = state.imageViewers[4];
     if (seqViewer) seqViewer.clear();
   }
-  if (n <= 4) {
+  if (n <= 5) {
     state.layoutDoc = null;
     state.layoutUrl = null;
     state.layoutError = null;
     state.layoutFetching = false;
   }
-  if (n <= 5) {
+  if (n <= 6) {
     state.legendDoc = null;
     state.legendUrl = null;
     state.legendError = null;
@@ -3552,15 +3798,15 @@ function setRunning(running) {
 
 function showRunningPlaceholder(n, text) {
   if (state.selectedStep !== n) return;
-  if (n === 1) {
-    setEmptyLoading(1, text);
+  if (n === 2) {
+    setEmptyLoading(2, text);
     el('front-view-wrap').hidden = true;
     if (state.viewers.voxel) state.viewers.voxel.stop();
-  } else if (n === 2) {
-    setEmptyLoading(2, text);
-    if (state.viewers.explode) state.viewers.explode.stop();
   } else if (n === 3) {
     setEmptyLoading(3, text);
+    if (state.viewers.explode) state.viewers.explode.stop();
+  } else if (n === 4) {
+    setEmptyLoading(4, text);
   }
 }
 
@@ -3583,10 +3829,18 @@ async function runStep(n) {
   hideViewError(n);
   invalidateStepData(n);
   setRunning({ mode: 'step', step: n, startedAt: Date.now() });
-  logLine(`开始运行步骤 ${n}…`, 'info');
-  setStatus(`正在运行步骤 ${n}…`, 'busy');
+  state.statusSnapshot = {};
+  for (const meta of STEPS) state.statusSnapshot[meta.n] = getStatus(state.project, meta.n);
+  const aiLongRun = n === 1 && (state.settings.ai_provider || 'codex') !== 'off';
+  const runningText = aiLongRun
+    ? '正在调用 Codex 解析主体并生成六视图（约 2–8 分钟），请勿关闭页面…'
+    : `正在运行步骤 ${n}…`;
+  logLine(aiLongRun ? 'AI 解析可能需要 2–8 分钟，请勿关闭页面；完成后自动刷新。' : `开始运行步骤 ${n}…`, 'info');
+  setStatus(runningText, 'busy');
   updateProgress(0, true);
-  showRunningPlaceholder(n, `正在运行步骤 ${n}…`);
+  showRunningPlaceholder(n, runningText);
+  if (aiLongRun) toast('AI 解析约需 2–8 分钟，请勿关闭页面', 'warn', 8000);
+  const poll = aiLongRun ? window.setInterval(pollDuringRun, 2000) : 0;
   let success = false;
   try {
     const res = await api.runStep(state.projectId, n);
@@ -3605,6 +3859,7 @@ async function runStep(n) {
     setStatus(`步骤 ${n} 失败`, 'error');
     toast(`步骤 ${n} 失败：${message}`, 'error', 8000);
   } finally {
+    if (poll) window.clearInterval(poll);
     setRunning(null);
     logLine(`—— 步骤 ${n} 运行结束 ——`, 'muted');
     await refreshProject({ quiet: true });
@@ -3695,11 +3950,11 @@ async function runAll({ sequentialFallback = true } = {}) {
   state.statusSnapshot = {};
   for (const s of STEPS) state.statusSnapshot[s.n] = getStatus(state.project, s.n);
   resetRunLog();
-  logLine('开始运行全部 5 步…', 'info');
-  setStatus('正在运行全部 5 步…', 'busy');
+  logLine('开始运行全部 6 步…', 'info');
+  setStatus('正在运行全部 6 步…', 'busy');
   updateProgress(progressFromProject(), true);
-  if (state.selectedStep === 1 || state.selectedStep === 2) {
-    showRunningPlaceholder(state.selectedStep, '正在运行全部 5 步…');
+  if (state.selectedStep === 2 || state.selectedStep === 3) {
+    showRunningPlaceholder(state.selectedStep, '正在运行全部 6 步…');
   }
   const pollTimer = window.setInterval(pollDuringRun, 1200);
   let failedAt = null;
@@ -3749,7 +4004,7 @@ async function runAll({ sequentialFallback = true } = {}) {
       setStatus(`运行在步骤 ${failedAt} 停止`, 'error');
       toast(`步骤 ${failedAt} 失败：${message}`, 'error', 8500);
     } else {
-      logLine('全部 5 步完成 ✓', 'ok');
+      logLine('全部 6 步完成 ✓', 'ok');
       setStatus('全部完成', 'ok');
       toast('4 个步骤全部完成', 'ok');
     }
@@ -3778,7 +4033,7 @@ async function runAll({ sequentialFallback = true } = {}) {
     updateDownloadMenu();
     renderSourceCard();
     renderParamPanel();
-    const target = failedAt || (thrown ? state.selectedStep : 5);
+    const target = failedAt || (thrown ? state.selectedStep : 6);
     await selectStep(target, { reload: true });
     updateRunControls();
   }
@@ -3865,6 +4120,11 @@ function setupStaticEvents() {
 
   el('btn-reset-view1').addEventListener('click', () => state.viewers.voxel && state.viewers.voxel.resetCamera());
   el('btn-reset-view2').addEventListener('click', () => state.viewers.explode && state.viewers.explode.resetCamera());
+  for (const id of ['btn-ai-skip', 'step1-empty-skip']) {
+    const node = el(id);
+    if (node) node.addEventListener('click', () => skipAiAndRun());
+  }
+
   el('btn-sequence-overview').addEventListener('click', () => {
     state.sequenceStageIndex = null;
     renderSequenceViewer();
@@ -3925,11 +4185,17 @@ function handleDelegatedClick(event) {
   const target = event.target;
   if (!(target instanceof Element)) return;
 
-  const modeBtn = target.closest('[data-step1-mode]');
+  const aiThumb = target.closest('[data-ai-role]');
+  if (aiThumb) {
+    event.preventDefault();
+    selectAiView(aiThumb.dataset.aiRole);
+    return;
+  }
+  const modeBtn = target.closest('[data-step2-mode]');
   if (modeBtn) {
     event.preventDefault();
     if (modeBtn.disabled) return;
-    setStep1Mode(modeBtn.dataset.step1Mode);
+    setStep1Mode(modeBtn.dataset.step2Mode);
     return;
   }
   const zoomBtn = target.closest('[data-zoom-in],[data-zoom-out],[data-zoom-fit],[data-zoom-100]');
@@ -3971,9 +4237,9 @@ function handleDelegatedClick(event) {
     const localError = state.errors[n];
     if (localError && localError.kind === 'load') {
       hideViewError(n);
-      if (n === 1) loadModelData();
-      else if (n === 2) loadPartsData();
-      else if (n === 3) loadSequenceData(3, { force: true });
+      if (n === 2) loadModelData();
+      else if (n === 3) loadPartsData();
+      else if (n === 4) loadSequenceData(3, { force: true });
       else loadSheetData(n, { force: true });
     } else {
       runStep(n);
@@ -4023,7 +4289,7 @@ async function init() {
   renderProjectSelect();
   renderConnector('vengi', 'Vengi voxconvert');
   renderConnector('blender', 'Blender');
-  renderEmptyState(1);
+  renderEmptyState(2);
   setStatus('正在连接本地服务…', 'busy');
 
   const [healthOk] = await Promise.all([loadHealth(), loadCapabilities(), loadDefaultPalette()]);

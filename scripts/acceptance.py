@@ -115,42 +115,55 @@ def main() -> int:
     check("上传原图", st == 200 and up.get("ok") is True, str(up)[:300])
 
     st, sett = req("POST", f"/api/project/{pid}/settings",
-                   {"settings": {"max_grid": args.max_grid, "depth": args.depth}})
+                   {"settings": {"max_grid": args.max_grid, "depth": args.depth,
+                                 "ai_provider": "off"}})
     check("设置参数", st == 200 and sett.get("ok") is True, str(sett)[:300])
 
-    print("  ... run-all（五步，可能需要 10–90s）")
+    print("  ... run-all（六步，可能需要 10–90s）")
     t0 = time.time()
     st, run = req("POST", f"/api/project/{pid}/run-all", {}, timeout=600)
     dur = time.time() - t0
     ok_steps = [s.get("step") for s in (run.get("steps") or []) if s.get("ok")]
-    check("run-all 五步全成功", st == 200 and run.get("ok") is True and ok_steps == [1, 2, 3, 4, 5],
+    check("run-all 六步全成功", st == 200 and run.get("ok") is True and ok_steps == [1, 2, 3, 4, 5, 6],
           f"{dur:.1f}s steps={ok_steps} stopped={run.get('stopped_at')} " + str(run)[:400])
     for s in run.get("steps") or []:
         if not s.get("ok"):
             print(f"  ERROR step {s.get('step')}: {s.get('error')}")
 
-    # ---- 步骤1 ----
+    # ---- 步骤1：AI 主体解析（本验收设为 off，走手动图） ----
+    st1a, kit1 = req("GET", f"/api/project/{pid}/artifact/step1/ai/kit.json", raw=True)
+    kitdoc = {}
+    if st1a == 200:
+        try:
+            kitdoc = json.loads(kit1.decode("utf-8"))
+        except Exception:
+            kitdoc = {}
+    check("step1 AI kit 可读", bool(kitdoc), f"{st1a}")
+    check("step1 AI 跳过模式（ai_provider=off）",
+          kitdoc.get("provider") == "off" and bool(kitdoc.get("skipped")), str(kitdoc)[:200])
+
+    # ---- 步骤2：3D 建模 ----
     st, md = req("GET", f"/api/project/{pid}/model")
     model = (md or {}).get("model") or {}
     size = model.get("size") or {}
     w, h, d = size.get("w"), size.get("h"), size.get("d")
     voxels = model.get("voxels") or []
     palette = model.get("palette") or []
-    check("step1 model 可读", st == 200 and md.get("ok") is True and bool(voxels), str(md)[:200])
+    check("step2 model 可读", st == 200 and md.get("ok") is True and bool(voxels), str(md)[:200])
     ints_ok = all(isinstance(v, list) and len(v) == 4 and all(isinstance(x, int) for x in v) for v in voxels)
     in_bounds = ints_ok and all(0 <= x < w and 0 <= y < d and 0 <= z < h for x, y, z, p in voxels)
     uniq = len({(x, y, z) for x, y, z, p in voxels}) == len(voxels)
     colors_ok = ints_ok and all(0 <= p < len(palette) for _, _, _, p in voxels)
-    check("step1 体素全整数", ints_ok)
-    check("step1 体素在界内", in_bounds)
-    check("step1 无重复体素", uniq)
-    check("step1 颜色索引合法", colors_ok)
-    check("step1 颗数 = 体素数", (model.get("stats") or {}).get("beads_total") == len(voxels),
+    check("step2 体素全整数", ints_ok)
+    check("step2 体素在界内", in_bounds)
+    check("step2 无重复体素", uniq)
+    check("step2 颜色索引合法", colors_ok)
+    check("step2 颗数 = 体素数", (model.get("stats") or {}).get("beads_total") == len(voxels),
           f"{(model.get('stats') or {}).get('beads_total')} vs {len(voxels)}")
     front = model.get("front") or []
     front_count = sum(1 for row in front for c in row if c is not None and c >= 0)
     front_ok = len(front) == h and all(len(row) == w for row in front)
-    check("step1 front 投影尺寸", front_ok, f"{len(front)}x{len(front[0]) if front else 0} vs {h}x{w}")
+    check("step2 front 投影尺寸", front_ok, f"{len(front)}x{len(front[0]) if front else 0} vs {h}x{w}")
     # front 与 voxels 前表面（y 最小）一致
     front_map = {}
     for x, y, z, p in voxels:
@@ -160,11 +173,11 @@ def main() -> int:
     front_match = front_ok and all(
         front[h - 1 - z][x] == front_map.get((x, z), (None, -1))[1] for (x, z) in front_map
     )
-    check("step1 front 与体素前表面一致", front_match)
-    check("step1 体素总数 == front 占用格 ∪ 内部", front_count <= len(voxels))
-    st, raw = req("GET", f"/api/project/{pid}/artifact/step1/model.vox", raw=True)
-    check("step1 model.vox 可下载", st == 200 and len(raw) > 100, f"{st} {len(raw)}B")
-    check("step1 model.vox 魔数 VOX ", raw[:4] == b"VOX ", raw[:8].hex() if raw else "")
+    check("step2 front 与体素前表面一致", front_match)
+    check("step2 体素总数 == front 占用格 ∪ 内部", front_count <= len(voxels))
+    st, raw = req("GET", f"/api/project/{pid}/artifact/step2/model.vox", raw=True)
+    check("step2 model.vox 可下载", st == 200 and len(raw) > 100, f"{st} {len(raw)}B")
+    check("step2 model.vox 魔数 VOX ", raw[:4] == b"VOX ", raw[:8].hex() if raw else "")
 
     # ---- 步骤2（v2 盒式壳体拆件；兼容 v1 字段）----
     st, pd = req("GET", f"/api/project/{pid}/parts")
@@ -290,7 +303,7 @@ def main() -> int:
 
     model_cells = {(x, y, z): pv for x, y, z, pv in voxels}
     asm_cells = occ
-    st, raw_asm = req("GET", f"/api/project/{pid}/artifact/step2/assembled_model.json", raw=True)
+    st, raw_asm = req("GET", f"/api/project/{pid}/artifact/step3/assembled_model.json", raw=True)
     if st == 200:
         try:
             asm_doc = json.loads(raw_asm.decode("utf-8"))
@@ -383,7 +396,7 @@ def main() -> int:
     if mode in ("flat_shell", "box_shell_v3", "box_shell_flat"):
         check(f"step2 件数 <= {max_parts}（decomp.thresholds）", len(plist) <= max_parts,
               f"{len(plist)} parts, d={d}")
-    st, asm = req("GET", f"/api/project/{pid}/artifact/step2/assembled_model.json", raw=True)
+    st, asm = req("GET", f"/api/project/{pid}/artifact/step3/assembled_model.json", raw=True)
     if st == 200:
         try:
             asm_doc = json.loads(asm.decode("utf-8"))
@@ -446,7 +459,7 @@ def main() -> int:
           bool(clip_sizes) and max(clip_sizes) >= 5 and all(n >= 2 for n in clip_sizes), f"{clip_sizes}")
 
     # ---- 步骤3 拼接顺序图 ----
-    st, seq_raw = req("GET", f"/api/project/{pid}/artifact/step3/sequence.json", raw=True)
+    st, seq_raw = req("GET", f"/api/project/{pid}/artifact/step4/sequence.json", raw=True)
     seq_doc = {}
     if st == 200:
         try:
@@ -470,18 +483,18 @@ def main() -> int:
     if stage_imgs:
         stv, rawv = req("GET", f"/api/project/{pid}/artifact/{stage_imgs[0]}", raw=True)
         check("step3 阶段图可下载", stv == 200 and len(rawv) > 500, f"{stv} {len(rawv)}B")
-    st, raw3 = req("GET", f"/api/project/{pid}/artifact/step3/sequence-sheet.pdf", raw=True)
+    st, raw3 = req("GET", f"/api/project/{pid}/artifact/step4/sequence-sheet.pdf", raw=True)
     pages3 = pdf_pages(raw3) if st == 200 else None
     check("step3 顺序图 PDF 可下载", st == 200 and len(raw3) > 1000, f"{st} {len(raw3)}B")
     check("step3 顺序图 PDF 单页", pages3 == 1, f"pages={pages3}")
 
     # ---- 步骤4 零件排版图 ----
-    st, raw3 = req("GET", f"/api/project/{pid}/artifact/step4/parts-sheet.pdf", raw=True)
+    st, raw3 = req("GET", f"/api/project/{pid}/artifact/step5/parts-sheet.pdf", raw=True)
     pages3 = pdf_pages(raw3) if st == 200 else None
     check("step4 PDF 可下载", st == 200 and len(raw3) > 1000, f"{st} {len(raw3)}B")
     check("step4 PDF 单页", pages3 == 1, f"pages={pages3}")
     mb3 = pdf_mediabox(raw3) if st == 200 else None
-    st3, lay = req("GET", f"/api/project/{pid}/artifact/step4/layout.json", raw=True)
+    st3, lay = req("GET", f"/api/project/{pid}/artifact/step5/layout.json", raw=True)
     layout = {}
     if st3 == 200:
         try:
@@ -495,17 +508,17 @@ def main() -> int:
           mb3 is not None and abs(mb3[0] - expect_pt[0]) < 8 and abs(mb3[1] - expect_pt[1]) < 8,
           f"mediabox(pt)={mb3} expect={tuple(round(v) for v in expect_pt)}")
     if paper_name != "A3":
-        ws3 = (run.get("steps") or [{}])[3].get("warnings") or []
-        check("step4 升档有 warning", any("纸幅" in str(w) or "A2" in str(w) or "A1" in str(w) for w in ws3), str(ws3)[:200])
+        ws3 = (run.get("steps") or [{}])[4].get("warnings") or []
+        check("step5 升档有 warning", any("纸幅" in str(w) or "A2" in str(w) or "A1" in str(w) for w in ws3), str(ws3)[:200])
 
-    st, raw4 = req("GET", f"/api/project/{pid}/artifact/step5/final-sheet.pdf", raw=True)
+    st, raw4 = req("GET", f"/api/project/{pid}/artifact/step6/final-sheet.pdf", raw=True)
     pages4 = pdf_pages(raw4) if st == 200 else None
     check("step5 PDF 可下载", st == 200 and len(raw4) > 2000, f"{st} {len(raw4)}B")
     check("step5 PDF 单页", pages4 == 1, f"pages={pages4}")
     for view in ("front", "right", "top", "iso", "exploded"):
-        st, rawv = req("GET", f"/api/project/{pid}/artifact/step5/views/{view}.png", raw=True)
+        st, rawv = req("GET", f"/api/project/{pid}/artifact/step6/views/{view}.png", raw=True)
         check(f"step5 view {view}.png", st == 200 and len(rawv) > 500, f"{st} {len(rawv)}B")
-    st, leg = req("GET", f"/api/project/{pid}/artifact/step5/legend.json", raw=True)
+    st, leg = req("GET", f"/api/project/{pid}/artifact/step6/legend.json", raw=True)
     legend = {}
     if st == 200:
         try:
@@ -517,15 +530,15 @@ def main() -> int:
     hollow_removed = (parts_doc.get("decomp") or {}).get("hollow_removed")
     asm_stats = (parts_doc.get("decomp") or {}).get("assemble_stats") or {}
     if shell_beads is not None:
-        check("step5 色表合计 = 装配体颗数", total == shell_beads, f"legend={total} vs assembled={shell_beads}")
-        check("step5 装配体+挖中空 = 模型颗数", shell_beads + int(hollow_removed or 0) == len(voxels),
+        check("step6 色表合计 = 装配体颗数", total == shell_beads, f"legend={total} vs assembled={shell_beads}")
+        check("step6 装配体+挖中空 = 模型颗数", shell_beads + int(hollow_removed or 0) == len(voxels),
               f"{shell_beads}+{hollow_removed} vs {len(voxels)}")
         if asm_stats.get("front_projection_match") is not None:
-            check("step5 装配体正视投影与模型一致", bool(asm_stats.get("front_projection_match")))
+            check("step6 装配体正视投影与模型一致", bool(asm_stats.get("front_projection_match")))
     else:
-        check("step5 色表合计 = 模型颗数", total == len(voxels), f"legend={total} vs {len(voxels)}")
+        check("step6 色表合计 = 模型颗数", total == len(voxels), f"legend={total} vs {len(voxels)}")
     symbols = [s.get("symbol") for s in (legend.get("symbols") or [])]
-    check("step5 色表符号唯一", len(symbols) == len(set(symbols)) and len(symbols) > 0, str(symbols[:10]))
+    check("step6 色表符号唯一", len(symbols) == len(set(symbols)) and len(symbols) > 0, str(symbols[:10]))
 
     # 项目 zip
     st, rawz = req("GET", f"/api/project/{pid}/download/all", raw=True)
@@ -547,7 +560,7 @@ def main() -> int:
                               {"filename": f"{role}.png", "data_base64": b64v, "role": role}, timeout=120)
                 check(f"三视图上传 {role}", st == 200 and up2.get("ok") is True, str(up2)[:200])
             st, s2 = req("POST", f"/api/project/{pid2}/settings",
-                         {"settings": {"max_grid": 30, "views_mode": "auto"}})
+                         {"settings": {"max_grid": 30, "views_mode": "auto", "ai_provider": "off"}})
             check("三视图参数设置", st == 200 and s2.get("ok") is True, str(s2)[:200])
             st, run2 = req("POST", f"/api/project/{pid2}/run-all", {}, timeout=600)
             check("三视图 run-all 成功", st == 200 and run2.get("ok") is True,
@@ -563,35 +576,44 @@ def main() -> int:
             tru = {(x, y, z) for x, y, z, p in truth["voxels"]}
             iou = len(rec & tru) / max(1, len(rec | tru))
             check("三视图重建 IoU >= 0.95", iou >= 0.95, f"IoU={iou:.4f} rec={len(rec)} truth={len(tru)}")
-            st, raw42 = req("GET", f"/api/project/{pid2}/artifact/step5/final-sheet.pdf", raw=True)
+            st, raw42 = req("GET", f"/api/project/{pid2}/artifact/step6/final-sheet.pdf", raw=True)
             check("三视图总图 PDF 单页", st == 200 and pdf_pages(raw42) == 1, f"pages={pdf_pages(raw42) if st==200 else st}")
             print(f"   三视图项目：{pid2}（深度 {size2.get('d')} 层 vs 单图默认 4 层）")
 
-    # ---- 可选：任意传图（6 视图）多视图重建验收 ----
+    # ---- 可选：AI mock 六视图链路验收（步骤1 mock → 步骤2 multi_view）----
     if args.multi_view:
-        print("\n  ... 任意传图验收（6 视图视觉外壳）")
+        print("\n  ... AI 六视图链路验收（mock provider；不调用 Codex）")
         mv_dir = ROOT / "docs" / "fixtures" / "multi-view"
         truth_mv = json.loads((mv_dir / "truth.json").read_text(encoding="utf-8"))
         roles = ("front", "back", "left", "right", "top", "bottom")
         check("多视图 fixture 六张齐全", all((mv_dir / f"{r}.png").is_file() for r in roles))
-        st, c3 = req("POST", "/api/projects", {"name": "验收-任意传图-" + time.strftime("%H%M%S")})
+        st, c3 = req("POST", "/api/projects", {"name": "验收-AI六视图-" + time.strftime("%H%M%S")})
         pid3 = (c3.get("project") or {}).get("id")
         check("多视图项目创建", bool(pid3), str(c3)[:200])
         if pid3:
-            for role in roles:
-                b64v = base64.b64encode((mv_dir / f"{role}.png").read_bytes()).decode()
-                st, up3 = req("POST", f"/api/project/{pid3}/upload",
-                              {"filename": f"{role}.png", "data_base64": b64v, "role": role}, timeout=120)
-                check(f"多视图上传 {role}", st == 200 and up3.get("ok") is True, str(up3)[:160])
+            b64v = base64.b64encode((mv_dir / "front.png").read_bytes()).decode()
+            st, up3 = req("POST", f"/api/project/{pid3}/upload",
+                          {"filename": "front.png", "data_base64": b64v, "role": "front"}, timeout=120)
+            check("AI 链路上传原图", st == 200 and up3.get("ok") is True, str(up3)[:160])
             st, s3 = req("POST", f"/api/project/{pid3}/settings",
-                         {"settings": {"views_mode": "multi_view", "max_grid": 28}})
-            check("多视图参数设置", st == 200 and s3.get("ok") is True, str(s3)[:160])
+                         {"settings": {"views_mode": "multi_view", "max_grid": 28,
+                                       "ai_provider": "mock", "ai_mock_dir": str(mv_dir)}})
+            check("AI 六视图参数设置", st == 200 and s3.get("ok") is True, str(s3)[:160])
             st, run3 = req("POST", f"/api/project/{pid3}/run-all", {}, timeout=900)
             check("多视图 run-all 成功", st == 200 and run3.get("ok") is True, str(run3)[:300])
             st, md3 = req("GET", f"/api/project/{pid3}/model")
             model3 = (md3 or {}).get("model") or {}
             modeling3 = model3.get("modeling") or {}
             size3 = model3.get("size") or {}
+            st1b, kit3raw = req("GET", f"/api/project/{pid3}/artifact/step1/ai/kit.json", raw=True)
+            kit3 = {}
+            if st1b == 200:
+                try:
+                    kit3 = json.loads(kit3raw.decode("utf-8"))
+                except Exception:
+                    kit3 = {}
+            check("AI 步骤1 kit 可读", bool(kit3), f"{st1b}")
+            check("AI mock 产出六视图", len(kit3.get("views") or []) == 6, str(kit3)[:200])
             check("多视图建模模式 = multi_view", modeling3.get("mode") == "multi_view", str(modeling3))
             used = set(modeling3.get("views") or [])
             check("多视图用到全部六个方向", used >= set(roles), str(sorted(used)))
@@ -602,7 +624,7 @@ def main() -> int:
             tru3 = {(x, y, z) for x, y, z, pv in truth_mv["voxels"]}
             iou3 = len(rec3 & tru3) / max(1, len(rec3 | tru3))
             check("多视图重建 IoU >= 0.90", iou3 >= 0.90, f"IoU={iou3:.4f} rec={len(rec3)} truth={len(tru3)}")
-            st, raw53 = req("GET", f"/api/project/{pid3}/artifact/step5/final-sheet.pdf", raw=True)
+            st, raw53 = req("GET", f"/api/project/{pid3}/artifact/step6/final-sheet.pdf", raw=True)
             check("多视图总图 PDF 单页", st == 200 and pdf_pages(raw53) == 1,
                   f"pages={pdf_pages(raw53) if st == 200 else st}")
             print(f"   多视图项目：{pid3}（{len(rec3)} 体素 / IoU {iou3:.3f}）")

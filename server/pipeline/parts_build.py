@@ -1,11 +1,11 @@
-"""步骤2 · v2 盒式壳体拆件集成（decompose.py 出几何，本模块出数据/校验/预览/日志）。
+"""步骤3 · v2 盒式壳体拆件集成（decompose.py 出几何，本模块出数据/校验/预览/日志）。
 
 契约：CONTRACT.md §3.5a（v2，取代 v1 逐层切片）。
 - 几何核心：`server/pipeline/decompose.py::build_box_parts(model, settings)`（voxel-builder 实现）；
 - 本模块：读 model/palette → 调 decompose → 补 localPalette/全局符号 → 重算 stats →
   独立复核（覆盖/平面性/连通/互锁图/三向投影/装入路径）→ 写 parts.json（v2：decomp +
   kind/insert_dir/interlocks）→ exploded.json（三维 offset + assembly dir）→
-  parts-preview.png（kind 徽标/互锁）→ step2.log。
+  parts-preview.png（kind 徽标/互锁）→ step3.log。
 
 decompose 未就绪 / 输出不合契约时返回清晰 `ok:false`（不崩服务，也不回退 v1 切片）。
 """
@@ -35,9 +35,9 @@ except ImportError:  # 延迟到运行时再给出清晰错误（voxel-builder �
         _decompose_mod = None
 
 STEP2_ARTIFACTS = {
-    "parts": "step2/parts.json",
-    "exploded": "step2/exploded.json",
-    "preview": "step2/parts-preview.png",
+    "parts": "step3/parts.json",
+    "exploded": "step3/exploded.json",
+    "preview": "step3/parts-preview.png",
 }
 KINDS = ("panel", "tie", "clip", "edge", "key")
 V1_KINDS = ("plate", "pin")
@@ -222,7 +222,7 @@ def assembled_from_parts(parts: list) -> dict:
 
 def build_assembled_doc(model: dict, parts: list, raw_assembled=None,
                         warnings: list = None) -> tuple:
-    """生成 step2/assembled_model.json 的内容与装配体格映射。
+    """生成 step3/assembled_model.json 的内容与装配体格映射。
 
     优先用 decompose 返回的 assembled_model（会核对与件矩阵并集一致）；
     没有则用件矩阵并集自行合成。返回 (doc, cells, source)。
@@ -314,7 +314,7 @@ def validate_v2(model: dict, parts: list, assembly: list, model_size: dict,
 
     - 装配体 = 全部件 world 格并集（若 decompose 提供 assembled_model 需一致）；
     - 件颗数 = 装配体颗数 = decomp.shell_beads（提供时）；
-    - 正视投影与 step1 model 严格逐格一致（位置+颜色）；右/俯视偏差 ≤ 容差（默认 3%）；
+    - 正视投影与 step2 model 严格逐格一致（位置+颜色）；右/俯视偏差 ≤ 容差（默认 3%）；
     - 模型体素 - 装配体 = 挖空/吸附差分，统计与 decompose 的 assemble_stats 对齐；
     - 每件平面 / 4 连通 / 互锁图全连通 / 装入路径不穿模。
     """
@@ -754,7 +754,7 @@ def build_stats(parts: list, entries: list, model: dict, validate: dict, decomp:
 
 
 def render_preview(parts: list, palette: list, symbols: dict, out_path: Path, meta: dict) -> Path:
-    """步骤2 预览：按 kind 分组（主板/锁条/H卡/封边/键件），每组带小标题。"""
+    """步骤3 预览：按 kind 分组（主板/锁条/H卡/封边/键件），每组带小标题。"""
     style = {"pad": 6, "title_px": 17, "meta_px": 13, "orient_px": 12, "legend_px": 11, "gap": 3}
     cell = 12
     if len(parts) > 24:
@@ -806,7 +806,7 @@ def render_preview(parts: list, palette: list, symbols: dict, out_path: Path, me
     canvas_h = header_h + block_h + 36
     img = Image.new("RGB", (canvas_w, canvas_h), (252, 250, 245))
     draw = ImageDraw.Draw(img)
-    draw.text((24, 14), "步骤2 v5 · 单平面壳板 + 交错梳齿预览", font=sc.load_font(30, bold=True),
+    draw.text((24, 14), "步骤3 v5 · 单平面壳板 + 交错梳齿预览", font=sc.load_font(30, bold=True),
               fill=(36, 28, 20))
     sub1 = (f'{meta.get("parts_total", 0)} 件（{meta.get("kind_text", "")}）· '
             f'壳层 {meta.get("shell_beads", 0)} 颗 · 挖空中空 {meta.get("hollow_removed", 0)} 颗 · '
@@ -848,10 +848,10 @@ def _fail(error: str) -> dict:
     return {"ok": False, "error": error, "artifacts": {}, "stats": {}, "warnings": []}
 
 
-def run_step2(project_dir, settings: dict = None) -> dict:
+def run_step3(project_dir, settings: dict = None) -> dict:
     start = time.time()
     project_dir = Path(project_dir)
-    step_dir = project_dir / "step2"
+    step_dir = project_dir / "step3"
     log_lines = []
     warnings = []
 
@@ -867,7 +867,7 @@ def run_step2(project_dir, settings: dict = None) -> dict:
         if result.get("error"):
             log(f"[error] {result['error']}")
         try:
-            sc.write_text(step_dir / "step2.log", "\n".join(log_lines))
+            sc.write_text(step_dir / "step3.log", "\n".join(log_lines))
         except Exception:
             pass
         return result
@@ -875,12 +875,12 @@ def run_step2(project_dir, settings: dict = None) -> dict:
     try:
         settings = sc.merge_settings(settings)
         sc.ensure_dir(step_dir)
-        log(f"step2 v2 start {sc.now_iso()}")
+        log(f"step3 v2 start {sc.now_iso()}")
         log(f"project_dir={project_dir}")
 
         model, model_path = sc.load_model(project_dir)
         if model is None:
-            return finish(_fail("需要先完成步骤1（缺少 step1/model.json）"))
+            return finish(_fail("需要先完成步骤2（缺少 step2/model.json）"))
         inference_note = sc.inferred_views_note(model)
         if inference_note:
             warnings.append(inference_note + "（非原始视角数据）")
@@ -888,11 +888,11 @@ def run_step2(project_dir, settings: dict = None) -> dict:
         size = vm["size"]
         model_map = vm["map"]
         if not model_map:
-            return finish(_fail("步骤1 模型为空（voxels 为 0）"))
+            return finish(_fail("步骤2 模型为空（voxels 为 0）"))
         if vm["info"]["duplicates"]:
-            return finish(_fail(f"步骤1 模型有重复体素 {len(vm['info']['duplicates'])} 个"))
+            return finish(_fail(f"步骤2 模型有重复体素 {len(vm['info']['duplicates'])} 个"))
         if vm["info"]["out_of_bounds"]:
-            return finish(_fail(f"步骤1 模型有越界体素 {len(vm['info']['out_of_bounds'])} 个"))
+            return finish(_fail(f"步骤2 模型有越界体素 {len(vm['info']['out_of_bounds'])} 个"))
         log(f"model: {model_path} size={size} voxels={len(model_map)} "
             f"mode={(model.get('modeling') or {}).get('mode')}")
         palette = sc.resolve_palette(model, project_dir)
@@ -902,7 +902,7 @@ def run_step2(project_dir, settings: dict = None) -> dict:
 
         # ---- 调用 v2 几何核心 ----
         if _decompose_mod is None or not hasattr(_decompose_mod, "build_box_parts"):
-            msg = ("步骤2 v2 核心模块未就绪：缺少 server/pipeline/decompose.py"
+            msg = ("步骤3 v2 核心模块未就绪：缺少 server/pipeline/decompose.py"
                    "（或其中 build_box_parts 未实现）。按 CONTRACT §3.5a 不得回退 v1 逐层切片，"
                    "请先完成 decompose 或恢复该模块后重跑。")
             log(msg)
@@ -947,7 +947,7 @@ def run_step2(project_dir, settings: dict = None) -> dict:
         log("kinds: " + ", ".join(f"{k}:{v}" for k, v in build_stats(
             parts, [], model, {}, decomp)["kinds"].items()))
 
-        # ---- 装配体（step2/assembled_model.json，step4 成品视图用） ----
+        # ---- 装配体（step3/assembled_model.json，step4 成品视图用） ----
         assembled_doc, assembled_cells, assembled_source = build_assembled_doc(
             model, parts, raw.get("assembled_model"), warnings)
         decomp.setdefault("assembled_source", assembled_source)
@@ -1052,7 +1052,7 @@ def run_step2(project_dir, settings: dict = None) -> dict:
         assembled_path = step_dir / "assembled_model.json"
         sc.save_json(assembled_path, assembled_doc)
         parts_doc["assembled"] = {
-            "file": "step2/assembled_model.json",
+            "file": "step3/assembled_model.json",
             "source": assembled_source,
             "beads": int(validation.get("assembled_beads") or 0),
             "model_beads": int(validation.get("beads_model") or 0),
@@ -1087,7 +1087,7 @@ def run_step2(project_dir, settings: dict = None) -> dict:
         log(f"wrote {step_dir / 'parts-preview.png'}")
 
         artifacts = dict(STEP2_ARTIFACTS)
-        artifacts["assembled"] = "step2/assembled_model.json"
+        artifacts["assembled"] = "step3/assembled_model.json"
         all_ok = validation["ok"] and decompose_ok
         if not all_ok:
             failed = [c["name"] for c in validation["checks"] if not c["ok"]]
@@ -1116,3 +1116,8 @@ def run_step2(project_dir, settings: dict = None) -> dict:
     except Exception as exc:  # 不得 raise 到 HTTP 层
         log(traceback.format_exc())
         return finish(_fail(f"步骤2 v2 内部错误：{type(exc).__name__}: {exc}"))
+
+
+# 兼容旧调用名（历史脚本/旧代码）
+def run_step2(project_dir, settings: dict = None):
+    return run_step3(project_dir, settings)

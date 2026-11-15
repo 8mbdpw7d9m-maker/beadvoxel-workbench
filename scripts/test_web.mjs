@@ -590,7 +590,7 @@ function makeSampleSequence(partsDoc) {
           text: `装入${part.name || part.id}（${dirs[index % dirs.length]}）`,
         },
       ],
-      image: `step3/stage_${String(index + 1).padStart(2, '0')}.png`,
+      image: `step4/stage_${String(index + 1).padStart(2, '0')}.png`,
       assembled_parts: [...assembled],
     });
   });
@@ -723,7 +723,7 @@ function createMockServer() {
       palette_used: { name: PALETTE_FILE.name, count: PALETTE_FILE.colors.length, file: 'palette.json', custom: false },
       settings: { ...DEFAULT_SETTINGS },
       steps: Object.fromEntries(
-        [1, 2, 3, 4, 5].map((n) => [
+        [1, 2, 3, 4, 5, 6].map((n) => [
           String(n),
           {
             status: 'idle',
@@ -749,7 +749,7 @@ function createMockServer() {
 
   function resetSteps(project) {
     project.steps = Object.fromEntries(
-      [1, 2, 3, 4, 5].map((n) => [
+      [1, 2, 3, 4, 5, 6].map((n) => [
         String(n),
         {
           status: 'idle',
@@ -778,19 +778,18 @@ function createMockServer() {
       1: () => {
         const sources = project.sources || {};
         const anySource = Object.keys(sources).some((role) => sources[role] && sources[role].file);
-        if (project.settings && project.settings.views_mode === 'multi_view') {
-          return anySource ? null : '缺少原图：任意传图模式至少上传 1 张';
-        }
-        return sources.front && sources.front.file ? null : '缺少正面原图 source_front.png（请先上传正面原图）';
+        const legacy = project.source && project.source.file;
+        return anySource || legacy ? null : '缺少原图：步骤① 至少需要上传 1 张原图';
       },
       2: () => (steps['1'].status === 'done' ? null : '需要先完成步骤 1'),
       3: () => (steps['2'].status === 'done' ? null : '需要先完成步骤 2'),
       4: () => (steps['3'].status === 'done' ? null : '需要先完成步骤 3'),
       5: () => (steps['4'].status === 'done' ? null : '需要先完成步骤 4'),
+      6: () => (steps['5'].status === 'done' ? null : '需要先完成步骤 5'),
     };
     const problem = missing[n] ? missing[n]() : null;
     if (problem) {
-      step.status = n === 1 ? 'error' : step.status === 'running' ? 'error' : step.status;
+      step.status = 'error';
       step.error = problem;
       step.finished_at = new Date().toISOString();
       step.warnings = [];
@@ -808,80 +807,144 @@ function createMockServer() {
     let stats = {};
     let warnings = [];
     if (n === 1) {
-      const { model } = makeSampleModel();
-      // 与真实后端 CONTRACT §3.2a 对齐：model.modeling 标注实际采用模式
-      const sources = project.sources || {};
-      const views = ['front', 'back', 'left', 'right', 'top', 'bottom'].filter((role) => sources[role] && sources[role].file);
-      const hasSide = views.includes('right') || views.includes('top');
-      const viewsMode = project.settings.views_mode || 'auto';
-      let mode = 'single';
-      let usedViews = ['front'];
-      if (viewsMode === 'multi_view') {
-        mode = views.length ? 'multi_view' : 'single';
-        usedViews = views.length ? views : [];
-      } else if (viewsMode === 'single') {
-        mode = 'single';
-        usedViews = views.includes('front') ? ['front'] : [];
-      } else if (viewsMode === 'three_view') {
-        mode = hasSide ? 'three_view' : 'single';
-        usedViews = mode === 'three_view' ? ['front', 'right', 'top'].filter((role) => views.includes(role)) : ['front'];
+      // AI 主体解析 · 六视图（mock 不调用 Codex，行为与真实产物字段一致）
+      const provider = project.settings.ai_provider || 'codex';
+      const aiDir = 'step1/ai';
+      const source = (project.sources && project.sources.front) || project.source || null;
+      if (provider === 'off') {
+        const kit = {
+          version: 1, provider: 'off', skipped: true, views: [], analysis: {},
+          note: '跳过 AI；步骤2将使用用户手动上传的视图建模',
+        };
+        artifacts = { kit: writeArtifact(project.id, `${aiDir}/kit.json`, JSON.stringify(kit, null, 2)) };
+        stats = { provider: 'off', views: 0, subject: '', duration_ms: duration };
+        warnings = ['已跳过 AI 主体解析，步骤2使用手动上传的视图'];
+        project._aiViews = [];
       } else {
+        const analysis = {
+          subject_name: 'Mock AI 主体',
+          subject_description: '验收/测试用 mock 主体，六视图来自样本',
+          style: 'synthetic',
+          palette: [{ role: 'hair', hex: '#CD9391', where: '头发' }, { role: 'skin', hex: '#F5ECD2', where: '皮肤' }],
+          parts: [{ name: '头部', description: '主体头', size: 'medium', color: '#CD9391' }],
+          proportions: { head: 0.4, body: 0.6 },
+          asymmetry: '轻微左右非对称',
+          notes: 'mock provider，用于前端接线验收',
+          source_image: 'mock',
+          provider,
+        };
+        const viewFiles = [];
+        for (const role of ['front', 'back', 'left', 'right', 'top', 'bottom']) {
+          const rel = writeArtifact(project.id, `${aiDir}/views/${role}.png`, PNG_1X1);
+          viewFiles.push(rel);
+        }
+        const kit = {
+          version: 1, provider, source_image: source ? source.file : 'mock', subject: analysis.subject_name,
+          analysis, views: viewFiles.map((file, i) => ({ role: ['front','back','left','right','top','bottom'][i], file })),
+          model_params: { views_mode: 'multi_view', max_grid_hint: 28 },
+          warnings: [],
+        };
+        project._aiViews = viewFiles;
+        writeArtifact(project.id, `${aiDir}/analysis.json`, JSON.stringify(analysis, null, 2));
+        writeArtifact(project.id, `${aiDir}/analysis.md`, `# 主体分析\n\n- 主体：${analysis.subject_name}\n- 风格：${analysis.style}\n`);
+        writeArtifact(project.id, `${aiDir}/prompt.txt`, 'mock prompt: generate six views');
+        writeArtifact(project.id, `${aiDir}/codex.log`, '[mock] 六视图生成完成\n');
+        artifacts = {
+          kit: writeArtifact(project.id, `${aiDir}/kit.json`, JSON.stringify(kit, null, 2)),
+          analysis: `${aiDir}/analysis.json`,
+          analysis_md: `${aiDir}/analysis.md`,
+          prompt: `${aiDir}/prompt.txt`,
+          log: `${aiDir}/codex.log`,
+          views: viewFiles,
+        };
+        stats = { provider, views: viewFiles.length, subject: analysis.subject_name, duration_ms: duration, source_image: source ? source.file : 'mock' };
+        warnings = ['mock 模式：六视图为测试样本'];
+      }
+    } else if (n === 2) {
+      const { model } = makeSampleModel();
+      const sources = project.sources || {};
+      const manualViews = ['front', 'back', 'left', 'right', 'top', 'bottom'].filter((role) => sources[role] && sources[role].file);
+      const aiViews = Array.isArray(project._aiViews) ? project._aiViews : [];
+      const aiRoles = aiViews.map((rel) => rel.split('/').pop().replace(/\.[^.]+$/, ''));
+      const vm = project.settings.views_mode || 'auto';
+      let mode = 'single';
+      let usedViews = manualViews;
+      if (aiViews.length) {
+        mode = 'multi_view';
+        usedViews = aiRoles;
+      } else if (vm === 'multi_view') {
+        mode = manualViews.length >= 1 ? 'multi_view' : 'single';
+      } else if (vm === 'single') {
+        mode = 'single';
+        usedViews = manualViews.includes('front') ? ['front'] : [];
+      } else if (vm === 'three_view') {
+        const hasSide = manualViews.includes('right') || manualViews.includes('top');
         mode = hasSide ? 'three_view' : 'single';
-        usedViews = mode === 'three_view' ? ['front', 'right', 'top'].filter((role) => views.includes(role)) : ['front'];
+        usedViews = mode === 'three_view' ? ['front', 'right', 'top'].filter((role) => manualViews.includes(role)) : ['front'];
+      } else {
+        const hasSide = manualViews.includes('right') || manualViews.includes('top');
+        mode = hasSide ? 'three_view' : 'single';
+        usedViews = mode === 'three_view' ? ['front', 'right', 'top'].filter((role) => manualViews.includes(role)) : ['front'];
       }
       model.modeling = {
         mode,
         views: usedViews,
         grid: { w: model.size.w, h: model.size.h, d: model.size.d },
       };
-      model.source = {
-        image: sources.front ? 'source_front.png' : 'source_view.png',
-        cropped: { x: 0, y: 0, w: 32, h: 32 },
-        views: Object.fromEntries(usedViews.map((role) => [role, sources[role].file])),
-      };
+      if (aiViews.length) {
+        model.source = {
+          image: 'front.png',
+          cropped: { x: 0, y: 0, w: 1, h: 1 },
+          views: Object.fromEntries(aiViews.map((rel, i) => [aiRoles[i], rel])),
+        };
+      } else {
+        model.source = {
+          image: sources.front ? 'source_front.png' : 'source_view.png',
+          cropped: { x: 0, y: 0, w: 32, h: 32 },
+          views: Object.fromEntries(manualViews.map((role) => [role, sources[role].file])),
+        };
+      }
       project._model = model;
       artifacts = {
-        model: writeArtifact(project.id, 'step1/model.json', JSON.stringify(model, null, 2)),
-        front: writeArtifact(project.id, 'step1/front.png', PNG_1X1),
-        vox: writeArtifact(project.id, 'step1/model.vox', Buffer.from('VOX 150 test bytes')),
-        stats: writeArtifact(project.id, 'step1/stats.json', JSON.stringify(model.stats)),
+        model: writeArtifact(project.id, 'step2/model.json', JSON.stringify(model, null, 2)),
+        front: writeArtifact(project.id, 'step2/front.png', PNG_1X1),
+        vox: writeArtifact(project.id, 'step2/model.vox', Buffer.from('VOX 150 test bytes')),
+        stats: writeArtifact(project.id, 'step2/stats.json', JSON.stringify(model.stats)),
       };
       stats = model.stats;
-      warnings = [];
-    } else if (n === 2) {
+      warnings = aiViews.length ? ['建模图源：步骤1 AI 生成的六视图'] : [];
+    } else if (n === 3) {
       const { model } = makeSampleModel();
       project._model = project._model || model;
       const built = makeSamplePartsV2(project._model);
       project._parts = built.parts;
       project._exploded = built.exploded;
       artifacts = {
-        parts: writeArtifact(project.id, 'step2/parts.json', JSON.stringify(built.parts)),
-        exploded: writeArtifact(project.id, 'step2/exploded.json', JSON.stringify(built.exploded)),
-        preview: writeArtifact(project.id, 'step2/parts-preview.png', PNG_1X1),
+        parts: writeArtifact(project.id, 'step3/parts.json', JSON.stringify(built.parts)),
+        exploded: writeArtifact(project.id, 'step3/exploded.json', JSON.stringify(built.exploded)),
+        preview: writeArtifact(project.id, 'step3/parts-preview.png', PNG_1X1),
       };
       stats = built.parts.stats;
       warnings = ['测试样本：盒式壳体 v2（混合 plane + 3D 多方向爆炸）'];
-    } else if (n === 3) {
+    } else if (n === 4) {
       if (!project._parts) throw new Error('mock 内部状态缺失 parts');
       const sequence = makeSampleSequence(project._parts);
-      // 阶段示意图
-      for (const stage of sequence.stages) {
-        writeArtifact(project.id, stage.image, PNG_1X1);
-      }
+      for (const stage of sequence.stages) writeArtifact(project.id, stage.image, PNG_1X1);
       artifacts = {
-        png: writeArtifact(project.id, 'step3/sequence-sheet.png', PNG_1X1),
-        pdf: writeArtifact(project.id, 'step3/sequence-sheet.pdf', PDF_BYTES),
-        sequence: writeArtifact(project.id, 'step3/sequence.json', JSON.stringify(sequence)),
+        png: writeArtifact(project.id, 'step4/sequence-sheet.png', PNG_1X1),
+        pdf: writeArtifact(project.id, 'step4/sequence-sheet.pdf', PDF_BYTES),
+        sequence: writeArtifact(project.id, 'step4/sequence.json', JSON.stringify(sequence)),
+        stages: sequence.stages.map((stage) => stage.image),
       };
-      stats = { stages: sequence.stages.length, order: sequence.order.length, feasible: sequence.feasible };
+      stats = { steps: sequence.order.length, stages: sequence.stages.length, order: sequence.order.length, feasible: sequence.feasible };
       warnings = [];
-    } else if (n === 4) {
+    } else if (n === 5) {
       if (!project._parts) throw new Error('mock 内部状态缺失 parts');
       const layout = makeSampleLayout(project._parts);
       artifacts = {
-        png: writeArtifact(project.id, 'step4/parts-sheet.png', PNG_1X1),
-        pdf: writeArtifact(project.id, 'step4/parts-sheet.pdf', PDF_BYTES),
-        layout: writeArtifact(project.id, 'step4/layout.json', JSON.stringify(layout)),
+        png: writeArtifact(project.id, 'step5/parts-sheet.png', PNG_1X1),
+        pdf: writeArtifact(project.id, 'step5/parts-sheet.pdf', PDF_BYTES),
+        layout: writeArtifact(project.id, 'step5/layout.json', JSON.stringify(layout)),
       };
       stats = { pieces: layout.pieces.length, pages: layout.pages, paper: layout.paper.name };
       warnings = [];
@@ -890,13 +953,12 @@ function createMockServer() {
       const legend = makeSampleLegend(project._model);
       const viewFiles = {};
       for (const view of ['front', 'right', 'top', 'iso', 'exploded']) {
-        const rel = writeArtifact(project.id, `step5/views/${view}.png`, PNG_1X1);
-        viewFiles[view] = rel;
+        viewFiles[view] = writeArtifact(project.id, `step6/views/${view}.png`, PNG_1X1);
       }
       artifacts = {
-        png: writeArtifact(project.id, 'step5/final-sheet.png', PNG_1X1),
-        pdf: writeArtifact(project.id, 'step5/final-sheet.pdf', PDF_BYTES),
-        legend: writeArtifact(project.id, 'step5/legend.json', JSON.stringify(legend)),
+        png: writeArtifact(project.id, 'step6/final-sheet.png', PNG_1X1),
+        pdf: writeArtifact(project.id, 'step6/final-sheet.pdf', PDF_BYTES),
+        legend: writeArtifact(project.id, 'step6/legend.json', JSON.stringify(legend)),
         views: viewFiles.front,
         view_files: viewFiles,
       };
@@ -1109,7 +1171,7 @@ function createMockServer() {
     if (restParts[0] === 'run-all' && method === 'POST') {
       const results = [];
       let stoppedAt = null;
-      for (const n of [1, 2, 3, 4, 5]) {
+      for (const n of [1, 2, 3, 4, 5, 6]) {
         const result = runStep(project, n);
         results.push({ step: n, ok: Boolean(result.ok), duration_ms: result.duration_ms || 0, error: result.error || null });
         if (!result.ok) {
@@ -1121,21 +1183,21 @@ function createMockServer() {
       return;
     }
     if (restParts[0] === 'model' && method === 'GET') {
-      if (project.steps['1'].status !== 'done') {
-        sendJson(res, 200, { ok: false, error: '步骤 1 尚未完成' });
-        return;
-      }
-      const file = state.files.get(`${project.id}:step1/model.json`);
-      sendJson(res, 200, { ok: true, model: JSON.parse(file.toString('utf8')) });
-      return;
-    }
-    if (restParts[0] === 'parts' && method === 'GET') {
       if (project.steps['2'].status !== 'done') {
         sendJson(res, 200, { ok: false, error: '步骤 2 尚未完成' });
         return;
       }
-      const parts = JSON.parse(state.files.get(`${project.id}:step2/parts.json`).toString('utf8'));
-      const exploded = JSON.parse(state.files.get(`${project.id}:step2/exploded.json`).toString('utf8'));
+      const file = state.files.get(`${project.id}:step2/model.json`);
+      sendJson(res, 200, { ok: true, model: JSON.parse(file.toString('utf8')) });
+      return;
+    }
+    if (restParts[0] === 'parts' && method === 'GET') {
+      if (project.steps['3'].status !== 'done') {
+        sendJson(res, 200, { ok: false, error: '步骤 3 尚未完成' });
+        return;
+      }
+      const parts = JSON.parse(state.files.get(`${project.id}:step3/parts.json`).toString('utf8'));
+      const exploded = JSON.parse(state.files.get(`${project.id}:step3/exploded.json`).toString('utf8'));
       sendJson(res, 200, { ok: true, parts, exploded });
       return;
     }
@@ -1210,13 +1272,13 @@ async function main() {
     assert.ok(res.type.includes('text/html'));
     assert.ok(res.text.includes('BeadVoxel'));
     assert.ok(res.text.includes('立体拼豆工作台'));
-    assert.ok(res.text.includes('原图 → 3D 立体模型'));
-    // 五个步骤标题定义在 core.js 的 STEPS，由 app.js 渲染导航
-    for (const title of ['原图 → 3D 立体模型', '拆件 · 爆炸图', '拼接顺序图', '零件排版图', '标准拼豆总图']) {
+    // 六个步骤标题定义在 core.js 的 STEPS，由 app.js 渲染导航
+    for (const title of ['AI 主体解析 · 六视图', '3D 立体建模', '拆件 · 爆炸图', '拼接顺序图', '零件排版图', '标准拼豆总图']) {
       assert.ok(coreJs.includes(title), `core.js 缺少步骤标题 ${title}`);
     }
-    assert.ok(indexHtml.includes('五步工作流程'));
-    assert.ok(indexHtml.includes('运行全部 5 步'));
+    assert.ok(indexHtml.includes('六步工作流程'));
+    assert.ok(indexHtml.includes('运行全部 6 步'));
+    assert.ok(indexHtml.includes('AI 解析并生成六视图'));
   });
 
   await test('index.html 使用 importmap 映射本地 three（无 CDN）', async () => {
@@ -1228,7 +1290,7 @@ async function main() {
     assert.ok(!indexHtml.includes('cdnjs'));
   });
 
-  await test('关键 DOM 元素齐全（顶栏/四步/四视图/抽屉/下载/日志）', async () => {
+  await test('关键 DOM 元素齐全（顶栏/六步/六视图/抽屉/下载/日志）', async () => {
     const requiredIds = [
       'app',
       'topbar',
@@ -1271,40 +1333,54 @@ async function main() {
       'step3-view',
       'step4-view',
       'step5-view',
+      'step6-view',
+      'ai-viewer',
+      'ai-img',
+      'step1-empty',
+      'step1-analysis',
+      'step1-provider',
+      'step1-views',
+      'step1-views-count',
+      'step1-run-info',
+      'step1-log',
+      'step1-warnings',
+      'step1-downloads',
+      'step1-error',
       'viewer-3d',
       'front-view-wrap',
       'front-img',
-      'step1-stats',
-      'step1-colors',
+      'step2-stats',
+      'step2-colors',
+      'step2-warn-card',
       'viewer-explode',
       'explode-slider',
       'explode-value',
       'explode-labels',
       'parts-list',
       'assembly-list',
-      'step2-checks',
+      'step3-checks',
       'sequence-viewer',
       'sequence-img',
-      'step3-empty',
-      'step3-empty-text',
-      'step3-principle',
+      'step4-empty',
+      'step4-empty-text',
+      'step4-principle',
       'sequence-stages',
       'sequence-count',
-      'step3-checks',
-      'step3-downloads',
-      'step3-warn-card',
+      'step4-checks',
+      'step4-downloads',
+      'step4-warn-card',
       'sheet-parts-viewer',
       'sheet-parts-img',
-      'step4-info',
-      'step4-downloads',
+      'step5-info',
+      'step5-downloads',
       'sheet-final-viewer',
       'sheet-final-img',
-      'step5-views-card',
-      'step5-views',
-      'step5-checks',
-      'step5-legend',
-      'step5-total',
-      'step5-downloads',
+      'step6-views-card',
+      'step6-views',
+      'step6-checks',
+      'step6-legend',
+      'step6-total',
+      'step6-downloads',
       'palette-drawer',
       'palette-text',
       'btn-apply-palette',
@@ -1391,6 +1467,11 @@ async function main() {
     assert.ok(app.text.includes('运行全部'));
     assert.ok(app.text.includes('爆炸'));
     assert.ok(app.text.includes('同源'));
+    // 步骤① AI 解析逻辑
+    for (const needle of ['AI 解析并生成六视图', 'skipAiAndRun', 'loadAiData', 'renderAiStep', 'aiViewEntries', 'step1/ai/kit.json', 'step1/ai/views']) {
+      assert.ok(app.text.includes(needle) || coreRes.text.includes(needle), `缺少 AI 步骤逻辑 ${needle}`);
+    }
+    assert.ok(coreRes.text.includes('AI 主体解析 · 六视图'));
     // 三视图上传/参数/实际建模模式
     for (const needle of ['openUploadPicker', 'removeSource', 'afterSourceChanged', 'views_mode', 'right_flip', 'top_flip', 'modelingInfo', 'sourceModeHint', 'modelingDisplayState']) {
       assert.ok(app.text.includes(needle), `app.js 缺少三视图逻辑 ${needle}`);
@@ -1410,7 +1491,7 @@ async function main() {
     assert.ok(stylesCss.includes('.mode-switch'));
     assert.ok(stylesCss.includes('.multi-slots'));
     assert.ok(stylesCss.includes('.multi-card'));
-    for (const needle of ['loadSequenceData', 'normalizeSequence', 'sequenceDirLabel', 'stage-card', '反向拆卸', '运行全部 5 步']) {
+    for (const needle of ['loadSequenceData', 'normalizeSequence', 'sequenceDirLabel', 'stage-card', '反向拆卸', '运行全部 6 步']) {
       assert.ok(app.text.includes(needle), `app.js 缺少 5 步/顺序图逻辑 ${needle}`);
     }
     assert.ok(indexHtml.includes('顺序总图'));
@@ -2199,10 +2280,10 @@ async function main() {
     assert.equal(two.intended, 'multi_view');
     assert.deepEqual(two.views, ['left', 'top']);
     // 门禁：multi_view 至少 1 张（不需要正面）
-    const idleSteps = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [String(n), { status: 'idle' }]));
-    const noSourceMeta = { ...idleSteps, sources: {}, settings };
+    const idleSteps = Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [String(n), { status: 'idle' }]));
+    const noSourceMeta = { sources: {}, settings };
     assert.equal(core.stepGate({ ...noSourceMeta, steps: idleSteps }, 1).ok, false);
-    assert.match(core.stepGate({ ...noSourceMeta, steps: idleSteps }, 1).reason, /至少 1 张/);
+    assert.match(core.stepGate({ ...noSourceMeta, steps: idleSteps }, 1).reason, /原图/);
     const leftOnlyMeta = { steps: idleSteps, sources: { left: { file: 'source_left.png' } }, settings };
     assert.equal(core.stepGate(leftOnlyMeta, 1).ok, true);
     assert.equal(core.runAllGate(leftOnlyMeta).ok, true);
@@ -2212,8 +2293,7 @@ async function main() {
       sources: { left: { file: 'source_left.png' } },
       settings: { views_mode: 'three_view' },
     };
-    assert.equal(core.stepGate(threeViewMeta, 1).ok, false);
-    assert.match(core.stepGate(threeViewMeta, 1).reason, /正面原图/);
+    assert.equal(core.stepGate(threeViewMeta, 1).ok, true); // 步骤① 只要任意原图，AI 会生成六视图
     // modelingInfo 支持 multi_view
     const info = core.modelingInfo({ modeling: { mode: 'multi_view', views: ['front', 'left', 'top'], grid: { w: 10, h: 12, d: 6 } } });
     assert.equal(info.mode, 'multi_view');
@@ -2244,62 +2324,59 @@ async function main() {
     assert.equal(core.DEFAULT_SETTINGS.top_flip, false);
   });
 
-  await test('门禁：step3←2、4←3、5←4，step1 需要正面原图', async () => {
+  await test('门禁：步骤①需任意原图，2←1…6←5 链式前置', async () => {
     const idleSteps = () =>
-      Object.fromEntries([1, 2, 3, 4, 5].map((n) => [String(n), { status: 'idle' }]));
+      Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [String(n), { status: 'idle' }]));
     const empty = { steps: idleSteps() };
     assert.equal(core.stepGate(empty, 1).ok, false);
-    assert.match(core.stepGate(empty, 1).reason, /正面原图/);
+    assert.match(core.stepGate(empty, 1).reason, /原图/);
     const withSource = { ...empty, source: { file: 'source.png' } };
     assert.equal(core.stepGate(withSource, 1).ok, true);
-    // 只有 sources（新结构，无 meta.source）也能通过门禁
     const modern = { ...empty, sources: { front: { file: 'source_front.png' }, right: { file: 'source_right.png' } } };
     assert.equal(core.stepGate(modern, 1).ok, true);
     assert.equal(core.stepGate(withSource, 2).ok, false);
     assert.match(core.stepGate(withSource, 2).reason, /步骤 1/);
-    const step1Done = { ...withSource, steps: { ...withSource.steps, 1: { status: 'done' } } };
-    assert.equal(core.stepGate(step1Done, 2).ok, true);
-    assert.equal(core.stepGate(step1Done, 3).ok, false);
-    const step2Done = { ...step1Done, steps: { ...step1Done.steps, 2: { status: 'done' } } };
-    assert.equal(core.stepGate(step2Done, 3).ok, true);
-    assert.equal(core.stepGate(step2Done, 4).ok, false);
-    assert.match(core.stepGate(step2Done, 4).reason, /步骤 3/);
-    const step3Done = { ...step2Done, steps: { ...step2Done.steps, 3: { status: 'done' } } };
-    assert.equal(core.stepGate(step3Done, 4).ok, true);
-    assert.equal(core.stepGate(step3Done, 5).ok, false);
-    assert.match(core.stepGate(step3Done, 5).reason, /步骤 4/);
-    const step4Done = { ...step3Done, steps: { ...step3Done.steps, 4: { status: 'done' } } };
-    assert.equal(core.stepGate(step4Done, 5).ok, true);
+    const chain = { ...withSource };
+    for (const n of [1, 2, 3, 4]) {
+      chain.steps = { ...chain.steps, [n]: { status: 'done' } };
+      assert.equal(core.stepGate(chain, n + 1).ok, true, `步骤 ${n} 完成后应可运行 ${n + 1}`);
+      const next = { ...chain, steps: { ...chain.steps, [n + 1]: { status: 'idle' } } };
+      assert.equal(core.stepGate(next, n + 2).ok, false, `步骤 ${n + 2} 不应提前放行`);
+    }
+    chain.steps = { ...chain.steps, 5: { status: 'done' } };
+    assert.equal(core.stepGate(chain, 6).ok, true);
     assert.equal(core.runAllGate(empty).ok, false);
-    assert.equal(core.runAllGate(step4Done).ok, true);
-    assert.equal(core.firstIncompleteStep(step3Done), 4);
-    assert.deepEqual(core.doneDownstreamSteps(step2Done, 1), [2]);
-    assert.deepEqual(core.doneDownstreamSteps(step1Done, 1), []);
-    assert.deepEqual(core.doneDownstreamSteps(step4Done, 1), [2, 3, 4]);
-    assert.equal(core.STEPS.length, 5);
-    assert.deepEqual(core.STEPS.map((step) => step.n), [1, 2, 3, 4, 5]);
+    assert.equal(core.runAllGate(chain).ok, true);
+    assert.equal(core.STEPS.length, 6);
+    assert.deepEqual(core.STEPS.map((step) => step.n), [1, 2, 3, 4, 5, 6]);
+    assert.equal(core.firstIncompleteStep({ steps: { 1: { status: 'done' }, 2: { status: 'done' } } }), 3);
+    assert.deepEqual(core.doneDownstreamSteps({ steps: { 1: { status: 'done' }, 2: { status: 'done' } } }, 1), [2]);
   });
 
-  await test('深链步骤解析：step=1..5 均有效，step=5 落到第 5 步', async () => {
+  await test('深链步骤解析：step=1..6 均有效，step=6 落到第 6 步', async () => {
     // app.js urlIntent 用 STEPS.length 做上限；这里校验前端步骤表与 lookup 均支持 5
-    assert.equal(core.STEPS.length, 5);
-    for (const n of [1, 2, 3, 4, 5]) {
+    assert.equal(core.STEPS.length, 6);
+    for (const n of [1, 2, 3, 4, 5, 6]) {
       assert.ok(core.STEP_BY_N[n], `缺少步骤 ${n}`);
       assert.equal(core.STEP_BY_N[n].n, n);
     }
-    assert.equal(core.STEP_BY_N[3].title, '拼接顺序图');
-    assert.equal(core.STEP_BY_N[4].title, '零件排版图');
-    assert.equal(core.STEP_BY_N[5].title, '标准拼豆总图');
+    assert.equal(core.STEP_BY_N[1].title, 'AI 主体解析 · 六视图');
+    assert.equal(core.STEP_BY_N[2].title, '3D 立体建模');
+    assert.equal(core.STEP_BY_N[3].title, '拆件 · 爆炸图');
+    assert.equal(core.STEP_BY_N[4].title, '拼接顺序图');
+    assert.equal(core.STEP_BY_N[5].title, '零件排版图');
+    assert.equal(core.STEP_BY_N[6].title, '标准拼豆总图');
     // 模拟 openProject 的 initialStep 逻辑：合法步骤直接用，非法回落 firstIncompleteStep
     const allDoneMeta = {
-      steps: Object.fromEntries([1, 2, 3, 4, 5].map((n) => [String(n), { status: 'done' }])),
+      steps: Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [String(n), { status: 'done' }])),
     };
     const resolve = (requested) => (core.STEP_BY_N[requested] ? requested : core.firstIncompleteStep(allDoneMeta));
     assert.equal(resolve(3), 3);
     assert.equal(resolve(4), 4);
     assert.equal(resolve(5), 5);
-    assert.equal(resolve(6), 1); // 超界回落到第一个未完成（全 done 时步骤1）
-    assert.ok(!core.STEP_BY_N[6]);
+    assert.equal(resolve(6), 6);
+    assert.equal(resolve(7), 1); // 超界回落到第一个未完成（全 done 时步骤1）
+    assert.ok(!core.STEP_BY_N[7]);
   });
 
   await test('色号表解析：行/CSV/全角逗号/表头/重复/非法 HEX', async () => {
@@ -2341,65 +2418,83 @@ async function main() {
     assert.equal(palette.colors.length, 1);
   });
 
-  await test('产物路径 / 下载清单 / 缓存戳（5 步新 artifacts 键）', async () => {
+  await test('产物路径 / 下载清单 / 缓存戳（六步 artifacts 键）', async () => {
     const meta = {
       updated_at: '2026-11-15T00:00:00+08:00',
       source: { file: 'source_front.png' },
       sources: { front: { file: 'source_front.png' } },
       steps: {
-        1: { status: 'done', finished_at: '2026-11-15T00:00:10+08:00', artifacts: { model: 'step1/model.json', front: 'step1/front.png', vox: 'step1/model.vox', stats: 'step1/stats.json' } },
-        2: { status: 'done', artifacts: { parts: 'step2/parts.json', exploded: 'step2/exploded.json', preview: 'step2/parts-preview.png' } },
-        3: { status: 'done', artifacts: { png: 'step3/sequence-sheet.png', pdf: 'step3/sequence-sheet.pdf', json: 'step3/sequence.json' } },
-        4: { status: 'done', artifacts: { png: 'step4/parts-sheet.png', pdf: 'step4/parts-sheet.pdf', layout: 'step4/layout.json' } },
-        5: {
+        1: {
+          status: 'done',
+          finished_at: '2026-11-15T00:00:10+08:00',
+          artifacts: {
+            kit: 'step1/ai/kit.json',
+            analysis: 'step1/ai/analysis.json',
+            analysis_md: 'step1/ai/analysis.md',
+            prompt: 'step1/ai/prompt.txt',
+            log: 'step1/ai/codex.log',
+            views: ['step1/ai/views/front.png', 'step1/ai/views/back.png'],
+          },
+        },
+        2: { status: 'done', artifacts: { model: 'step2/model.json', front: 'step2/front.png', vox: 'step2/model.vox', stats: 'step2/stats.json' } },
+        3: { status: 'done', artifacts: { parts: 'step3/parts.json', exploded: 'step3/exploded.json', assembled: 'step3/assembled_model.json', preview: 'step3/parts-preview.png' } },
+        4: { status: 'done', artifacts: { png: 'step4/sequence-sheet.png', pdf: 'step4/sequence-sheet.pdf', sequence: 'step4/sequence.json' } },
+        5: { status: 'done', artifacts: { png: 'step5/parts-sheet.png', pdf: 'step5/parts-sheet.pdf', layout: 'step5/layout.json' } },
+        6: {
           status: 'done',
           artifacts: {
-            png: 'step5/final-sheet.png',
-            pdf: 'step5/final-sheet.pdf',
-            legend: 'step5/legend.json',
-            views: 'step5/views/front.png',
-            view_files: { front: 'step5/views/front.png', right: 'step5/views/right.png' },
+            png: 'step6/final-sheet.png',
+            pdf: 'step6/final-sheet.pdf',
+            legend: 'step6/legend.json',
+            views: 'step6/views/front.png',
+            view_files: { front: 'step6/views/front.png', right: 'step6/views/right.png' },
           },
         },
       },
     };
-    // artifacts 键名归一化：sequence.json 无论后端叫 json 还是 sequence 都能解析
-    const step3Artifacts = core.artifactsForStep(meta, 3);
-    assert.equal(step3Artifacts.sequence, 'step3/sequence.json');
-    assert.equal(step3Artifacts.png, 'step3/sequence-sheet.png');
-    assert.equal(core.artifactsForStep(meta, 4).layout, 'step4/layout.json');
-    assert.equal(core.artifactsForStep(meta, 5).legend, 'step5/legend.json');
-    // 后端 key 命名不同（json 其他文件名）时优先用后端路径
+    const step1Artifacts = core.artifactsForStep(meta, 1);
+    assert.equal(step1Artifacts.kit, 'step1/ai/kit.json');
+    assert.equal(step1Artifacts.analysis_md, 'step1/ai/analysis.md');
+    assert.equal(step1Artifacts.views.length, 2);
+    assert.deepEqual(core.aiViewEntries(meta).map((e) => e.role), ['front', 'back']);
+    const step4Artifacts = core.artifactsForStep(meta, 4);
+    assert.equal(step4Artifacts.sequence, 'step4/sequence.json');
+    assert.equal(step4Artifacts.png, 'step4/sequence-sheet.png');
+    assert.equal(core.artifactsForStep(meta, 5).layout, 'step5/layout.json');
+    assert.equal(core.artifactsForStep(meta, 6).legend, 'step6/legend.json');
+    // 后端 key 命名不同（json）时优先用后端路径
     const customKeyMeta = {
-      steps: { 3: { status: 'done', artifacts: { png: 'step3/sequence-sheet.png', json: 'step3/seq.json' } } },
+      steps: { 4: { status: 'done', artifacts: { png: 'step4/sequence-sheet.png', json: 'step4/seq.json' } } },
     };
-    assert.equal(core.artifactsForStep(customKeyMeta, 3).sequence, 'step3/seq.json');
-    // 默认兜底（v1 旧 meta 只给 png/pdf 时，sequence 走默认路径）
+    assert.equal(core.artifactsForStep(customKeyMeta, 4).sequence, 'step4/seq.json');
+    // 默认兜底
     const legacyMeta = {
-      steps: { 3: { status: 'done', artifacts: { png: 'step3/sequence-sheet.png', pdf: 'step3/sequence-sheet.pdf' } } },
+      steps: { 4: { status: 'done', artifacts: { png: 'step4/sequence-sheet.png', pdf: 'step4/sequence-sheet.pdf' } } },
     };
-    assert.equal(core.artifactsForStep(legacyMeta, 3).sequence, 'step3/sequence.json');
-    // 下载清单 5 组；step5 的 view_files 展开为 5 张（这里 2 张）；views 目录键跳过
+    assert.equal(core.artifactsForStep(legacyMeta, 4).sequence, 'step4/sequence.json');
+    // 下载清单 6 组；step6 的 view_files 展开；views 目录键跳过
     const groups = core.downloadEntries(meta);
-    assert.equal(groups.length, 5);
-    assert.deepEqual(groups.map((g) => g.step), [1, 2, 3, 4, 5]);
-    assert.ok(groups[0].items.some((item) => item.path === 'step1/model.vox'));
-    assert.ok(groups[2].items.some((item) => item.path === 'step3/sequence.json'));
-    assert.ok(groups[3].items.some((item) => item.path === 'step4/parts-sheet.pdf'));
-    assert.ok(groups[4].items.some((item) => item.path === 'step5/final-sheet.pdf'));
-    assert.ok(groups[4].items.some((item) => item.path === 'step5/views/front.png'));
-    assert.equal(groups[4].items.filter((item) => item.path.startsWith('step5/views/')).length, 2);
+    assert.equal(groups.length, 6);
+    assert.deepEqual(groups.map((g) => g.step), [1, 2, 3, 4, 5, 6]);
+    assert.ok(groups[0].items.some((item) => item.path === 'step1/ai/kit.json'));
+    assert.ok(groups[1].items.some((item) => item.path === 'step2/model.vox'));
+    assert.ok(groups[2].items.some((item) => item.path === 'step3/exploded.json'));
+    assert.ok(groups[3].items.some((item) => item.path === 'step4/sequence.json'));
+    assert.ok(groups[4].items.some((item) => item.path === 'step5/parts-sheet.pdf'));
+    assert.ok(groups[5].items.some((item) => item.path === 'step6/final-sheet.pdf'));
+    assert.ok(groups[5].items.some((item) => item.path === 'step6/views/front.png'));
+    assert.equal(groups[5].items.filter((item) => item.path.startsWith('step6/views/')).length, 2);
     assert.ok(!groups.some((group) => group.items.some((item) => item.path.endsWith('views/'))));
-    assert.equal(core.artifactBasename('step4/parts-sheet.pdf'), 'parts-sheet.pdf');
-    const url = core.artifactUrl('p 1/测试', 'step3/带 空格.png');
+    assert.equal(core.artifactBasename('step5/parts-sheet.pdf'), 'parts-sheet.pdf');
+    const url = core.artifactUrl('p 1/测试', 'step4/带 空格.png');
     assert.ok(url.startsWith('/api/project/p%201%2F%E6%B5%8B%E8%AF%95/artifact/'));
-    assert.ok(url.includes('step3/%E5%B8%A6%20%E7%A9%BA%E6%A0%BC.png'));
+    assert.ok(url.includes('step4/%E5%B8%A6%20%E7%A9%BA%E6%A0%BC.png'));
     assert.equal(core.artifactUrl('p1', '../etc/passwd'), '/api/project/p1/artifact/etc/passwd');
     assert.ok(core.withCacheBust('/x.png', 'v1').endsWith('?v=v1'));
-    const stepUrl = core.stepArtifactUrl(meta, 'p1', 1, 'front');
-    assert.ok(stepUrl.startsWith('/api/project/p1/artifact/step1/front.png?v='));
-    const seqUrl = core.stepArtifactUrl(meta, 'p1', 3, 'png');
-    assert.ok(seqUrl.includes('step3/sequence-sheet.png'));
+    const stepUrl = core.stepArtifactUrl(meta, 'p1', 2, 'front');
+    assert.ok(stepUrl.startsWith('/api/project/p1/artifact/step2/front.png?v='));
+    const seqUrl = core.stepArtifactUrl(meta, 'p1', 4, 'png');
+    assert.ok(seqUrl.includes('step4/sequence-sheet.png'));
   });
 
   await test('isUnitAxisVector / dirVecIssues：方向向量必须是单位轴向', async () => {
@@ -2515,7 +2610,7 @@ async function main() {
   });
 
   /* ---------------------------------------------------------------- */
-  section('3/4 web/js/api.js × mock HTTP server（上传→四步→产物→下载）');
+  section('3/4 web/js/api.js × mock HTTP server（上传→六步→产物→下载）');
 
   const api = apiModule.createApi(base);
 
@@ -2533,7 +2628,7 @@ async function main() {
     assert.ok(palette.palette.colors.length >= 8);
   });
 
-  await test('创建项目 → 读取 meta（默认 settings / 四步 idle）', async () => {
+  await test('创建项目 → 读取 meta（默认 settings / 六步 idle）', async () => {
     const projects = await api.listProjects();
     assert.deepEqual(projects.projects, []);
     const created = await api.createProject('角色 A');
@@ -2547,7 +2642,7 @@ async function main() {
     assert.equal(fetched.project.settings.top_flip, false);
     assert.deepEqual(fetched.project.sources, {});
     assert.equal(fetched.project.steps['1'].status, 'idle');
-    assert.equal(fetched.project.steps['5'].status, 'idle');
+    assert.equal(fetched.project.steps['6'].status, 'idle');
     const list = await api.listProjects();
     assert.equal(list.projects.length, 1);
   });
@@ -2596,10 +2691,42 @@ async function main() {
     );
   });
 
-  await test('运行步骤 1 → 读取 model.json（整数格 / 颗数一致）', async () => {
+  await test('步骤① AI 解析 → kit/analysis/六视图产物 + stats', async () => {
     const res = await api.runStep(projectId, 1);
     assert.equal(res.ok, true);
     assert.equal(res.step, 1);
+    assert.ok(res.artifacts.kit);
+    assert.ok(res.artifacts.analysis);
+    assert.ok(Array.isArray(res.artifacts.views) && res.artifacts.views.length === 6);
+    assert.equal(res.stats.provider, 'codex');
+    assert.equal(res.stats.views, 6);
+    assert.ok(res.stats.subject);
+    const meta = (await api.getProject(projectId)).project;
+    const artifacts = core.artifactsForStep(meta, 1);
+    assert.ok(artifacts.kit && artifacts.analysis && artifacts.analysis_md && artifacts.log);
+    const entries = core.aiViewEntries(meta);
+    assert.equal(entries.length, 6);
+    assert.deepEqual(entries.map((e) => e.role), ['front', 'back', 'left', 'right', 'top', 'bottom']);
+    assert.ok(entries.every((e) => e.path.startsWith('step1/ai/views/')));
+    const kit = JSON.parse(await api.getArtifactText(projectId, 'step1/ai/kit.json'));
+    assert.equal(kit.provider, 'codex');
+    assert.equal(kit.views.length, 6);
+    const analysis = JSON.parse(await api.getArtifactText(projectId, 'step1/ai/analysis.json'));
+    assert.ok(analysis.subject_name);
+    const md = await api.getArtifactText(projectId, 'step1/ai/analysis.md');
+    assert.match(md, /主体分析/);
+    const log = await api.getArtifactText(projectId, 'step1/ai/codex.log');
+    assert.ok(log.length > 0);
+    for (const rel of res.artifacts.views) {
+      const png = await api.downloadArtifact(projectId, rel);
+      assert.ok(png.size > 0);
+    }
+  });
+
+  await test('运行步骤 2 → 读取 model.json（整数格 / 颗数一致 / 建模图源 AI）', async () => {
+    const res = await api.runStep(projectId, 2);
+    assert.equal(res.ok, true);
+    assert.equal(res.step, 2);
     assert.ok(res.artifacts.model);
     const modelRes = await api.getModel(projectId);
     const model = modelRes.model;
@@ -2611,14 +2738,17 @@ async function main() {
       assert.equal(Number.isInteger(voxel[2]), true);
       assert.ok(voxel[0] < model.size.w && voxel[1] < model.size.d && voxel[2] < model.size.h);
     }
-    // 用前端纯函数复算渲染数据
     const built = core.buildVoxelScene(model);
     assert.equal(built.voxels.length, model.stats.beads_total);
-    // 单图模式标注
-    assert.equal(model.modeling.mode, 'single');
-    assert.deepEqual(model.modeling.views, ['front']);
+    // 步骤② 建模图源：AI 六视图
+    assert.equal(model.modeling.mode, 'multi_view');
+    assert.deepEqual(model.modeling.views, ['front', 'back', 'left', 'right', 'top', 'bottom']);
+    const srcInfo = core.modelingSourceInfo(model);
+    assert.equal(srcInfo.kind, 'ai');
+    assert.equal(srcInfo.aiViews, 6);
+    assert.match(srcInfo.label, /AI 六视图/);
     const info = core.modelingInfo(model);
-    assert.equal(info.mode, 'single');
+    assert.equal(info.mode, 'multi_view');
   });
 
   await test('上传右视图 → mode_hint=three_view / sources 更新 / 步骤状态被清空', async () => {
@@ -2630,11 +2760,11 @@ async function main() {
     assert.equal(res.mode_hint, 'three_view');
     assert.deepEqual(res.views, ['front', 'right']);
     // 服务端清空步骤状态
-    for (const n of [1, 2, 3, 4, 5]) assert.equal(res.project.steps[String(n)].status, 'idle');
+    for (const n of [1, 2, 3, 4, 5, 6]) assert.equal(res.project.steps[String(n)].status, 'idle');
     assert.equal(res.project.sources.right.w, 512);
     const meta = await api.getProject(projectId);
-    for (const n of [1, 2, 3, 4, 5]) assert.equal(meta.project.steps[String(n)].status, 'idle');
-    await assert.rejects(() => api.getModel(projectId), (err) => /步骤 1/.test(err.message));
+    for (const n of [1, 2, 3, 4, 5, 6]) assert.equal(meta.project.steps[String(n)].status, 'idle');
+    await assert.rejects(() => api.getModel(projectId), (err) => /步骤 2|未完成/.test(err.message));
     const rightThumb = await api.downloadArtifact(projectId, 'source_right.png');
     assert.ok(rightThumb.size > 0);
   });
@@ -2650,14 +2780,19 @@ async function main() {
     const meta = await api.getProject(projectId);
     assert.equal(meta.project.sources.right, undefined);
     assert.equal(meta.project.sources.top.file, 'source_top.png');
-    for (const n of [1, 2, 3, 4, 5]) assert.equal(meta.project.steps[String(n)].status, 'idle');
+    for (const n of [1, 2, 3, 4, 5, 6]) assert.equal(meta.project.steps[String(n)].status, 'idle');
     // 重新补回右视图，供后续三视图步骤1 使用
     res = await api.uploadSource(projectId, '右视图.png', PNG_1X1.toString('base64'), { role: 'right' });
     assert.equal(res.mode_hint, 'three_view');
   });
 
-  await test('三视图步骤1 → model.modeling.mode=three_view 且 views 正确', async () => {
-    const run = await api.runStep(projectId, 1);
+  await test('三视图：关 AI 后步骤1+2 → model.modeling.mode=three_view 且 views 正确', async () => {
+    await api.updateSettings(projectId, { ai_provider: 'off' });
+    const aiRun = await api.runStep(projectId, 1);
+    assert.equal(aiRun.ok, true);
+    assert.equal(aiRun.stats.provider, 'off');
+    assert.equal(aiRun.artifacts.views, undefined);
+    const run = await api.runStep(projectId, 2);
     assert.equal(run.ok, true);
     const model = (await api.getModel(projectId)).model;
     assert.equal(model.modeling.mode, 'three_view');
@@ -2669,6 +2804,7 @@ async function main() {
     });
     const info = core.modelingInfo(model);
     assert.equal(info.mode, 'three_view');
+    assert.equal(core.modelingSourceInfo(model).kind, 'manual');
     const hint = core.sourceModeHint(
       (await api.getProject(projectId)).project,
       (await api.getProject(projectId)).project.settings,
@@ -2678,23 +2814,23 @@ async function main() {
 
   await test('views_mode=single 强制单图 → model.modeling.mode=single（有右/俯视也回退）', async () => {
     await api.updateSettings(projectId, { views_mode: 'single' });
-    const run = await api.runStep(projectId, 1);
-    assert.equal(run.ok, true);
+    await api.runStep(projectId, 1);
+    await api.runStep(projectId, 2);
     const model = (await api.getModel(projectId)).model;
     assert.equal(model.modeling.mode, 'single');
     assert.deepEqual(model.modeling.views, ['front']);
   });
 
-  await test('views_mode 恢复 auto → 重跑步骤1 回到 three_view（供后续步骤）', async () => {
+  await test('views_mode 恢复 auto → 重跑步骤1+2 回到 three_view（供后续步骤）', async () => {
     await api.updateSettings(projectId, { views_mode: 'auto' });
-    const run = await api.runStep(projectId, 1);
-    assert.equal(run.ok, true);
+    await api.runStep(projectId, 1);
+    await api.runStep(projectId, 2);
     const model = (await api.getModel(projectId)).model;
     assert.equal(model.modeling.mode, 'three_view');
   });
 
-  await test('运行步骤 2 → v2 parts（kind/interlocks/decomp/3D offset）可读且守恒', async () => {
-    const res = await api.runStep(projectId, 2);
+  await test('运行步骤 3 → v2 parts（kind/interlocks/decomp/3D offset）可读且守恒', async () => {
+    const res = await api.runStep(projectId, 3);
     assert.equal(res.ok, true);
     const { parts, exploded } = await api.getParts(projectId);
     assert.ok(parts.parts.length >= 2);
@@ -2739,19 +2875,19 @@ async function main() {
     assert.ok(graph.edges >= 1);
   });
 
-  await test('运行步骤 3 → 拼接顺序图 sequence.json / PNG / PDF / 阶段图', async () => {
-    const step3 = await api.runStep(projectId, 3);
+  await test('运行步骤 4 → 拼接顺序图 sequence.json / PNG / PDF / 阶段图', async () => {
+    const step3 = await api.runStep(projectId, 4);
     assert.equal(step3.ok, true);
-    assert.equal(step3.step, 3);
-    const sequenceText = await api.getArtifactText(projectId, 'step3/sequence.json');
+    assert.equal(step3.step, 4);
+    const sequenceText = await api.getArtifactText(projectId, 'step4/sequence.json');
     const sequence = JSON.parse(sequenceText);
     assert.equal(sequence.feasible, true);
     assert.ok(sequence.order.length === sequence.stages.length);
     assert.ok(sequence.stages.length >= 2);
-    assert.ok(sequence.stages.every((stage) => stage.image.startsWith('step3/stage_')));
-    const sequencePng = await api.downloadArtifact(projectId, 'step3/sequence-sheet.png');
+    assert.ok(sequence.stages.every((stage) => stage.image.startsWith('step4/stage_')));
+    const sequencePng = await api.downloadArtifact(projectId, 'step4/sequence-sheet.png');
     assert.ok(sequencePng.size > 0);
-    const sequencePdf = await api.downloadArtifact(projectId, 'step3/sequence-sheet.pdf');
+    const sequencePdf = await api.downloadArtifact(projectId, 'step4/sequence-sheet.pdf');
     assert.ok(sequencePdf.size > 0);
     const stagePng = await api.downloadArtifact(projectId, sequence.stages[0].image);
     assert.ok(stagePng.size > 0);
@@ -2762,42 +2898,42 @@ async function main() {
     assert.equal(normalized.validation.orderOk, true);
     // artifacts 键归一化
     const meta = (await api.getProject(projectId)).project;
-    assert.equal(core.artifactsForStep(meta, 3).sequence, 'step3/sequence.json');
+    assert.equal(core.artifactsForStep(meta, 4).sequence, 'step4/sequence.json');
   });
 
-  await test('运行步骤 4 / 5 → layout.json、legend.json、PNG/PDF/三视图产物', async () => {
-    const step4 = await api.runStep(projectId, 4);
+  await test('运行步骤 5 / 6 → layout.json、legend.json、PNG/PDF/三视图产物', async () => {
+    const step4 = await api.runStep(projectId, 5);
     assert.equal(step4.ok, true);
-    assert.equal(step4.step, 4);
-    const layout = JSON.parse(await api.getArtifactText(projectId, 'step4/layout.json'));
+    assert.equal(step4.step, 5);
+    const layout = JSON.parse(await api.getArtifactText(projectId, 'step5/layout.json'));
     assert.equal(layout.pages, 1);
     assert.equal(layout.paper.name, 'A3');
     assert.ok(layout.pieces.length >= 2);
 
-    const step5 = await api.runStep(projectId, 5);
+    const step5 = await api.runStep(projectId, 6);
     assert.equal(step5.ok, true);
-    assert.equal(step5.step, 5);
-    const legend = JSON.parse(await api.getArtifactText(projectId, 'step5/legend.json'));
+    assert.equal(step5.step, 6);
+    const legend = JSON.parse(await api.getArtifactText(projectId, 'step6/legend.json'));
     assert.equal(legend.checks.geometry_verified, true);
     assert.ok(legend.symbols.length >= 1);
     const model = (await api.getModel(projectId)).model;
     assert.equal(legend.total, model.stats.beads_total);
 
-    const png = await api.downloadArtifact(projectId, 'step5/final-sheet.png');
+    const png = await api.downloadArtifact(projectId, 'step6/final-sheet.png');
     assert.ok(png.size > 0);
-    const pdf = await api.downloadArtifact(projectId, 'step4/parts-sheet.pdf');
+    const pdf = await api.downloadArtifact(projectId, 'step5/parts-sheet.pdf');
     assert.ok(pdf.size > 0);
     const meta = await api.getProject(projectId);
-    for (const n of [1, 2, 3, 4, 5]) assert.equal(meta.project.steps[String(n)].status, 'done');
+    for (const n of [1, 2, 3, 4, 5, 6]) assert.equal(meta.project.steps[String(n)].status, 'done');
     const entries = core.downloadEntries(meta.project);
-    assert.equal(entries.length, 5);
-    assert.deepEqual(entries.map((group) => group.step), [1, 2, 3, 4, 5]);
+    assert.equal(entries.length, 6);
+    assert.deepEqual(entries.map((group) => group.step), [1, 2, 3, 4, 5, 6]);
   });
 
-  await test('再次运行全部 → 5 步全部成功、stopped_at 为空', async () => {
+  await test('再次运行全部 → 6 步全部成功、stopped_at 为空', async () => {
     const res = await api.runAll(projectId);
     assert.equal(res.stopped_at, null);
-    assert.equal(res.steps.length, 5);
+    assert.equal(res.steps.length, 6);
     assert.ok(res.steps.every((s) => s.ok === true));
     assert.ok(res.steps.every((s) => typeof s.duration_ms === 'number'));
   });
@@ -2824,14 +2960,14 @@ async function main() {
     const res = await api.runAll(second.project.id);
     assert.equal(res.stopped_at, 1);
     assert.equal(res.steps[0].ok, false);
-    assert.match(res.steps[0].error, /正面原图/);
+    assert.match(res.steps[0].error, /原图/);
     const meta = (await api.getProject(second.project.id)).project;
     assert.equal(core.stepGate(meta, 1).ok, false);
-    assert.match(core.stepGate(meta, 1).reason, /正面原图/);
+    assert.match(core.stepGate(meta, 1).reason, /原图/);
     await assert.rejects(
       () => api.getModel(second.project.id),
       (err) => {
-        assert.match(err.message, /步骤 1/);
+        assert.match(err.message, /步骤|未完成/);
         return true;
       },
     );
@@ -2840,7 +2976,7 @@ async function main() {
   await test('任意传图流程：无正面也可跑 / 六方向 role / multi_view modeling / 三视图门禁回归', async () => {
     const created = await api.createProject('任意传图测试');
     const pid = created.project.id;
-    await api.updateSettings(pid, { views_mode: 'multi_view' });
+    await api.updateSettings(pid, { views_mode: 'multi_view', ai_provider: 'off' });
     // 只上传非正面视图
     let res = await api.uploadSource(pid, 'left.png', PNG_1X1.toString('base64'), { role: 'left' });
     assert.equal(res.role, 'left');
@@ -2857,6 +2993,7 @@ async function main() {
     assert.equal(core.sourceModeHint(meta, meta.settings).intended, 'multi_view');
     const run = await api.runStep(pid, 1);
     assert.equal(run.ok, true);
+    await api.runStep(pid, 2);
     const model = (await api.getModel(pid)).model;
     assert.equal(model.modeling.mode, 'multi_view');
     assert.deepEqual(model.modeling.views, ['left', 'top']);
@@ -2872,8 +3009,9 @@ async function main() {
     await api.removeSource(pid, 'front');
     meta = (await api.getProject(pid)).project;
     assert.equal(meta.sources.front, undefined);
-    assert.equal(core.stepGate(meta, 1).ok, false);
-    assert.match(core.stepGate(meta, 1).reason, /正面原图/);
+    // 步骤① 只要任意上传原图即可（AI 会生成六视图）；三视图限制只影响步骤②建模
+    assert.equal(core.stepGate(meta, 1).ok, true);
+    assert.equal(core.stepGate(meta, 2).ok, false);
     // 清理该测试项目
     await api.deleteProject(pid);
   });
@@ -2901,9 +3039,9 @@ async function main() {
   section('4/4 契约样本 × 前端渲染数据端到端（mock server 的 model/parts）');
 
   const realProject = mockState.projects.get(projectId);
-  const realModel = JSON.parse(mockState.files.get(`${projectId}:step1/model.json`).toString('utf8'));
-  const realParts = JSON.parse(mockState.files.get(`${projectId}:step2/parts.json`).toString('utf8'));
-  const realExploded = JSON.parse(mockState.files.get(`${projectId}:step2/exploded.json`).toString('utf8'));
+  const realModel = JSON.parse(mockState.files.get(`${projectId}:step2/model.json`).toString('utf8'));
+  const realParts = JSON.parse(mockState.files.get(`${projectId}:step3/parts.json`).toString('utf8'));
+  const realExploded = JSON.parse(mockState.files.get(`${projectId}:step3/exploded.json`).toString('utf8'));
 
   await test('mock model 与契约字段一致（size/axis/grid/palette/voxels/front/stats）', async () => {
     assert.equal(realProject.steps['1'].status, 'done');
@@ -2965,20 +3103,22 @@ async function main() {
     assert.equal(graph.connected, true);
   });
 
-  await test('mock 样本的下载菜单包含五步产物且不含目录项', async () => {
+  await test('mock 样本的下载菜单包含六步产物且不含目录项', async () => {
     const meta = (await api.getProject(projectId)).project;
     const groups = core.downloadEntries(meta);
-    assert.equal(groups.length, 5);
+    assert.equal(groups.length, 6);
     const allPaths = groups.flatMap((group) => group.items.map((item) => item.path));
-    assert.ok(allPaths.includes('step1/model.vox'));
-    assert.ok(allPaths.includes('step3/sequence.json'));
-    assert.ok(allPaths.includes('step3/sequence-sheet.pdf'));
-    assert.ok(allPaths.includes('step4/parts-sheet.pdf'));
-    assert.ok(allPaths.includes('step5/final-sheet.pdf'));
-    // 真实后端 step4 会提供 view_files.{front,right,top,iso,exploded}
-    assert.ok(allPaths.includes('step5/views/front.png'));
-    assert.ok(allPaths.includes('step5/views/exploded.png'));
-    assert.equal(allPaths.filter((p) => p.startsWith('step5/views/')).length, 5);
+    assert.ok(allPaths.includes('step1/ai/kit.json'));
+    assert.ok(allPaths.includes('step2/model.vox'));
+    assert.ok(allPaths.includes('step3/parts.json'));
+    assert.ok(allPaths.includes('step4/sequence.json'));
+    assert.ok(allPaths.includes('step4/sequence-sheet.pdf'));
+    assert.ok(allPaths.includes('step5/parts-sheet.pdf'));
+    assert.ok(allPaths.includes('step6/final-sheet.pdf'));
+    // 真实后端 step6 会提供 view_files.{front,right,top,iso,exploded}
+    assert.ok(allPaths.includes('step6/views/front.png'));
+    assert.ok(allPaths.includes('step6/views/exploded.png'));
+    assert.equal(allPaths.filter((p) => p.startsWith('step6/views/')).length, 5);
     assert.ok(!allPaths.some((p) => p.endsWith('/')));
   });
 

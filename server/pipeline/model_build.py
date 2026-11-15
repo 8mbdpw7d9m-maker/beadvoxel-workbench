@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""步骤1：角色原图（单图浮雕 / 三视图交集） → 整数体素 3D 模型。
+"""步骤2：角色原图/六视图（单图浮雕 / 三视图交集 / 多视图） → 整数体素 3D 模型。
 
 接口（CONTRACT.md §4）::
 
-    run_step1(project_dir: Path, settings: dict) -> dict
+    run_step2(project_dir: Path, settings: dict) -> dict
         {"ok": True, "artifacts": {...}, "stats": {...}, "warnings": [...]}
         / {"ok": False, "error": "人类可读原因"}
 
@@ -14,12 +14,12 @@
     build_model_three_view(front, right, top, palette, settings) -> 同上
         # 三视图交集（right/top 可为 None，只传一张侧/俯视图也能跑）
 
-产物（``<project_dir>/step1/``）：
+产物（``<project_dir>/step2/``）：
   * ``model.json``  —— 契约 §3.4（整数体素、前视格稿、统计），确定性字节级输出；
   * ``front.png``   —— 格稿预览（每格色块 + 网格线）；
   * ``model.vox``   —— MagicaVoxel v150（SIZE/XYZI/RGBA，索引从 1 开始）；
   * ``stats.json``  —— model.stats + 尺寸/轴；
-  * ``step1.log``   —— 处理日志（含异常 traceback）。
+  * ``step2.log``   —— 处理日志（含异常 traceback）。
 
 两条建模路径（CONTRACT §3.2a）：
   1. **单图浮雕**：去背景 → 剪裁 → 面积加权缩到整数格 → ΔE00 调色板量化 →
@@ -297,6 +297,25 @@ def resolve_sources(project_dir: Path) -> dict:
                 _accept("front", project_dir / str(legacy["file"]))
             if "front" not in found:
                 _accept("front", imageio.find_source_file(project_dir))
+    # 步骤1 AI 产出的六视图优先（step1/ai/views/<role>.png）；缺失角色回退用户手传图
+    ai_views_dir = project_dir / "step1" / "ai" / "views"
+    ai_found: dict[str, Path] = {}
+    if ai_views_dir.is_dir():
+        for role in MULTI_VIEW_ROLES:
+            cand = ai_views_dir / f"{role}.png"
+            if cand.is_file() and cand.stat().st_size > 200:
+                ai_found[role] = cand
+    if ai_found:
+        for role, path in ai_found.items():
+            found[role] = path
+            try:
+                files[role] = str(path.relative_to(project_dir))
+            except ValueError:
+                files[role] = path.name
+        warnings.append("建模图源：使用步骤1 AI 生成的六视图（step1/ai/views）")
+        meta = dict(meta or {})
+        meta["ai_views"] = {r: str(p.relative_to(project_dir)) if project_dir in p.parents else p.name
+                            for r, p in ai_found.items()}
     out = {role: found.get(role) for role in MULTI_VIEW_ROLES}
     out.update({"files": files, "meta": meta, "warnings": warnings})
     return out
@@ -876,30 +895,73 @@ def _build_multi_parts(views: dict[str, Path], palette: dict, cfg: dict) -> dict
                                       "多视图模式只有 1 张可用视图（至少 2 张才能推断立体形状）",
                                       {"views": views_used})
 
-    pix = {role: (c["w"], c["h"]) for role, c in loaded.items()}
-    W, H, D, dims = _multi_grid_dims(pix, cfg["max_grid"], warnings)
+    # 视图对齐策略：优先「整幅画布」（对同相机导出的视图最精确）；
+    # 若不同来源（Codex 生成/手机照片）留白与缩放不一致，整幅交集会塌缩，
+    # 则退而按各视图前景包围盒归一化（每张内容框映射到目标格网）。
+    def _build_variant(normalize: bool) -> dict:
+        bboxes: dict[str, tuple[int, int, int, int] | None] = {}
+        pix: dict[str, tuple[int, int]] = {}
+        for role, canvas in loaded.items():
+            fg = np.asarray(canvas["fg"], dtype=bool)
+            ys, xs = np.nonzero(fg)
+            if xs.size == 0:
+                bboxes[role] = None
+                pix[role] = (int(canvas["w"]), int(canvas["h"]))
+                continue
+            x0, x1 = int(xs.min()), int(xs.max())
+            y0, y1 = int(ys.min()), int(ys.max())
+            bboxes[role] = (x0, y0, x1, y1)
+            pix[role] = (x1 - x0 + 1, y1 - y0 + 1) if normalize else (int(canvas["w"]), int(canvas["h"]))
+        try:
+            W, H, D, dims = _multi_grid_dims(pix, cfg["max_grid"], warnings)
+        except Exception:
+            return {"ok": False}
+        masks: dict[str, np.ndarray] = {}
+        color_grids: dict[str, np.ndarray] = {}
+        for role, canvas in loaded.items():
+            cols, rows = _multi_view_target(role, W, H, D)
+            rgb = canvas["rgb"]
+            alpha = canvas["alpha"]
+            fg = canvas["fg"]
+            if normalize:
+                bb = bboxes.get(role)
+                if bb:
+                    x0, y0, x1, y1 = bb
+                    rgb = rgb[y0:y1 + 1, x0:x1 + 1]
+                    alpha = alpha[y0:y1 + 1, x0:x1 + 1]
+                    fg = fg[y0:y1 + 1, x0:x1 + 1]
+            grid = imageio.downsample_to_grid(
+                rgb, alpha, fg, cols, rows,
+                occupancy_threshold=THREE_VIEW_OCCUPANCY_THRESHOLD,
+            )
+            masks[role] = np.asarray(grid["occupied"], dtype=bool)
+            color_grids[role] = np.asarray(grid["colors"], dtype=np.float32)
+        allowed = np.ones((W, D, H), dtype=bool)
+        for role in views_used:
+            if masks.get(role) is not None and masks[role].any():
+                allowed &= _view_to_voxel_constraint(role, masks[role], W, H, D)
+        rate = float(allowed.sum()) / float(max(1, W * H * D))
+        return {"ok": True, "W": W, "H": H, "D": D, "dims": dims, "pix": pix,
+                "masks": masks, "color_grids": color_grids, "rate": rate}
 
-    # ── 每张视图 → 目标格网的占用掩码 + 颜色格 ──
-    masks: dict[str, np.ndarray] = {}
-    color_grids: dict[str, np.ndarray] = {}
-    for role, canvas in loaded.items():
-        cols, rows = _multi_view_target(role, W, H, D)
-        # 比例检查：画布格距 vs 主尺度
-        if rows > 0:
-            dev = abs(canvas["h"] / float(rows) - pix[views_used[0]][1] / float(
-                _multi_view_target(views_used[0], W, H, D)[1])) / max(
-                1e-6, pix[views_used[0]][1] / float(_multi_view_target(views_used[0], W, H, D)[1]))
-            if dev > MULTI_VIEW_SCALE_WARN:
-                warnings.append(
-                    f"{role} 视图与主视图尺度偏差 {dev:.0%}（>15%）：建议所有视图同尺度/同相机导出")
-        grid = imageio.downsample_to_grid(
-            canvas["rgb"], canvas["alpha"], canvas["fg"], cols, rows,
-            occupancy_threshold=THREE_VIEW_OCCUPANCY_THRESHOLD,
-        )
-        masks[role] = np.asarray(grid["occupied"], dtype=bool)
-        color_grids[role] = np.asarray(grid["colors"], dtype=np.float32)
-        if not masks[role].any():
-            warnings.append(f"{role} 视图去背景后没有占用内容（已忽略该视图）")
+    v_full = _build_variant(False)
+    v_bbox = _build_variant(True)
+    keep_min = float(MULTI_VIEW_MIN_KEEP_RATIO)
+    chosen = v_full
+    normalize_used = False
+    if not chosen.get("ok") or chosen.get("rate", 0.0) < keep_min:
+        if v_bbox.get("ok") and (not chosen.get("ok") or v_bbox["rate"] > chosen.get("rate", 0.0)):
+            chosen = v_bbox
+            normalize_used = True
+    if not chosen.get("ok"):
+        raise Step1Error("多视图尺寸推断失败（视图为空或无法读取）")
+    W, H, D, dims = chosen["W"], chosen["H"], chosen["D"], chosen["dims"]
+    pix = chosen["pix"]
+    masks = chosen["masks"]
+    color_grids = chosen["color_grids"]
+    if normalize_used:
+        warnings.append("多视图视图留白/缩放不一致，已按各视图内容框归一化后重建"
+                        f"（交集占用率 {v_full.get('rate', 0):.1%} → {chosen['rate']:.1%}）")
     usable = [r for r in views_used if masks[r].any()]
     if not usable:
         raise Step1Error("多视图模式的视图去背景后都没有可建模内容")
@@ -1346,7 +1408,7 @@ def _write_json_pretty(path: Path, data) -> int:
 
 
 class _StepLogger:
-    """step1.log 写入器：ISO 本地时间戳，异常时附完整 traceback。"""
+    """step2.log 写入器：ISO 本地时间戳，异常时附完整 traceback。"""
 
     def __init__(self, path: Path):
         self.path = Path(path)
@@ -1387,16 +1449,16 @@ class _StepLogger:
 
 
 # ═══════════════════════════════════════════════════════ 步骤入口 ══
-def run_step1(project_dir: Path, settings: dict) -> dict:
-    """CONTRACT §4 步骤1入口：读项目视图来源 + palette，写 step1/ 产物。
+def run_step2(project_dir: Path, settings: dict) -> dict:
+    """CONTRACT §4 步骤2入口：读步骤1 AI 六视图或用户上传视图 + palette，写 step2/ 产物。
 
     * 成功：``{"ok": True, "artifacts": {model/front/vox/stats}, "stats": {...}, "warnings": []}``
-    * 失败：``{"ok": False, "error": "..."}``（完整 traceback 写 step1/step1.log，不 raise）
+    * 失败：``{"ok": False, "error": "..."}``（完整 traceback 写 step2/step2.log，不 raise）
     """
     project_dir = Path(project_dir)
     t0 = time.perf_counter()
-    step_dir = project_dir / "step1"
-    logger = _StepLogger(step_dir / "step1.log")
+    step_dir = project_dir / "step2"
+    logger = _StepLogger(step_dir / "step2.log")
     try:
         if not project_dir.is_dir():
             raise Step1Error(f"项目目录不存在：{project_dir}")
@@ -1425,7 +1487,7 @@ def run_step1(project_dir: Path, settings: dict) -> dict:
         palette, pal_warnings = palette_mod.resolve_palette(project_dir)
         warnings = list(src["warnings"]) + list(pal_warnings)
 
-        logger.log("step1 开始")
+        logger.log("step2 开始")
         logger.log(f"项目：{project_dir.name}")
         logger.log("视图来源：" + json.dumps(src["files"], ensure_ascii=False))
         logger.log(f"色号表：{palette['name']}（{len(palette['colors'])} 色，{palette['file']}）")
@@ -1505,10 +1567,10 @@ def run_step1(project_dir: Path, settings: dict) -> dict:
         return {
             "ok": True,
             "artifacts": {
-                "model": "step1/model.json",
-                "front": "step1/front.png",
-                "vox": "step1/model.vox",
-                "stats": "step1/stats.json",
+                "model": "step2/model.json",
+                "front": "step2/front.png",
+                "vox": "step2/model.vox",
+                "stats": "step2/stats.json",
             },
             "stats": model["stats"],
             "warnings": warnings,
@@ -1548,5 +1610,10 @@ __all__ = [
     "dominant_color_map",
     "normalize_settings",
     "resolve_sources",
-    "run_step1",
+    "run_step2",
 ]
+
+
+# 兼容旧调用名（历史脚本/旧代码）
+def run_step1(project_dir, settings: dict = None):
+    return run_step2(project_dir, settings)

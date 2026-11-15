@@ -396,10 +396,10 @@ def assign_symbols(counts_by_p: dict, palette: list) -> list:
 
 
 def symbols_from_parts(parts: list, palette: list, stats_by_color=None) -> tuple:
-    """从零件网格 + step2 统计恢复全局符号。
+    """从零件网格 + step3 统计恢复全局符号。
 
     返回 (entries 按 count 降序, symbols_by_p)。
-    规则：优先用 step2 stats.by_color 里已分配的 symbol（跨步骤一致）；
+    规则：优先用 step3 stats.by_color 里已分配的 symbol（跨步骤一致）；
     缺失/覆盖不全时按网格重新统计并重新分配。
     """
     counts = {}
@@ -462,7 +462,7 @@ def normalize_by_color(entries: list) -> list:
 
 
 def load_model(project_dir):
-    path = Path(project_dir) / "step1" / "model.json"
+    path = Path(project_dir) / "step2" / "model.json"
     model = load_json(path)
     if not isinstance(model, dict):
         return None, path
@@ -470,7 +470,7 @@ def load_model(project_dir):
 
 
 def load_parts(project_dir):
-    path = Path(project_dir) / "step2" / "parts.json"
+    path = Path(project_dir) / "step3" / "parts.json"
     data = load_json(path)
     if not isinstance(data, dict):
         return None, path
@@ -732,7 +732,7 @@ def pack_grouped(groups: list, content_w: int, content_h: int, hgap: int = 0, vg
 
 
 def inferred_views_note(model: dict) -> str:
-    """step1 镜像推定提示（如只上传右视 → 左侧按右视镜像推定）。"""
+    """step2 镜像推定提示（如只上传右视 → 左侧按右视镜像推定）。"""
     modeling = (model or {}).get("modeling") or {}
     inferred = modeling.get("inferred_views") or []
     if not inferred:

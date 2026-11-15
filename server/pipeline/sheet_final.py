@@ -1,4 +1,4 @@
-"""步骤4 · 标准拼豆总图（单页 PNG/PDF + 五个视图 + legend.json）。
+"""步骤6 · 标准拼豆总图（单页 PNG/PDF + 五个视图 + legend.json）。
 
 版式参考 docs/reference/pattern-layout-example.png：
 - 上部：成品正视 + 爆炸装配 + 右视/俯视（同格尺度、朝向标记）+ 装配顺序条；
@@ -60,8 +60,8 @@ def _assembled_from_parts(parts: list) -> dict:
 
 
 def _load_assembled(project_dir: Path, model: dict, parts: list) -> tuple:
-    """读 step2/assembled_model.json；缺失时用件矩阵并集合成。返回 (cells, doc, source)。"""
-    path = Path(project_dir) / "step2" / "assembled_model.json"
+    """读 step3/assembled_model.json；缺失时用件矩阵并集合成。返回 (cells, doc, source)。"""
+    path = Path(project_dir) / "step3" / "assembled_model.json"
     doc = sc.load_json(path)
     cells = _assembled_from_parts(parts)
     if isinstance(doc, dict) and doc.get("voxels"):
@@ -670,7 +670,7 @@ def _draw_header(draw, page, regions, project, model_size, stats, parts_doc):
     title_font = sc.load_font(48, bold=True)
     sub_font = sc.load_font(21)
     info_font = sc.load_font(20)
-    draw.text((m, m + mm(1)), f"{project} · 立体拼豆总图（步骤5 · v5 单平面壳板 + 交错梳齿）",
+    draw.text((m, m + mm(1)), f"{project} · 立体拼豆总图（步骤6 · v5 单平面壳板 + 交错梳齿）",
               font=title_font, fill=INK)
     size = model_size
     kinds = stats.get("kinds") or {}
@@ -698,7 +698,7 @@ def _draw_header(draw, page, regions, project, model_size, stats, parts_doc):
     draw.text((m, m + mm(15.4)), sub2, font=sc.load_font(17), fill=(126, 112, 94))
     info1 = (f"{page['name']} {page['w_mm']:g}×{page['h_mm']:g} mm · {page['dpi']} dpi · 单页 · "
              f"按 100% 打印")
-    info2 = ("数据同源：step1/model.json + step2/parts.json + step2/exploded.json · "
+    info2 = ("数据同源：step2/model.json + step3/parts.json + step3/exploded.json · "
              f"生成 {sc.now_stamp()}")
     w1 = sc.text_size(draw, info1, info_font)[0]
     w2 = sc.text_size(draw, info2, info_font)[0]
@@ -730,7 +730,7 @@ def _draw_sequence_band(img, draw, box, sequence_doc, stages, dpi):
     draw.rectangle([x0, y0, x1, y1], fill=(250, 247, 241), outline=(208, 196, 180), width=2)
     title_font = sc.load_font(17, bold=True)
     small = sc.load_font(13)
-    draw.text((x0 + mm(2), y0 + mm(0.8)), "拼接顺序摘要（完整顺序见步骤3 拼接顺序图）：",
+    draw.text((x0 + mm(2), y0 + mm(0.8)), "拼接顺序摘要（完整顺序见步骤4 拼接顺序图）：",
               font=title_font, fill=(54, 42, 30))
     total = len(sequence_doc.get("order") or [])
     stages_n = len(sequence_doc.get("stages") or [])
@@ -859,7 +859,7 @@ def _draw_footer(draw, page, regions, settings, checks, warnings, stats=None, pa
               + f" · 单平面件 · 最大件 {max_cols}×{max_rows} 格",
               font=f2, fill=INK_SOFT)
     draw.text((text_x, box["y0"] + mm(16.8)),
-              "由同一版数据生成（step1 model + step2 parts/exploded）；数字样稿未做实物拼装测试。",
+              "由同一版数据生成（step2 model + step3 parts/exploded）；数字样稿未做实物拼装测试。",
               font=f3, fill=(132, 118, 100))
     hint = ("打印提示：PDF 请选择「实际大小 / 100%」，不要勾选「适应页面 / Fit」；"
             "打印后先用下方校准尺核对 10 格是否等于 "
@@ -978,9 +978,9 @@ def _try_blender_views(project_dir: Path, views: list, settings: dict, warnings:
         if not probe.get("found"):
             warnings.append("render_engine=blender 但未检测到 Blender，已降级为内置渲染")
             return None
-        model_path = project_dir / "step1" / "model.json"
-        parts_path = project_dir / "step2" / "parts.json"
-        out_dir = project_dir / "step5" / "views"
+        model_path = project_dir / "step2" / "model.json"
+        parts_path = project_dir / "step3" / "parts.json"
+        out_dir = project_dir / "step6" / "views"
         result = blender_conn.render_views(str(model_path), str(parts_path), str(out_dir),
                                            views=list(views)) or {}
         if not result.get("ok"):
@@ -1004,10 +1004,10 @@ def _try_blender_views(project_dir: Path, views: list, settings: dict, warnings:
 # ---------------------------------------------------------------------------
 
 
-def run_step5(project_dir, settings: dict = None) -> dict:
+def run_step6(project_dir, settings: dict = None) -> dict:
     start = time.time()
     project_dir = Path(project_dir)
-    step_dir = project_dir / "step5"
+    step_dir = project_dir / "step6"
     views_dir = step_dir / "views"
     warnings = []
     log = []
@@ -1015,7 +1015,7 @@ def run_step5(project_dir, settings: dict = None) -> dict:
     def finish(result):
         result["duration_ms"] = int((time.time() - start) * 1000)
         try:
-            sc.write_text(step_dir / "step5.log",
+            sc.write_text(step_dir / "step6.log",
                           "\n".join(log + ["", f"[done] ok={result.get('ok')} "
                                                f"duration_ms={result['duration_ms']}"]))
         except Exception:
@@ -1026,22 +1026,22 @@ def run_step5(project_dir, settings: dict = None) -> dict:
         settings = sc.merge_settings(settings)
         sc.ensure_dir(step_dir)
         sc.ensure_dir(views_dir)
-        log.append(f"step5 start {sc.now_iso()}")
+        log.append(f"step6 start {sc.now_iso()}")
         model, model_path = sc.load_model(project_dir)
         parts_doc, parts_path = sc.load_parts(project_dir)
         if parts_doc is None:
-            return finish({"ok": False, "error": "需要先完成步骤2（缺少 step2/parts.json）",
+            return finish({"ok": False, "error": "需要先完成步骤3（缺少 step3/parts.json）",
                            "artifacts": {}, "stats": {}, "warnings": []})
         if model is None:
-            return finish({"ok": False, "error": "需要先完成步骤1（缺少 step1/model.json）",
+            return finish({"ok": False, "error": "需要先完成步骤2（缺少 step2/model.json）",
                            "artifacts": {}, "stats": {}, "warnings": []})
         parts = [p for p in (parts_doc.get("parts") or []) if p.get("grid")]
         if not parts:
-            return finish({"ok": False, "error": "步骤2 parts.json 没有零件",
+            return finish({"ok": False, "error": "步骤3 parts.json 没有零件",
                            "artifacts": {}, "stats": {}, "warnings": []})
         palette = sc.resolve_palette(model, project_dir)
         model_size = sc.model_size(model)
-        sequence_doc = sc.load_json(project_dir / "step3" / "sequence.json") or {}
+        sequence_doc = sc.load_json(project_dir / "step4" / "sequence.json") or {}
         sequence_stages = []
         if isinstance(sequence_doc, dict):
             for st in (sequence_doc.get("stages") or [])[:3]:
@@ -1049,9 +1049,9 @@ def run_step5(project_dir, settings: dict = None) -> dict:
                 img_path = project_dir / img_rel
                 if img_path.is_file():
                     sequence_stages.append({"stage": st, "path": img_path})
-        exploded = sc.load_json(project_dir / "step2" / "exploded.json")
+        exploded = sc.load_json(project_dir / "step3" / "exploded.json")
         if not isinstance(exploded, dict):
-            warnings.append("缺少 step2/exploded.json，已按 parts.json 重建爆炸位移")
+            warnings.append("缺少 step3/exploded.json，已按 parts.json 重建爆炸位移")
             if parts_doc.get("decomp") or str(parts_doc.get("mode") or "") == "box_shell":
                 exploded = build_exploded_v2(model, parts, parts_doc.get("assembly"), {},
                                              settings, warnings,
@@ -1063,7 +1063,7 @@ def run_step5(project_dir, settings: dict = None) -> dict:
         decomp = dict(parts_doc.get("decomp") or {})
         inference_note = sc.inferred_views_note(model)
         if inference_note:
-            warnings.append(inference_note + "（step1 单视上传时的几何推定，非原始拍摄数据）")
+            warnings.append(inference_note + "（step2 单视上传时的几何推定，非原始拍摄数据）")
         assembled_cells, assembled_doc, assembled_source = _load_assembled(project_dir, model, parts)
         stats = dict(parts_doc.get("stats") or {})
         entries, symbols = sc.symbols_from_parts(parts, palette, stats.get("by_color"))
@@ -1427,7 +1427,7 @@ def run_step5(project_dir, settings: dict = None) -> dict:
                 "block": [bead_plan["block_w"], bead_plan["block_h"]],
                 "pieces": _bead_piece_rects(bead_plan),
             },
-            "views": {name: f"step5/views/{name}.png" for name in view_files},
+            "views": {name: f"step6/views/{name}.png" for name in view_files},
             "exploded_labels": exploded_labels,
             "bead_groups": [{"key": g.get("key"), "label": g.get("label"),
                              "count": g.get("count")} for g in (bead_plan.get("groups") or [])],
@@ -1437,11 +1437,11 @@ def run_step5(project_dir, settings: dict = None) -> dict:
         sc.save_json(step_dir / "legend.json", legend_doc)
 
         artifacts = {
-            "png": "step5/final-sheet.png",
-            "pdf": "step5/final-sheet.pdf",
-            "legend": "step5/legend.json",
-            "views": "step5/views/front.png",
-            "view_files": {name: f"step5/views/{name}.png" for name in view_files},
+            "png": "step6/final-sheet.png",
+            "pdf": "step6/final-sheet.pdf",
+            "legend": "step6/legend.json",
+            "views": "step6/views/front.png",
+            "view_files": {name: f"step6/views/{name}.png" for name in view_files},
         }
         if blender_outputs:
             artifacts["blender"] = blender_outputs
@@ -1474,7 +1474,7 @@ def run_step5(project_dir, settings: dict = None) -> dict:
     except Exception as exc:  # 不得 raise 到 HTTP 层
         log.append(sc.traceback_text())
         return finish({"ok": False,
-                       "error": f"步骤4 内部错误：{type(exc).__name__}: {exc}",
+                       "error": f"步骤6 内部错误：{type(exc).__name__}: {exc}",
                        "artifacts": {}, "stats": {}, "warnings": warnings})
 
 
@@ -1622,7 +1622,7 @@ def _draw_bead_plan(img, draw, plan, palette):
     _draw_bead_groups(draw, plan)
 
 
-# 兼容别名（旧名；产物仍写 step5/）
-def run_step4(project_dir, settings: dict = None) -> dict:
-    """已迁移为步骤5 标准总图；旧调用走别名。"""
-    return run_step5(project_dir, settings)
+# 兼容别名（旧名；产物写 step6/）
+def run_step5(project_dir, settings: dict = None) -> dict:
+    """已迁移为步骤6 标准总图；旧调用走别名。"""
+    return run_step6(project_dir, settings)

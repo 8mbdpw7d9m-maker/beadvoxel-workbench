@@ -47,7 +47,7 @@ _CAPS_CACHE: dict = {"ts": 0.0, "data": None}
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
 _HEX_RE = re.compile(r"^#?[0-9a-fA-F]{6}$")
 _PID_RE = re.compile(r"^p\d{8}-\d{6}-[0-9a-f]{4}$")
-_STEP_KEYS = ("1", "2", "3", "4", "5")
+_STEP_KEYS = ("1", "2", "3", "4", "5", "6")
 
 
 # ───────────────────────────────────────────────────────────── 基础工具 ──
@@ -241,6 +241,14 @@ def validate_settings(partial: dict, current: dict) -> dict:
         out["render_engine"] = partial["render_engine"]
     if partial.get("views_mode") in ("auto", "three_view", "single", "multi_view"):
         out["views_mode"] = partial["views_mode"]
+    if partial.get("ai_provider") in ("codex", "mock", "off"):
+        out["ai_provider"] = partial["ai_provider"]
+    if isinstance(partial.get("ai_cli"), str) and partial.get("ai_cli").strip():
+        out["ai_cli"] = partial["ai_cli"].strip()
+    if "ai_timeout" in partial:
+        out["ai_timeout"] = _clamp(partial["ai_timeout"], 60, 3600, int)
+    if isinstance(partial.get("ai_mock_dir"), str):
+        out["ai_mock_dir"] = partial["ai_mock_dir"].strip()
     if "right_flip" in partial:
         out["right_flip"] = bool(partial["right_flip"])
     if "top_flip" in partial:
@@ -331,9 +339,9 @@ def _post_step_connectors(project_dir: Path, step: int, settings: dict, result: 
     """步骤成功后的可选连接器动作（vengi 校验 .vox / blender 渲染）。失败只写 warning。"""
     warnings = result.setdefault("warnings", [])
     try:
-        if step == 1:
+        if step == 2:
             mod = _load_connector("vengi")
-            vox = project_dir / "step1" / "model.vox"
+            vox = project_dir / "step2" / "model.vox"
             if mod is None or not callable(getattr(mod, "probe", None)):
                 return
             if not (mod.probe() or {}).get("found"):
@@ -357,19 +365,16 @@ def _gate(meta: dict, n: int) -> str | None:
     pdir = PROJECTS_DIR / meta["id"]
     if n == 1:
         sources = meta.get("sources") or {}
-        mode = str((meta.get("settings") or {}).get("views_mode") or "auto")
-        front = sources.get("front") or meta.get("source") or {}
-        front_ok = bool(front.get("file")) and (pdir / front["file"]).is_file()
-        if mode == "multi_view":
-            any_ok = any(bool(v.get("file")) and (pdir / v["file"]).is_file() for v in sources.values())
-            if not any_ok:
-                return "请先上传至少一张视图（任意传图模式最多 6 张）"
-        elif not front_ok:
-            return "请先上传正面原图"
+        any_ok = any(bool(v.get("file")) and (pdir / v["file"]).is_file() for v in sources.values())
+        if not any_ok:
+            legacy = meta.get("source") or {}
+            any_ok = bool(legacy.get("file")) and (pdir / legacy["file"]).is_file()
+        if not any_ok:
+            return "请先上传至少一张原图（AI 步骤需要一张参考图）"
         if not (pdir / "palette.json").is_file():
             return "色号表未就绪：请先导入或等待默认 MARD 291 色号表生成"
         return None
-    need = {2: 1, 3: 2, 4: 3, 5: 4}.get(n, 1)
+    need = {2: 1, 3: 2, 4: 3, 5: 4, 6: 5}.get(n, 1)
     if meta["steps"][str(need)]["status"] != "done":
         return f"需要先完成步骤 {need}（{STEP_TITLES[need]}）"
     return None
@@ -452,7 +457,7 @@ def run_step(pid: str, n: int) -> dict:
 def run_all(pid: str) -> dict:
     steps = []
     stopped_at = None
-    for n in (1, 2, 3, 4, 5):
+    for n in (1, 2, 3, 4, 5, 6):
         res = run_step(pid, n)
         steps.append(res)
         if not res.get("ok"):
@@ -613,19 +618,19 @@ class Handler(BaseHTTPRequestHandler):
             pdir = _project_dir(m.group(1))
             if not pdir:
                 return self._err("项目不存在")
-            model = _read_json(pdir / "step1" / "model.json")
+            model = _read_json(pdir / "step2" / "model.json")
             if model is None:
-                return self._err("步骤1 尚未生成模型")
+                return self._err("步骤2 尚未生成模型")
             return self._send_json({"ok": True, "model": model})
         m = re.match(r"^/api/project/([^/]+)/parts$", path)
         if m:
             pdir = _project_dir(m.group(1))
             if not pdir:
                 return self._err("项目不存在")
-            parts = _read_json(pdir / "step2" / "parts.json")
-            exploded = _read_json(pdir / "step2" / "exploded.json")
+            parts = _read_json(pdir / "step3" / "parts.json")
+            exploded = _read_json(pdir / "step3" / "exploded.json")
             if parts is None:
-                return self._err("步骤2 尚未生成零件")
+                return self._err("步骤3 尚未生成零件")
             return self._send_json({"ok": True, "parts": parts, "exploded": exploded})
         m = re.match(r"^/api/project/([^/]+)/download/all$", path)
         if m:
@@ -645,7 +650,7 @@ class Handler(BaseHTTPRequestHandler):
             data = self._body_json()
             meta = create_project(str(data.get("name") or "未命名项目"))
             return self._send_json({"ok": True, "project": meta})
-        m = re.match(r"^/api/project/([^/]+)/(upload|settings|palette|run-all|step/([1-5]))$", path)
+        m = re.match(r"^/api/project/([^/]+)/(upload|settings|palette|run-all|step/([1-6]))$", path)
         if not m:
             return self._err("未知接口", 404)
         pid, action, step = m.group(1), m.group(2), m.group(3)

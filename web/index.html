@@ -101,7 +101,7 @@
           </button>
           <div id="download-menu" class="menu" role="menu" hidden></div>
         </div>
-        <button id="btn-run-all" class="btn primary" type="button" title="顺序执行步骤 1–5（失败停在该步）">
+        <button id="btn-run-all" class="btn primary" type="button" title="顺序执行步骤 1–6（失败停在该步）">
           <svg class="icon"><use href="#i-play"></use></svg><span>运行全部</span>
         </button>
       </div>
@@ -212,7 +212,7 @@
           <p class="source-tip muted small">只传正面也能跑；补充右/俯视更立体（PNG/JPG/WEBP）</p>
         </section>
 
-        <nav id="step-nav" class="step-nav" aria-label="五步工作流程"></nav>
+        <nav id="step-nav" class="step-nav" aria-label="六步工作流程"></nav>
 
         <section id="param-panel" class="card">
           <div class="card-head">
@@ -231,7 +231,7 @@
           <div id="run-progress-wrap" class="progress"><div id="run-progress-bar" class="progress-bar"></div></div>
           <div id="run-log" class="run-log" aria-live="polite" hidden></div>
           <button id="btn-run-all-side" class="btn primary block" type="button">
-            <svg class="icon"><use href="#i-play"></use></svg><span>运行全部 5 步</span>
+            <svg class="icon"><use href="#i-play"></use></svg><span>运行全部 6 步</span>
           </button>
         </section>
       </aside>
@@ -244,18 +244,29 @@
           </div>
           <div id="view-actions" class="view-actions">
             <div class="toolbar-group" data-step-group="1">
+              <button class="btn sm primary" type="button" data-run-step="1" title="调用 Codex 解析主体并生成六视图（耗时约 2–8 分钟，请勿关闭页面）">
+                <svg class="icon"><use href="#i-play"></use></svg><span>AI 解析并生成六视图</span>
+              </button>
+              <button class="btn sm" type="button" id="btn-ai-skip" title="设置 ai_provider=off 后运行步骤①，步骤②使用手动上传图">
+                <svg class="icon"><use href="#i-refresh"></use></svg><span>跳过我手动传图</span>
+              </button>
+              <button class="btn sm" type="button" data-download-step="1" data-download-key="analysis_md">
+                <svg class="icon"><use href="#i-download"></use></svg><span>下载分析</span>
+              </button>
+            </div>
+            <div class="toolbar-group" data-step-group="2" hidden>
               <div class="segmented" role="group" aria-label="预览模式">
-                <button class="seg active" type="button" data-step1-mode="3d">3D 视图</button>
-                <button class="seg" type="button" data-step1-mode="front">格稿 PNG</button>
+                <button class="seg active" type="button" data-step2-mode="3d">3D 视图</button>
+                <button class="seg" type="button" data-step2-mode="front">格稿 PNG</button>
               </div>
               <button class="btn sm" type="button" id="btn-reset-view1" title="重置 3D 视角">
                 <svg class="icon"><use href="#i-reset"></use></svg><span>重置视角</span>
               </button>
-              <button class="btn sm" type="button" data-run-step="1">
-                <svg class="icon"><use href="#i-play"></use></svg><span>运行步骤 1</span>
+              <button class="btn sm" type="button" data-run-step="2">
+                <svg class="icon"><use href="#i-play"></use></svg><span>运行步骤 2</span>
               </button>
             </div>
-            <div class="toolbar-group" data-step-group="2" hidden>
+            <div class="toolbar-group" data-step-group="3" hidden>
               <label class="slider-control" title="爆炸显示位移系数（只影响显示，不改几何）">
                 <span>爆炸</span>
                 <input id="explode-slider" type="range" min="0" max="1" step="0.01" value="1" aria-label="爆炸系数">
@@ -267,36 +278,21 @@
               <button class="btn sm" type="button" id="btn-reset-view2" title="重置 3D 视角">
                 <svg class="icon"><use href="#i-reset"></use></svg><span>重置视角</span>
               </button>
-              <button class="btn sm" type="button" data-run-step="2">
-                <svg class="icon"><use href="#i-play"></use></svg><span>运行步骤 2</span>
-              </button>
-            </div>
-            <div class="toolbar-group" data-step-group="3" hidden>
-              <div class="zoom-controls" role="group" aria-label="拼接顺序图缩放">
-                <button class="btn icon-only" type="button" data-zoom-out="3" title="缩小"><svg class="icon"><use href="#i-zoom-out"></use></svg></button>
-                <span id="zoom-level-3" class="zoom-level">100%</span>
-                <button class="btn icon-only" type="button" data-zoom-in="3" title="放大"><svg class="icon"><use href="#i-zoom-in"></use></svg></button>
-                <button class="btn icon-only" type="button" data-zoom-fit="3" title="适应窗口"><svg class="icon"><use href="#i-fit"></use></svg></button>
-                <button class="btn icon-only" type="button" data-zoom-100="3" title="实际像素 100%"><span class="zoom-100-label">1:1</span></button>
-              </div>
-              <button class="btn sm" type="button" id="btn-sequence-overview" title="返回拼接顺序总图">
-                <svg class="icon"><use href="#i-grid"></use></svg><span>顺序总图</span>
-              </button>
-              <button class="btn sm" type="button" data-download-step="3" data-download-key="pdf">
-                <svg class="icon"><use href="#i-download"></use></svg><span>下载 PDF</span>
-              </button>
               <button class="btn sm" type="button" data-run-step="3">
                 <svg class="icon"><use href="#i-play"></use></svg><span>运行步骤 3</span>
               </button>
             </div>
             <div class="toolbar-group" data-step-group="4" hidden>
-              <div class="zoom-controls" role="group" aria-label="零件排版图缩放">
+              <div class="zoom-controls" role="group" aria-label="拼接顺序图缩放">
                 <button class="btn icon-only" type="button" data-zoom-out="4" title="缩小"><svg class="icon"><use href="#i-zoom-out"></use></svg></button>
                 <span id="zoom-level-4" class="zoom-level">100%</span>
                 <button class="btn icon-only" type="button" data-zoom-in="4" title="放大"><svg class="icon"><use href="#i-zoom-in"></use></svg></button>
                 <button class="btn icon-only" type="button" data-zoom-fit="4" title="适应窗口"><svg class="icon"><use href="#i-fit"></use></svg></button>
                 <button class="btn icon-only" type="button" data-zoom-100="4" title="实际像素 100%"><span class="zoom-100-label">1:1</span></button>
               </div>
+              <button class="btn sm" type="button" id="btn-sequence-overview" title="返回拼接顺序总图">
+                <svg class="icon"><use href="#i-grid"></use></svg><span>顺序总图</span>
+              </button>
               <button class="btn sm" type="button" data-download-step="4" data-download-key="pdf">
                 <svg class="icon"><use href="#i-download"></use></svg><span>下载 PDF</span>
               </button>
@@ -305,7 +301,7 @@
               </button>
             </div>
             <div class="toolbar-group" data-step-group="5" hidden>
-              <div class="zoom-controls" role="group" aria-label="标准总图缩放">
+              <div class="zoom-controls" role="group" aria-label="零件排版图缩放">
                 <button class="btn icon-only" type="button" data-zoom-out="5" title="缩小"><svg class="icon"><use href="#i-zoom-out"></use></svg></button>
                 <span id="zoom-level-5" class="zoom-level">100%</span>
                 <button class="btn icon-only" type="button" data-zoom-in="5" title="放大"><svg class="icon"><use href="#i-zoom-in"></use></svg></button>
@@ -315,11 +311,26 @@
               <button class="btn sm" type="button" data-download-step="5" data-download-key="pdf">
                 <svg class="icon"><use href="#i-download"></use></svg><span>下载 PDF</span>
               </button>
-              <button class="btn sm" type="button" data-download-step="5" data-download-key="png">
-                <svg class="icon"><use href="#i-download"></use></svg><span>PNG</span>
-              </button>
               <button class="btn sm" type="button" data-run-step="5">
                 <svg class="icon"><use href="#i-play"></use></svg><span>运行步骤 5</span>
+              </button>
+            </div>
+            <div class="toolbar-group" data-step-group="6" hidden>
+              <div class="zoom-controls" role="group" aria-label="标准总图缩放">
+                <button class="btn icon-only" type="button" data-zoom-out="6" title="缩小"><svg class="icon"><use href="#i-zoom-out"></use></svg></button>
+                <span id="zoom-level-6" class="zoom-level">100%</span>
+                <button class="btn icon-only" type="button" data-zoom-in="6" title="放大"><svg class="icon"><use href="#i-zoom-in"></use></svg></button>
+                <button class="btn icon-only" type="button" data-zoom-fit="6" title="适应窗口"><svg class="icon"><use href="#i-fit"></use></svg></button>
+                <button class="btn icon-only" type="button" data-zoom-100="6" title="实际像素 100%"><span class="zoom-100-label">1:1</span></button>
+              </div>
+              <button class="btn sm" type="button" data-download-step="6" data-download-key="pdf">
+                <svg class="icon"><use href="#i-download"></use></svg><span>下载 PDF</span>
+              </button>
+              <button class="btn sm" type="button" data-download-step="6" data-download-key="png">
+                <svg class="icon"><use href="#i-download"></use></svg><span>PNG</span>
+              </button>
+              <button class="btn sm" type="button" data-run-step="6">
+                <svg class="icon"><use href="#i-play"></use></svg><span>运行步骤 6</span>
               </button>
             </div>
           </div>
@@ -328,18 +339,20 @@
         <div id="view-stack">
           <section id="step1-view" class="view" data-step="1" aria-label="步骤 1 预览">
             <div class="view-body">
-              <div class="viewport-pane" id="step1-pane">
-                <div id="viewer-3d" class="three-viewport"></div>
-                <div id="front-view-wrap" class="image-viewer" hidden>
-                  <img id="front-img" alt="正视格稿 PNG" draggable="false">
+              <div class="viewport-pane">
+                <div id="ai-viewer" class="image-viewer" hidden>
+                  <img id="ai-img" alt="AI 六视图预览" draggable="false">
                 </div>
                 <div id="step1-empty" class="empty-state">
-                  <div class="empty-art"><svg class="icon icon-xl"><use href="#i-cube"></use></svg></div>
-                  <h2 id="step1-empty-title">还没有 3D 模型</h2>
-                  <p id="step1-empty-text">上传角色原画后运行步骤 1，生成整数体素模型。</p>
+                  <div class="empty-art"><svg class="icon icon-xl"><use href="#i-image"></use></svg></div>
+                  <h2 id="step1-empty-title">AI 主体解析 · 六视图</h2>
+                  <p id="step1-empty-text">上传原图后运行步骤①：Codex 识别主体并生成正/背/左/右/俯/仰六视图（实测约 2–8 分钟，请勿关闭页面）。</p>
                   <div class="empty-actions">
-                    <button class="btn primary" type="button" id="step1-empty-action" data-run-step="1">
-                      <svg class="icon"><use href="#i-play"></use></svg><span>运行步骤 1</span>
+                    <button class="btn primary" type="button" data-run-step="1">
+                      <svg class="icon"><use href="#i-play"></use></svg><span>AI 解析并生成六视图（Codex）</span>
+                    </button>
+                    <button class="btn" type="button" id="step1-empty-skip">
+                      <svg class="icon"><use href="#i-refresh"></use></svg><span>跳过我手动传图</span>
                     </button>
                   </div>
                   <div class="spinner" hidden></div>
@@ -349,26 +362,32 @@
                   <div class="view-error-body"><strong>步骤 1 出错了</strong><p id="step1-error-text"></p></div>
                   <button class="btn sm" type="button" data-retry-step="1">重试</button>
                 </div>
-                <div id="step1-overlay" class="viewport-overlay" hidden>
-                  <div class="axis-legend" title="数据坐标：X 右、Y 上（数据 Z）、Z 前→后（数据 Y 深度）">
-                    <span class="axis axis-x">X 右</span><span class="axis axis-y">Y 上</span><span class="axis axis-z">Z 深度</span>
-                  </div>
-                  <div class="hint">左键旋转 · 滚轮缩放 · 右键平移</div>
+                <div class="viewport-overlay" id="step1-overlay" hidden>
+                  <div class="hint">点击右侧六视图缩略图切换预览 · 滚轮缩放 · 拖拽平移</div>
                 </div>
-                <div id="step1-badge" class="viewport-badge" hidden>3D 体素</div>
+                <div id="step1-badge" class="viewport-badge" hidden>AI 六视图</div>
               </div>
               <aside class="info-rail">
                 <section class="rail-card">
-                  <h3>模型统计</h3>
-                  <div id="step1-stats" class="stat-grid"><div class="rail-empty muted">运行步骤 1 后显示</div></div>
+                  <h3>主体分析 <span id="step1-provider" class="muted"></span></h3>
+                  <div id="step1-analysis" class="stat-grid"><div class="rail-empty muted">运行步骤①后显示</div></div>
                 </section>
                 <section class="rail-card">
-                  <h3>色号用量 <span id="step1-color-count" class="muted"></span></h3>
-                  <div id="step1-colors" class="color-list"><div class="rail-empty muted">暂无数据</div></div>
+                  <h3>六视图 <span id="step1-views-count" class="muted"></span></h3>
+                  <div id="step1-views" class="ai-grid"><div class="rail-empty muted">暂无视图</div></div>
+                </section>
+                <section class="rail-card">
+                  <h3>运行信息</h3>
+                  <div id="step1-run-info" class="stat-grid"><div class="rail-empty muted">暂无</div></div>
+                  <pre id="step1-log" class="ai-log" hidden></pre>
                 </section>
                 <section class="rail-card" id="step1-warn-card" hidden>
                   <h3>提示</h3>
                   <ul id="step1-warnings" class="warn-list"></ul>
+                </section>
+                <section class="rail-card">
+                  <h3>下载</h3>
+                  <div id="step1-downloads" class="download-list"><div class="rail-empty muted">暂无产物</div></div>
                 </section>
               </aside>
             </div>
@@ -376,14 +395,17 @@
 
           <section id="step2-view" class="view" data-step="2" aria-label="步骤 2 预览" hidden>
             <div class="view-body">
-              <div class="viewport-pane">
-                <div id="viewer-explode" class="three-viewport"></div>
+              <div class="viewport-pane" id="step2-pane">
+                <div id="viewer-3d" class="three-viewport"></div>
+                <div id="front-view-wrap" class="image-viewer" hidden>
+                  <img id="front-img" alt="正视格稿 PNG" draggable="false">
+                </div>
                 <div id="step2-empty" class="empty-state">
-                  <div class="empty-art"><svg class="icon icon-xl"><use href="#i-layers"></use></svg></div>
-                  <h2 id="step2-empty-title">还没有拆件数据</h2>
-                  <p id="step2-empty-text">先完成步骤 1，再运行步骤 2：挖空中空，生成六面主板 + 锁条/卡子/封边/键互锁件与多方向爆炸图。</p>
+                  <div class="empty-art"><svg class="icon icon-xl"><use href="#i-cube"></use></svg></div>
+                  <h2 id="step2-empty-title">还没有 3D 模型</h2>
+                  <p id="step2-empty-text">先完成步骤 1（AI 主体解析·六视图），再运行步骤 2 生成整数体素 3D 模型。</p>
                   <div class="empty-actions">
-                    <button class="btn primary" type="button" data-run-step="2">
+                    <button class="btn primary" type="button" id="step2-empty-action" data-run-step="2">
                       <svg class="icon"><use href="#i-play"></use></svg><span>运行步骤 2</span>
                     </button>
                   </div>
@@ -395,27 +417,25 @@
                   <button class="btn sm" type="button" data-retry-step="2">重试</button>
                 </div>
                 <div id="step2-overlay" class="viewport-overlay" hidden>
-                  <div class="axis-legend"><span class="axis axis-x">X 右</span><span class="axis axis-y">Y 上</span><span class="axis axis-z">Z 深度</span></div>
-                  <div class="hint">左键旋转 · 点击零件高亮 · 拖动滑杆：各零件沿自身法向/轴向外移</div>
+                  <div class="axis-legend" title="数据坐标：X 右、Y 上（数据 Z）、Z 前→后（数据 Y 深度）">
+                    <span class="axis axis-x">X 右</span><span class="axis axis-y">Y 上</span><span class="axis axis-z">Z 深度</span>
+                  </div>
+                  <div class="hint">左键旋转 · 滚轮缩放 · 右键平移</div>
                 </div>
-                <div id="step2-badge" class="viewport-badge" hidden>爆炸图</div>
+                <div id="step2-badge" class="viewport-badge" hidden>3D 体素</div>
               </div>
               <aside class="info-rail">
                 <section class="rail-card">
-                  <h3>拆件统计</h3>
+                  <h3>模型统计</h3>
                   <div id="step2-stats" class="stat-grid"><div class="rail-empty muted">运行步骤 2 后显示</div></div>
                 </section>
                 <section class="rail-card">
-                  <h3>零件清单 <span id="parts-count" class="muted"></span></h3>
-                  <div id="parts-list" class="parts-list"><div class="rail-empty muted">暂无零件</div></div>
+                  <h3>色号用量 <span id="step2-color-count" class="muted"></span></h3>
+                  <div id="step2-colors" class="color-list"><div class="rail-empty muted">暂无数据</div></div>
                 </section>
-                <section class="rail-card">
-                  <h3>装配顺序</h3>
-                  <ol id="assembly-list" class="assembly-list"><li class="rail-empty muted">暂无装配说明</li></ol>
-                </section>
-                <section class="rail-card">
-                  <h3>前端校验</h3>
-                  <div id="step2-checks" class="check-list"><div class="rail-empty muted">暂无数据</div></div>
+                <section class="rail-card" id="step2-warn-card" hidden>
+                  <h3>提示</h3>
+                  <ul id="step2-warnings" class="warn-list"></ul>
                 </section>
               </aside>
             </div>
@@ -424,13 +444,11 @@
           <section id="step3-view" class="view" data-step="3" aria-label="步骤 3 预览" hidden>
             <div class="view-body">
               <div class="viewport-pane">
-                <div id="sequence-viewer" class="image-viewer" hidden>
-                  <img id="sequence-img" alt="拼接顺序图" draggable="false">
-                </div>
+                <div id="viewer-explode" class="three-viewport"></div>
                 <div id="step3-empty" class="empty-state">
-                  <div class="empty-art"><svg class="icon icon-xl"><use href="#i-list"></use></svg></div>
-                  <h2 id="step3-empty-title">还没有拼接顺序图</h2>
-                  <p id="step3-empty-text">先完成步骤 2（拆件），再运行步骤 3：按物理不可穿透反向拆卸计算装配顺序，逐步图示先拼哪块、从哪个方向插入。</p>
+                  <div class="empty-art"><svg class="icon icon-xl"><use href="#i-layers"></use></svg></div>
+                  <h2 id="step3-empty-title">还没有拆件数据</h2>
+                  <p id="step3-empty-text">先完成步骤 2（3D 立体建模），再运行步骤 3：挖空中空，生成六面主板 + 锁条/卡子/封边/键互锁件与多方向爆炸图。</p>
                   <div class="empty-actions">
                     <button class="btn primary" type="button" data-run-step="3">
                       <svg class="icon"><use href="#i-play"></use></svg><span>运行步骤 3</span>
@@ -443,31 +461,28 @@
                   <div class="view-error-body"><strong>步骤 3 出错了</strong><p id="step3-error-text"></p></div>
                   <button class="btn sm" type="button" data-retry-step="3">重试</button>
                 </div>
-                <div class="viewport-overlay" id="step3-overlay" hidden>
-                  <div class="hint">滚轮缩放 · 拖拽平移 · 双击放大 · 点右侧阶段可切换该阶段示意图</div>
+                <div id="step3-overlay" class="viewport-overlay" hidden>
+                  <div class="axis-legend"><span class="axis axis-x">X 右</span><span class="axis axis-y">Y 上</span><span class="axis axis-z">Z 深度</span></div>
+                  <div class="hint">左键旋转 · 点击零件高亮 · 拖动滑杆：各零件沿自身法向/轴向外移</div>
                 </div>
-                <div id="step3-badge" class="viewport-badge" hidden>拼接顺序图</div>
+                <div id="step3-badge" class="viewport-badge" hidden>爆炸图</div>
               </div>
               <aside class="info-rail">
                 <section class="rail-card">
-                  <h3>拼接原则</h3>
-                  <div id="step3-principle" class="check-list"><div class="rail-empty muted">运行步骤 3 后显示</div></div>
+                  <h3>拆件统计</h3>
+                  <div id="step3-stats" class="stat-grid"><div class="rail-empty muted">运行步骤 3 后显示</div></div>
                 </section>
                 <section class="rail-card">
-                  <h3>阶段列表 <span id="sequence-count" class="muted"></span></h3>
-                  <div id="sequence-stages" class="stage-list"><div class="rail-empty muted">暂无阶段</div></div>
+                  <h3>零件清单 <span id="parts-count" class="muted"></span></h3>
+                  <div id="parts-list" class="parts-list"><div class="rail-empty muted">暂无零件</div></div>
+                </section>
+                <section class="rail-card">
+                  <h3>装配顺序</h3>
+                  <ol id="assembly-list" class="assembly-list"><li class="rail-empty muted">暂无装配说明</li></ol>
                 </section>
                 <section class="rail-card">
                   <h3>前端校验</h3>
                   <div id="step3-checks" class="check-list"><div class="rail-empty muted">暂无数据</div></div>
-                </section>
-                <section class="rail-card" id="step3-warn-card" hidden>
-                  <h3>提示</h3>
-                  <ul id="step3-warnings" class="warn-list"></ul>
-                </section>
-                <section class="rail-card">
-                  <h3>下载</h3>
-                  <div id="step3-downloads" class="download-list"><div class="rail-empty muted">暂无产物</div></div>
                 </section>
               </aside>
             </div>
@@ -476,13 +491,13 @@
           <section id="step4-view" class="view" data-step="4" aria-label="步骤 4 预览" hidden>
             <div class="view-body">
               <div class="viewport-pane">
-                <div id="sheet-parts-viewer" class="image-viewer" hidden>
-                  <img id="sheet-parts-img" alt="零件排版图" draggable="false">
+                <div id="sequence-viewer" class="image-viewer" hidden>
+                  <img id="sequence-img" alt="拼接顺序图" draggable="false">
                 </div>
                 <div id="step4-empty" class="empty-state">
-                  <div class="empty-art"><svg class="icon icon-xl"><use href="#i-doc"></use></svg></div>
-                  <h2 id="step4-empty-title">还没有零件排版图</h2>
-                  <p id="step4-empty-text">先完成步骤 3（拼接顺序图），再运行步骤 4 生成单页排版图。</p>
+                  <div class="empty-art"><svg class="icon icon-xl"><use href="#i-list"></use></svg></div>
+                  <h2 id="step4-empty-title">还没有拼接顺序图</h2>
+                  <p id="step4-empty-text">先完成步骤 3（拆件/爆炸图），再运行步骤 4：按物理不可穿透反向拆卸计算装配顺序。</p>
                   <div class="empty-actions">
                     <button class="btn primary" type="button" data-run-step="4">
                       <svg class="icon"><use href="#i-play"></use></svg><span>运行步骤 4</span>
@@ -496,13 +511,26 @@
                   <button class="btn sm" type="button" data-retry-step="4">重试</button>
                 </div>
                 <div class="viewport-overlay" id="step4-overlay" hidden>
-                  <div class="hint">滚轮缩放 · 拖拽平移 · 双击放大</div>
+                  <div class="hint">滚轮缩放 · 拖拽平移 · 点右侧阶段可切换该阶段示意图</div>
                 </div>
+                <div id="step4-badge" class="viewport-badge" hidden>拼接顺序图</div>
               </div>
               <aside class="info-rail">
                 <section class="rail-card">
-                  <h3>排版信息</h3>
-                  <div id="step4-info" class="stat-grid"><div class="rail-empty muted">运行步骤 4 后显示</div></div>
+                  <h3>拼接原则</h3>
+                  <div id="step4-principle" class="check-list"><div class="rail-empty muted">运行步骤 4 后显示</div></div>
+                </section>
+                <section class="rail-card">
+                  <h3>阶段列表 <span id="sequence-count" class="muted"></span></h3>
+                  <div id="sequence-stages" class="stage-list"><div class="rail-empty muted">暂无阶段</div></div>
+                </section>
+                <section class="rail-card">
+                  <h3>前端校验</h3>
+                  <div id="step4-checks" class="check-list"><div class="rail-empty muted">暂无数据</div></div>
+                </section>
+                <section class="rail-card" id="step4-warn-card" hidden>
+                  <h3>提示</h3>
+                  <ul id="step4-warnings" class="warn-list"></ul>
                 </section>
                 <section class="rail-card">
                   <h3>下载</h3>
@@ -515,13 +543,13 @@
           <section id="step5-view" class="view" data-step="5" aria-label="步骤 5 预览" hidden>
             <div class="view-body">
               <div class="viewport-pane">
-                <div id="sheet-final-viewer" class="image-viewer" hidden>
-                  <img id="sheet-final-img" alt="标准拼豆总图" draggable="false">
+                <div id="sheet-parts-viewer" class="image-viewer" hidden>
+                  <img id="sheet-parts-img" alt="零件排版图" draggable="false">
                 </div>
                 <div id="step5-empty" class="empty-state">
-                  <div class="empty-art"><svg class="icon icon-xl"><use href="#i-grid"></use></svg></div>
-                  <h2 id="step5-empty-title">还没有标准总图</h2>
-                  <p id="step5-empty-text">先完成步骤 4（零件排版图），再运行步骤 5 生成可打印总图。</p>
+                  <div class="empty-art"><svg class="icon icon-xl"><use href="#i-doc"></use></svg></div>
+                  <h2 id="step5-empty-title">还没有零件排版图</h2>
+                  <p id="step5-empty-text">先完成步骤 4（拼接顺序图），再运行步骤 5 生成单页排版图。</p>
                   <div class="empty-actions">
                     <button class="btn primary" type="button" data-run-step="5">
                       <svg class="icon"><use href="#i-play"></use></svg><span>运行步骤 5</span>
@@ -539,25 +567,64 @@
                 </div>
               </div>
               <aside class="info-rail">
-                <section class="rail-card" id="step5-views-card" hidden>
-                  <h3>三视图 <span class="muted">后端渲染</span></h3>
-                  <div id="step5-views" class="views-grid"></div>
-                </section>
                 <section class="rail-card">
-                  <h3>校验状态</h3>
-                  <div id="step5-checks" class="check-list"><div class="rail-empty muted">运行步骤 5 后显示</div></div>
-                </section>
-                <section class="rail-card">
-                  <h3>颜色与用量 <span id="step5-total" class="muted"></span></h3>
-                  <div id="step5-legend" class="legend-list"><div class="rail-empty muted">暂无数据</div></div>
-                </section>
-                <section class="rail-card" id="step5-warn-card" hidden>
-                  <h3>提示</h3>
-                  <ul id="step5-warnings" class="warn-list"></ul>
+                  <h3>排版信息</h3>
+                  <div id="step5-info" class="stat-grid"><div class="rail-empty muted">运行步骤 5 后显示</div></div>
                 </section>
                 <section class="rail-card">
                   <h3>下载</h3>
                   <div id="step5-downloads" class="download-list"><div class="rail-empty muted">暂无产物</div></div>
+                </section>
+              </aside>
+            </div>
+          </section>
+
+          <section id="step6-view" class="view" data-step="6" aria-label="步骤 6 预览" hidden>
+            <div class="view-body">
+              <div class="viewport-pane">
+                <div id="sheet-final-viewer" class="image-viewer" hidden>
+                  <img id="sheet-final-img" alt="标准拼豆总图" draggable="false">
+                </div>
+                <div id="step6-empty" class="empty-state">
+                  <div class="empty-art"><svg class="icon icon-xl"><use href="#i-grid"></use></svg></div>
+                  <h2 id="step6-empty-title">还没有标准总图</h2>
+                  <p id="step6-empty-text">先完成步骤 5（零件排版图），再运行步骤 6 生成可打印总图。</p>
+                  <div class="empty-actions">
+                    <button class="btn primary" type="button" data-run-step="6">
+                      <svg class="icon"><use href="#i-play"></use></svg><span>运行步骤 6</span>
+                    </button>
+                  </div>
+                  <div class="spinner" hidden></div>
+                </div>
+                <div id="step6-error" class="view-error" hidden>
+                  <svg class="icon"><use href="#i-alert"></use></svg>
+                  <div class="view-error-body"><strong>步骤 6 出错了</strong><p id="step6-error-text"></p></div>
+                  <button class="btn sm" type="button" data-retry-step="6">重试</button>
+                </div>
+                <div class="viewport-overlay" id="step6-overlay" hidden>
+                  <div class="hint">滚轮缩放 · 拖拽平移 · 双击放大</div>
+                </div>
+              </div>
+              <aside class="info-rail">
+                <section class="rail-card" id="step6-views-card" hidden>
+                  <h3>三视图 <span class="muted">后端渲染</span></h3>
+                  <div id="step6-views" class="views-grid"></div>
+                </section>
+                <section class="rail-card">
+                  <h3>校验状态</h3>
+                  <div id="step6-checks" class="check-list"><div class="rail-empty muted">运行步骤 6 后显示</div></div>
+                </section>
+                <section class="rail-card">
+                  <h3>颜色与用量 <span id="step6-total" class="muted"></span></h3>
+                  <div id="step6-legend" class="legend-list"><div class="rail-empty muted">暂无数据</div></div>
+                </section>
+                <section class="rail-card" id="step6-warn-card" hidden>
+                  <h3>提示</h3>
+                  <ul id="step6-warnings" class="warn-list"></ul>
+                </section>
+                <section class="rail-card">
+                  <h3>下载</h3>
+                  <div id="step6-downloads" class="download-list"><div class="rail-empty muted">暂无产物</div></div>
                 </section>
               </aside>
             </div>
@@ -596,7 +663,7 @@
         </section>
         <section class="drawer-section">
           <h3>导入自定义色号</h3>
-          <p class="muted small">每行「色号,HEX」，例如 <code>A1,#FFF4AC</code>；也支持 CSV 表头 <code>code,hex</code> 或直接导入 .csv/.txt 文件。应用后会覆盖当前项目色号表，需重新运行步骤 1–5。</p>
+          <p class="muted small">每行「色号,HEX」，例如 <code>A1,#FFF4AC</code>；也支持 CSV 表头 <code>code,hex</code> 或直接导入 .csv/.txt 文件。应用后会覆盖当前项目色号表，需重新运行步骤 1–6。</p>
           <textarea id="palette-text" class="palette-text" spellcheck="false" placeholder="A1,#FFF4AC&#10;A2,#F7C59F&#10;B1,#E8E3D9"></textarea>
           <div class="drawer-actions">
             <button id="btn-palette-file" class="btn sm" type="button">

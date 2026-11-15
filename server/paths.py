@@ -49,6 +49,10 @@ DEFAULT_SETTINGS = {
     "render_engine": "builtin",
     "trim": True,
     "views_mode": "auto",
+    "ai_provider": "codex",
+    "ai_cli": "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
+    "ai_timeout": 1200,
+    "ai_mock_dir": "",
     "right_flip": False,
     "top_flip": False,
 }
@@ -61,19 +65,21 @@ PAPER_SIZES_MM = {
 }
 
 STEP_MODULES = {
-    1: ("pipeline.model_build", "run_step1"),
-    2: ("pipeline.parts_build", "run_step2"),
-    3: ("pipeline.sequence_build", "run_step3"),
-    4: ("pipeline.sheet_parts", "run_step4"),
-    5: ("pipeline.sheet_final", "run_step5"),
+    1: ("pipeline.ai_subject", "run_step1"),
+    2: ("pipeline.model_build", "run_step2"),
+    3: ("pipeline.parts_build", "run_step3"),
+    4: ("pipeline.sequence_build", "run_step4"),
+    5: ("pipeline.sheet_parts", "run_step5"),
+    6: ("pipeline.sheet_final", "run_step6"),
 }
 
 STEP_TITLES = {
-    1: "原图 → 3D 立体模型",
-    2: "3D 拆件 / 爆炸图",
-    3: "拼接顺序图",
-    4: "零件排版图",
-    5: "标准拼豆总图",
+    1: "AI 主体解析 · 六视图生成",
+    2: "原图/六视图 → 3D 立体模型",
+    3: "3D 拆件 / 爆炸图",
+    4: "拼接顺序图",
+    5: "零件排版图",
+    6: "标准拼豆总图",
 }
 
 
