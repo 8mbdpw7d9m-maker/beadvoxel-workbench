@@ -775,7 +775,14 @@ function createMockServer() {
     const step = steps[String(n)];
     if (!step) return { ok: false, error: `未知步骤 ${n}` };
     const missing = {
-      1: () => (project.sources && project.sources.front && project.sources.front.file ? null : '缺少正面原图 source_front.png（请先上传正面原图）'),
+      1: () => {
+        const sources = project.sources || {};
+        const anySource = Object.keys(sources).some((role) => sources[role] && sources[role].file);
+        if (project.settings && project.settings.views_mode === 'multi_view') {
+          return anySource ? null : '缺少原图：任意传图模式至少上传 1 张';
+        }
+        return sources.front && sources.front.file ? null : '缺少正面原图 source_front.png（请先上传正面原图）';
+      },
       2: () => (steps['1'].status === 'done' ? null : '需要先完成步骤 1'),
       3: () => (steps['2'].status === 'done' ? null : '需要先完成步骤 2'),
       4: () => (steps['3'].status === 'done' ? null : '需要先完成步骤 3'),
@@ -804,21 +811,31 @@ function createMockServer() {
       const { model } = makeSampleModel();
       // 与真实后端 CONTRACT §3.2a 对齐：model.modeling 标注实际采用模式
       const sources = project.sources || {};
-      const views = ['front', 'right', 'top'].filter((role) => sources[role] && sources[role].file);
+      const views = ['front', 'back', 'left', 'right', 'top', 'bottom'].filter((role) => sources[role] && sources[role].file);
       const hasSide = views.includes('right') || views.includes('top');
       const viewsMode = project.settings.views_mode || 'auto';
       let mode = 'single';
-      if (viewsMode === 'single') mode = 'single';
-      else if (viewsMode === 'three_view') mode = hasSide ? 'three_view' : 'single';
-      else mode = hasSide ? 'three_view' : 'single';
-      const usedViews = mode === 'three_view' ? views : ['front'];
+      let usedViews = ['front'];
+      if (viewsMode === 'multi_view') {
+        mode = views.length ? 'multi_view' : 'single';
+        usedViews = views.length ? views : [];
+      } else if (viewsMode === 'single') {
+        mode = 'single';
+        usedViews = views.includes('front') ? ['front'] : [];
+      } else if (viewsMode === 'three_view') {
+        mode = hasSide ? 'three_view' : 'single';
+        usedViews = mode === 'three_view' ? ['front', 'right', 'top'].filter((role) => views.includes(role)) : ['front'];
+      } else {
+        mode = hasSide ? 'three_view' : 'single';
+        usedViews = mode === 'three_view' ? ['front', 'right', 'top'].filter((role) => views.includes(role)) : ['front'];
+      }
       model.modeling = {
         mode,
         views: usedViews,
         grid: { w: model.size.w, h: model.size.h, d: model.size.d },
       };
       model.source = {
-        image: 'source_front.png',
+        image: sources.front ? 'source_front.png' : 'source_view.png',
         cropped: { x: 0, y: 0, w: 32, h: 32 },
         views: Object.fromEntries(usedViews.map((role) => [role, sources[role].file])),
       };
@@ -1010,8 +1027,8 @@ function createMockServer() {
     if (restParts[0] === 'upload' && method === 'POST') {
       const body = JSON.parse(bodyText || '{}');
       const role = String(body.role || 'front').toLowerCase();
-      if (!['front', 'right', 'top'].includes(role)) {
-        sendJson(res, 200, { ok: false, error: 'role 只支持 front / right / top' });
+      if (!['front', 'back', 'left', 'right', 'top', 'bottom'].includes(role)) {
+        sendJson(res, 200, { ok: false, error: 'role 只支持 front/back/left/right/top/bottom' });
         return;
       }
       project.sources = project.sources || {};
@@ -1229,6 +1246,8 @@ async function main() {
       'btn-run-all-side',
       'source-card',
       'source-slots',
+      'multi-slots',
+      'source-mode-switch',
       'source-mode-hint',
       'source-mode-text',
       'sidebar-scroll',
@@ -1301,6 +1320,10 @@ async function main() {
       assert.ok(indexHtml.includes(`data-role="${role}"`), `缺少三视图槽位 data-role="${role}"`);
     }
     assert.ok(indexHtml.includes('data-remove-role="right"'));
+    assert.ok(indexHtml.includes('data-upload-mode="three_view"'));
+    assert.ok(indexHtml.includes('data-upload-mode="multi_view"'));
+    assert.ok(indexHtml.includes('任意传图模式（≤6张）'));
+    assert.ok(indexHtml.includes('id="multi-slots"'));
     assert.ok(indexHtml.includes('data-replace-role="top"'));
     assert.ok(indexHtml.includes('左=前脸 · 右=后脑'));
     assert.ok(indexHtml.includes('上=后脑 · 下=前脸'));
@@ -1380,6 +1403,13 @@ async function main() {
       assert.ok(app.text.includes(needle), `app.js 缺少 v2 拆件逻辑 ${needle}`);
     }
     // 步骤3 拼接顺序图 / 5 步
+    // 上传模式切换 / 任意传图六方向
+    for (const needle of ['setUploadMode', 'renderMultiSlots', 'moveSourceRole', 'preferredUploadRole', 'effectiveUploadMode', 'multi_view', 'MULTI_VIEW_MAX', 'SOURCE_ROLES', 'view_checks', 'countText', 'inferredViewLabel', '推定视图', '未使用']) {
+      assert.ok(app.text.includes(needle), `app.js 缺少任意传图逻辑 ${needle}`);
+    }
+    assert.ok(stylesCss.includes('.mode-switch'));
+    assert.ok(stylesCss.includes('.multi-slots'));
+    assert.ok(stylesCss.includes('.multi-card'));
     for (const needle of ['loadSequenceData', 'normalizeSequence', 'sequenceDirLabel', 'stage-card', '反向拆卸', '运行全部 5 步']) {
       assert.ok(app.text.includes(needle), `app.js 缺少 5 步/顺序图逻辑 ${needle}`);
     }
@@ -1425,7 +1455,13 @@ async function main() {
     assert.ok(/\.sidebar-scroll\s*\{[^}]*flex:\s*1/s.test(stylesCss), '.sidebar-scroll 需要 flex:1');
     assert.ok(/\.sidebar-scroll\s*\{[^}]*overflow-y:\s*auto/s.test(stylesCss), '.sidebar-scroll 需要内部滚动');
     assert.ok(/\.run-panel\s*\{[^}]*flex:\s*none/s.test(stylesCss), '.run-panel 需要固定不滚动 flex:none');
-    assert.ok(/\.run-log\s*\{[^}]*max-height:\s*120px/s.test(stylesCss), '运行日志需内部滚动 max-height:120px');
+    // 底部全流程只保留进度条 + 运行全部按钮（不展示日志等细节）
+    assert.ok(indexHtml.includes('id="run-progress-wrap"'), 'footer 需要进度条');
+    assert.ok(indexHtml.includes('id="btn-run-all-side"'), 'footer 需要运行全部按钮');
+    assert.ok(!indexHtml.includes('id="btn-toggle-run-log"'), 'footer 不应再有日志开关');
+    assert.ok(indexHtml.includes('id="run-log"'), '日志容器保留作内部调试容器');
+    assert.ok(/\.run-log\s*\{[^}]*display:\s*none/s.test(stylesCss), '日志容器不展示');
+    assert.ok(!/\.run-panel\.log-open/.test(stylesCss), '不再有日志展开样式');
     // CSS：三槽同一行三列，窄宽折行 2/1 列
     assert.ok(/\.source-slots\s*\{[^}]*grid-template-columns:\s*repeat\(3/s.test(stylesCss), 'source-slots 需要三栏 grid');
     assert.ok(/\.source-slots\s*\{[^}]*gap:\s*6px/s.test(stylesCss));
@@ -2058,6 +2094,32 @@ async function main() {
     assert.equal(core.sourceModeHint(withSide, { views_mode: 'single' }).intended, 'single');
   });
 
+  await test('auto 模式自动多视图：back/left/bottom 或 ≥4 视图', async () => {
+    const f = { file: 'x.png' };
+    assert.equal(core.autoMultiView({ front: f, right: f, top: f }), false);
+    assert.equal(core.autoMultiView({ front: f, back: f }), true); // 出现背面
+    assert.equal(core.autoMultiView({ front: f, left: f }), true);
+    assert.equal(core.autoMultiView({ front: f, bottom: f }), true);
+    assert.equal(core.autoMultiView({ front: f, right: f, top: f, back: f }), true); // ≥4 也 true
+    const settings = { views_mode: 'auto' };
+    const autoThree = core.sourceModeHint({ sources: { front: f, right: f, top: f }, settings }, settings);
+    assert.equal(autoThree.intended, 'three_view');
+    assert.equal(autoThree.uploadMode, 'three_view');
+    const autoMulti = core.sourceModeHint({ sources: { front: f, back: f, right: f, top: f }, settings }, settings);
+    assert.equal(autoMulti.intended, 'multi_view');
+    // 显式 three_view 优先，不因 back 触发 multi
+    const forcedThree = core.sourceModeHint(
+      { sources: { front: f, back: f, right: f }, settings: { views_mode: 'three_view' } },
+      { views_mode: 'three_view' },
+    );
+    assert.equal(forcedThree.intended, 'three_view');
+    // 视图校验字段（可选展示）：只检查 core 不伪造即可
+    const info = core.modelingInfo({
+      modeling: { mode: 'multi_view', views: ['front', 'left', 'top'], grid: { w: 8, h: 9, d: 5 } },
+    });
+    assert.equal(info.views.length, 3);
+  });
+
   await test('modelingInfo：归一化 model.modeling（缺省/three_view/single）', async () => {
     assert.equal(core.modelingInfo({}), null);
     assert.equal(core.modelingInfo({ modeling: { mode: 'bogus' } }), null);
@@ -2094,6 +2156,86 @@ async function main() {
     // 其他边界
     assert.equal(core.modelingDisplayState({ model: null, modelLoad: 'error', step1Done: true }).kind, 'error');
     assert.equal(core.modelingDisplayState({ model: null, modelLoad: 'loaded', step1Done: false }).kind, 'idle');
+  });
+
+  await test('任意传图：六方向 SOURCE_ROLES / uploadModeOf / projectSources', async () => {
+    assert.equal(core.SOURCE_ROLES.length, 6);
+    assert.deepEqual(core.MULTI_VIEW_ROLES, ['front', 'back', 'left', 'right', 'top', 'bottom']);
+    assert.equal(core.MULTI_VIEW_MAX, 6);
+    assert.deepEqual(core.THREE_VIEW_ROLES, ['front', 'right', 'top']);
+    assert.equal(core.sourceRoleLabel('front'), '正面');
+    assert.equal(core.sourceRoleLabel('back'), '背面');
+    assert.equal(core.sourceRoleLabel('left'), '左视');
+    assert.equal(core.sourceRoleLabel('right'), '右视');
+    assert.equal(core.sourceRoleLabel('top'), '俯视');
+    assert.equal(core.sourceRoleLabel('bottom'), '仰视');
+    assert.equal(core.uploadModeOf({ views_mode: 'multi_view' }), 'multi_view');
+    assert.equal(core.uploadModeOf({ views_mode: 'three_view' }), 'three_view');
+    assert.equal(core.uploadModeOf({ views_mode: 'auto' }), 'three_view');
+    assert.equal(core.uploadModeOf(null), 'three_view');
+    const meta = {
+      sources: {
+        back: { file: 'source_back.png' },
+        left: { file: 'source_left.png' },
+        bottom: { file: 'source_bottom.png' },
+      },
+      settings: { views_mode: 'multi_view' },
+    };
+    assert.deepEqual(Object.keys(core.projectSources(meta)).sort(), ['back', 'bottom', 'left']);
+  });
+
+  await test('sourceModeHint：任意传图 0/1/≥2 张；stepGate multi_view 允许无正面', async () => {
+    const settings = { views_mode: 'multi_view' };
+    const empty = core.sourceModeHint({ sources: {}, settings }, settings);
+    assert.equal(empty.uploadMode, 'multi_view');
+    assert.equal(empty.intended, 'none');
+    assert.equal(empty.viewCount, 0);
+    const one = core.sourceModeHint({ sources: { left: { file: 'source_left.png' } }, settings }, settings);
+    assert.equal(one.intended, 'multi_view_single');
+    const two = core.sourceModeHint(
+      { sources: { left: { file: 'source_left.png' }, top: { file: 'source_top.png' } }, settings },
+      settings,
+    );
+    assert.equal(two.intended, 'multi_view');
+    assert.deepEqual(two.views, ['left', 'top']);
+    // 门禁：multi_view 至少 1 张（不需要正面）
+    const idleSteps = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [String(n), { status: 'idle' }]));
+    const noSourceMeta = { ...idleSteps, sources: {}, settings };
+    assert.equal(core.stepGate({ ...noSourceMeta, steps: idleSteps }, 1).ok, false);
+    assert.match(core.stepGate({ ...noSourceMeta, steps: idleSteps }, 1).reason, /至少 1 张/);
+    const leftOnlyMeta = { steps: idleSteps, sources: { left: { file: 'source_left.png' } }, settings };
+    assert.equal(core.stepGate(leftOnlyMeta, 1).ok, true);
+    assert.equal(core.runAllGate(leftOnlyMeta).ok, true);
+    // 三视图回归：无正面仍不允许
+    const threeViewMeta = {
+      steps: idleSteps,
+      sources: { left: { file: 'source_left.png' } },
+      settings: { views_mode: 'three_view' },
+    };
+    assert.equal(core.stepGate(threeViewMeta, 1).ok, false);
+    assert.match(core.stepGate(threeViewMeta, 1).reason, /正面原图/);
+    // modelingInfo 支持 multi_view
+    const info = core.modelingInfo({ modeling: { mode: 'multi_view', views: ['front', 'left', 'top'], grid: { w: 10, h: 12, d: 6 } } });
+    assert.equal(info.mode, 'multi_view');
+    assert.deepEqual(info.views, ['front', 'left', 'top']);
+  });
+
+  await test('推定视图 inferred_views：仅 three_view 且非空时展示', async () => {
+    assert.equal(core.inferredViewLabel('left_from_right'), '左视←右视');
+    assert.equal(core.inferredViewLabel('other_future'), 'other_future');
+    const three = core.modelingInfo({
+      modeling: { mode: 'three_view', views: ['front', 'right', 'top'], inferred_views: ['left_from_right'], grid: { w: 20, h: 24, d: 6 } },
+    });
+    assert.deepEqual(three.inferredViews, ['left_from_right']);
+    const multi = core.modelingInfo({
+      modeling: { mode: 'multi_view', views: ['front', 'right'], inferred_views: [] },
+    });
+    assert.deepEqual(multi.inferredViews, []);
+    const legacy = core.modelingInfo({ modeling: { mode: 'single', views: ['front'] } });
+    assert.deepEqual(legacy.inferredViews, []);
+    // 缺省/非法值容错
+    const weird = core.modelingInfo({ modeling: { mode: 'three_view', views: ['front'], inferred_views: ['left_from_right', 5, null] } });
+    assert.deepEqual(weird.inferredViews, ['left_from_right']);
   });
 
   await test('DEFAULT_SETTINGS 包含三视图设置键（与 CONTRACT §3.2 一致）', async () => {
@@ -2693,6 +2835,47 @@ async function main() {
         return true;
       },
     );
+  });
+
+  await test('任意传图流程：无正面也可跑 / 六方向 role / multi_view modeling / 三视图门禁回归', async () => {
+    const created = await api.createProject('任意传图测试');
+    const pid = created.project.id;
+    await api.updateSettings(pid, { views_mode: 'multi_view' });
+    // 只上传非正面视图
+    let res = await api.uploadSource(pid, 'left.png', PNG_1X1.toString('base64'), { role: 'left' });
+    assert.equal(res.role, 'left');
+    assert.equal(res.sources.left.file, 'source_left.png');
+    let meta = (await api.getProject(pid)).project;
+    assert.equal(meta.settings.views_mode, 'multi_view');
+    assert.equal(core.stepGate(meta, 1).ok, true);
+    assert.equal(core.runAllGate(meta).ok, true);
+    assert.equal(core.sourceModeHint(meta, meta.settings).intended, 'multi_view_single');
+    // 再加一张 → 多视图重建
+    res = await api.uploadSource(pid, 'top.png', PNG_1X1.toString('base64'), { role: 'top' });
+    assert.equal(res.sources.top.file, 'source_top.png');
+    meta = (await api.getProject(pid)).project;
+    assert.equal(core.sourceModeHint(meta, meta.settings).intended, 'multi_view');
+    const run = await api.runStep(pid, 1);
+    assert.equal(run.ok, true);
+    const model = (await api.getModel(pid)).model;
+    assert.equal(model.modeling.mode, 'multi_view');
+    assert.deepEqual(model.modeling.views, ['left', 'top']);
+    // 六方向 role 都能上传且互不覆盖
+    for (const role of ['front', 'back', 'right', 'bottom']) {
+      const up = await api.uploadSource(pid, `${role}.png`, PNG_1X1.toString('base64'), { role });
+      assert.equal(up.role, role);
+    }
+    meta = (await api.getProject(pid)).project;
+    assert.equal(Object.keys(core.projectSources(meta)).length, 6);
+    // 三视图模式回归：删除正面后门禁不放行（meta.source 兼容字段同步清空）
+    await api.updateSettings(pid, { views_mode: 'three_view' });
+    await api.removeSource(pid, 'front');
+    meta = (await api.getProject(pid)).project;
+    assert.equal(meta.sources.front, undefined);
+    assert.equal(core.stepGate(meta, 1).ok, false);
+    assert.match(core.stepGate(meta, 1).reason, /正面原图/);
+    // 清理该测试项目
+    await api.deleteProject(pid);
   });
 
   await test('删除项目：DELETE /api/project/<id> → 列表减少 / 再次删除报不存在', async () => {

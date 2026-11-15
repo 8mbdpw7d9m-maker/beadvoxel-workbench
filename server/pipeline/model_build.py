@@ -71,9 +71,16 @@ DEFAULT_SETTINGS = {
     "top_flip": False,
 }
 
+# 多视图视觉外壳（CONTRACT §3.2b）：视图角色 → 投影约定
+MULTI_VIEW_MIN_KEEP_RATIO = 0.30   # 体素占用率（占包围盒体积）低于该值 → 回退单图
+MULTI_VIEW_SCALE_WARN = 0.15       # 视图画布与目标格网比例偏差 >15% → warning
+MULTI_VIEW_DEPTH_MAX = 48          # 多视图深度上限（防异常比例）
+
 AXIS = {"x": "right", "y": "front→back", "z": "up"}
 
-VIEW_ROLES = ("front", "right", "top")
+THREE_VIEW_ROLES = ("front", "right", "top")
+MULTI_VIEW_ROLES = ("front", "back", "left", "right", "top", "bottom")
+VIEW_ROLES = MULTI_VIEW_ROLES
 
 # 浮雕：内部/背面取该列 5×5 邻域主色
 _DOMINANT_RADIUS = 2
@@ -129,7 +136,7 @@ def normalize_settings(settings: dict | None) -> dict:
             out["mode"] = settings["mode"]
         if settings.get("bg_mode") in ("auto", "white", "alpha", "none"):
             out["bg_mode"] = settings["bg_mode"]
-        if settings.get("views_mode") in ("auto", "three_view", "single"):
+        if settings.get("views_mode") in ("auto", "three_view", "single", "multi_view"):
             out["views_mode"] = settings["views_mode"]
         if "right_flip" in settings:
             out["right_flip"] = bool(settings["right_flip"])
@@ -290,9 +297,9 @@ def resolve_sources(project_dir: Path) -> dict:
                 _accept("front", project_dir / str(legacy["file"]))
             if "front" not in found:
                 _accept("front", imageio.find_source_file(project_dir))
-    return {"front": found.get("front"), "right": found.get("right"),
-            "top": found.get("top"), "files": files, "meta": meta,
-            "warnings": warnings}
+    out = {role: found.get(role) for role in MULTI_VIEW_ROLES}
+    out.update({"files": files, "meta": meta, "warnings": warnings})
+    return out
 
 
 # ═══════════════════════════════════════════════════ 单图浮雕（旧行为） ══
@@ -668,6 +675,494 @@ def _build_three_parts(front_path: Path, right_path: Path | None, top_path: Path
             "modeling_mode": "three_view", "views_used": views_used,
             "fallback": False, "fallback_reason": None}
 
+# ═════════════════════════════════════════════ 多视图视觉外壳（CONTRACT §3.2b） ══
+# 投影约定（与三视图/前端一致）：
+#   front : 行=H-1-z（上=头顶），列=x
+#   back  : 行=H-1-z，列 ↔ x=W-1-col（背面镜像）
+#   right : 行=H-1-z，列 ↔ y=col（左=前脸）
+#   left  : 行=H-1-z，列 ↔ y=D-1-col（左=后脑）
+#   top   : 行 ↔ y=D-1-row（上=后脑），列=x
+#   bottom: 行 ↔ y=row（上=前脸），列=x
+_MULTI_ROLE_ORDER = ("front", "back", "left", "right", "top", "bottom")
+
+
+def _multi_load_view(path: Path, cfg: dict) -> dict:
+    """多视图模式专用读图：保留整幅画布；稳健去背景（角点底色 + 边界泛洪）。
+
+    侧视图内容经常贴左右边，``detect_background(auto)`` 的四边采样会被内容污染，
+    导致整图不透明；这里优先用四角底色作参考色，再做边界泛洪。
+    """
+    image = imageio.load_image(path)
+    warnings = list(image.get("warnings") or [])
+    rgb = image["rgb"]
+    alpha = image["alpha"]
+    has_alpha = bool(image["has_alpha"])
+    h, w = rgb.shape[:2]
+    alpha_bg = alpha < imageio._ALPHA_BG_THRESHOLD
+    transparent_frac = float(alpha_bg.mean())
+    tol = float(cfg["bg_tolerance"])
+    bg_mode = cfg["bg_mode"]
+    bg_mode_used = bg_mode
+    bg_color = None
+    if bg_mode == "none":
+        bg = alpha_bg if has_alpha else np.zeros((h, w), dtype=bool)
+        bg_mode_used = "none"
+    elif has_alpha and transparent_frac >= 0.02:
+        bg = alpha_bg
+        bg_mode_used = "alpha"
+    else:
+        # 四角 2×2 中位色作背景参考
+        corners = [rgb[:2, :2].reshape(-1, 3), rgb[:2, -2:].reshape(-1, 3),
+                   rgb[-2:, :2].reshape(-1, 3), rgb[-2:, -2:].reshape(-1, 3)]
+        ref = np.median(np.concatenate(corners, axis=0).astype(np.float32), axis=0)
+        ref_t = (float(ref[0]), float(ref[1]), float(ref[2]))
+        candidate = imageio._rgb_distance(rgb, ref_t) <= tol
+        bg = imageio._flood_fill_from_border(candidate)
+        if not bg.any():
+            # 角点估计失败 → 回退 imageio auto
+            bgd = imageio.detect_background(rgb, alpha, has_alpha, "auto", tol)
+            warnings.extend(bgd.get("warnings") or [])
+            bg = bgd["bg"]
+            bg_mode_used = bgd.get("mode_used") or "auto"
+        else:
+            bg_mode_used = "corner(角点底色)"
+        bg_color = ref_t
+    fg = ~bg
+    if bg_mode != "none":
+        fg, removed, clean_warnings = imageio.cleanup_small_components(fg)
+        warnings.extend(clean_warnings)
+    if not fg.any():
+        raise imageio.EmptyContentError(f"{Path(path).name} 去背景后没有内容")
+    return {"rgb": np.ascontiguousarray(rgb), "alpha": np.ascontiguousarray(alpha),
+            "fg": np.ascontiguousarray(fg), "w": int(w), "h": int(h),
+            "image": image, "warnings": warnings, "bg_mode_used": bg_mode_used,
+            "bg_color": bg_color}
+
+
+def _multi_grid_dims(pix: dict[str, tuple[int, int]], max_grid: int,
+                     warnings: list[str]) -> tuple[int, int, int, dict]:
+    """由各视图画布像素尺寸推断整数格 (W,H,D)。
+
+    W 取 front/back 宽，其次 top/bottom 宽；H 取 front/back 高，其次 left/right 高；
+    D 取 left/right 宽，其次 top/bottom 高；缺失维度按已有比例推并 warning。
+    """
+    def _first(roles, idx):
+        vals = [pix[r][idx] for r in roles if r in pix]
+        return (sum(vals) / float(len(vals))) if vals else None
+
+    Wpx = _first(("front", "back"), 0) or _first(("top", "bottom"), 0)
+    Hpx = _first(("front", "back"), 1) or _first(("left", "right"), 1)
+    Dpx = _first(("left", "right"), 0) or _first(("top", "bottom"), 1)
+    if Wpx is None and Dpx is not None:
+        Wpx = Dpx
+        warnings.append("缺少 front/back/top/bottom 宽度信息，W 按已知深度 D 推定")
+    if Hpx is None:
+        known = max(v for v in (Wpx, Dpx) if v is not None) if (Wpx or Dpx) else 1.0
+        Hpx = known
+        warnings.append("缺少正/背/左/右视图高度信息，H 按已知最大边 1:1 推定")
+    if Dpx is None:
+        side = max(Wpx, Hpx)
+        Dpx = max(1.0, round(side * 0.5))
+        warnings.append(f"缺少左/右(或俯/仰)深度信息，D 按最大边 0.5 推定（≈{int(Dpx)}px）")
+    raw = (Wpx, Hpx, Dpx)
+    scale = float(max_grid) / float(max(1.0, max(raw)))
+    W = max(1, int(round(Wpx * scale)))
+    H = max(1, int(round(Hpx * scale)))
+    D = max(1, int(round(Dpx * scale)))
+    D = min(D, MULTI_VIEW_DEPTH_MAX)
+    dims = {"W_px": round(Wpx, 2), "H_px": round(Hpx, 2), "D_px": round(Dpx, 2),
+            "scale": round(scale, 6)}
+    return W, H, D, dims
+
+
+def _multi_view_target(role: str, W: int, H: int, D: int) -> tuple[int, int]:
+    """某视图掩码的目标 (cols, rows)。"""
+    if role in ("front", "back"):
+        return W, H
+    if role in ("left", "right"):
+        return D, H
+    return W, D  # top / bottom
+
+
+def _view_to_voxel_constraint(role: str, occ_view: np.ndarray, W: int, H: int, D: int) -> np.ndarray:
+    """把一张视图掩码（rows,cols）展开成体积约束 (W,D,H) bool。"""
+    xs = np.arange(W)
+    ys = np.arange(D)
+    zs = np.arange(H)
+    X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")   # (W,D,H)
+    if role == "front":
+        return occ_view[H - 1 - Z, X]
+    if role == "back":
+        return occ_view[H - 1 - Z, W - 1 - X]
+    if role == "right":
+        return occ_view[H - 1 - Z, Y]
+    if role == "left":
+        return occ_view[H - 1 - Z, D - 1 - Y]
+    if role == "top":
+        return occ_view[D - 1 - Y, X]
+    if role == "bottom":
+        return occ_view[Y, X]
+    raise ValueError(role)
+
+
+def _projection_of_volume(role: str, occ: np.ndarray, W: int, H: int, D: int) -> np.ndarray:
+    """体积占用 (W,D,H) → 该视图的 2D 投影掩码（与输入视图同方向）。"""
+    if role == "front":            # rows=z 反向, cols=x
+        return occ.any(axis=1).T[::-1, :]
+    if role == "back":             # rows=z 反向, cols ↔ x=W-1-col
+        return occ.any(axis=1).T[::-1, :][:, ::-1]
+    if role == "right":            # rows=z 反向, cols=y
+        return occ.any(axis=0).T[::-1, :]
+    if role == "left":             # rows=z 反向, cols ↔ y=D-1-col
+        return occ.any(axis=0).T[::-1, :][:, ::-1]
+    if role == "top":              # rows ↔ y=D-1-row, cols=x
+        return occ.any(axis=2).T[::-1, :]
+    if role == "bottom":           # rows=y, cols=x
+        return occ.any(axis=2).T[:, :]
+    raise ValueError(role)
+
+
+def _fallback_single_multi(anchor_path: Path, anchor_role: str, palette: dict, cfg: dict,
+                           warnings: list[str], reason: str, attempt: dict) -> dict:
+    warnings.append(reason + "，已回退单图浮雕模式")
+    parts = _build_single_parts(anchor_path, palette, cfg)
+    parts["warnings"] = warnings + parts["warnings"]
+    parts["modeling_mode"] = "single"
+    parts["views_used"] = [anchor_role]
+    parts["fallback"] = True
+    parts["fallback_reason"] = reason
+    parts["info"]["fallback_from_multi_view"] = reason
+    parts["info"]["multi_view_attempt"] = attempt
+    parts["info"]["log_lines"] = [
+        f"多视图尝试失败：{reason}；已回退单图浮雕（{anchor_role}-only）",
+    ] + list(parts["info"].get("log_lines") or [])
+    return parts
+
+
+def _build_multi_parts(views: dict[str, Path], palette: dict, cfg: dict) -> dict:
+    """任意面多视图（≤6 视图，正交视觉外壳交集）→ 体素。"""
+    warnings: list[str] = []
+    loaded: dict[str, dict] = {}
+    for role in _MULTI_ROLE_ORDER:
+        path = views.get(role)
+        if path is None:
+            continue
+        path = Path(path)
+        if not path.is_file():
+            warnings.append(f"{role} 视图文件不存在：{path.name}（已忽略）")
+            continue
+        try:
+            view = _multi_load_view(path, cfg)
+            if role == "right" and cfg.get("right_flip"):
+                view["rgb"] = np.ascontiguousarray(np.fliplr(view["rgb"]))
+                view["alpha"] = np.ascontiguousarray(np.fliplr(view["alpha"]))
+                view["fg"] = np.ascontiguousarray(np.fliplr(view["fg"]))
+            if role == "top" and cfg.get("top_flip"):
+                view["rgb"] = np.ascontiguousarray(np.flipud(view["rgb"]))
+                view["alpha"] = np.ascontiguousarray(np.flipud(view["alpha"]))
+                view["fg"] = np.ascontiguousarray(np.flipud(view["fg"]))
+            warnings.extend(view.get("warnings") or [])
+            loaded[role] = view
+        except (imageio.ImageLoadError, imageio.EmptyContentError) as e:
+            warnings.append(f"{role} 视图读取失败（{type(e).__name__}: {e}），已忽略")
+    if not loaded:
+        raise Step1Error("多视图模式没有可用视图（全部为空/读取失败）；请重新上传至少 1 张视图")
+    views_used = [r for r in _MULTI_ROLE_ORDER if r in loaded]
+
+    # 只有 1 张可用视图 → 回退单图浮雕
+    if len(loaded) == 1:
+        role = views_used[0]
+        return _fallback_single_multi(Path(views[role]), role, palette, cfg, warnings,
+                                      "多视图模式只有 1 张可用视图（至少 2 张才能推断立体形状）",
+                                      {"views": views_used})
+
+    pix = {role: (c["w"], c["h"]) for role, c in loaded.items()}
+    W, H, D, dims = _multi_grid_dims(pix, cfg["max_grid"], warnings)
+
+    # ── 每张视图 → 目标格网的占用掩码 + 颜色格 ──
+    masks: dict[str, np.ndarray] = {}
+    color_grids: dict[str, np.ndarray] = {}
+    for role, canvas in loaded.items():
+        cols, rows = _multi_view_target(role, W, H, D)
+        # 比例检查：画布格距 vs 主尺度
+        if rows > 0:
+            dev = abs(canvas["h"] / float(rows) - pix[views_used[0]][1] / float(
+                _multi_view_target(views_used[0], W, H, D)[1])) / max(
+                1e-6, pix[views_used[0]][1] / float(_multi_view_target(views_used[0], W, H, D)[1]))
+            if dev > MULTI_VIEW_SCALE_WARN:
+                warnings.append(
+                    f"{role} 视图与主视图尺度偏差 {dev:.0%}（>15%）：建议所有视图同尺度/同相机导出")
+        grid = imageio.downsample_to_grid(
+            canvas["rgb"], canvas["alpha"], canvas["fg"], cols, rows,
+            occupancy_threshold=THREE_VIEW_OCCUPANCY_THRESHOLD,
+        )
+        masks[role] = np.asarray(grid["occupied"], dtype=bool)
+        color_grids[role] = np.asarray(grid["colors"], dtype=np.float32)
+        if not masks[role].any():
+            warnings.append(f"{role} 视图去背景后没有占用内容（已忽略该视图）")
+    usable = [r for r in views_used if masks[r].any()]
+    if not usable:
+        raise Step1Error("多视图模式的视图去背景后都没有可建模内容")
+    if usable != views_used:
+        for r in list(views_used):
+            if r not in usable:
+                views_used.remove(r)
+        if len(views_used) == 1:
+            role = views_used[0]
+            return _fallback_single_multi(Path(views[role]), role, palette, cfg, warnings,
+                                          "多视图模式只有 1 张有效视图", {"views": views_used})
+
+    # ── 占用：各视图轮廓约束交集（视觉外壳）──
+    allowed = np.ones((W, D, H), dtype=bool)
+    for role in views_used:
+        allowed &= _view_to_voxel_constraint(role, masks[role], W, H, D)
+    occ = allowed
+    total = int(occ.sum())
+    occ_rate = total / float(max(1, W * H * D))
+    attempt = {"grid": [W, H, D], "views": list(views_used), "pixels": dict(pix),
+               "dims": dims, "occupancy_rate": round(occ_rate, 4), "voxels": total}
+    if total == 0:
+        anchor = views_used[0]
+        return _fallback_single_multi(Path(views[anchor]), anchor, palette, cfg, warnings,
+                                      "多视图轮廓交集为空（可能视图方向/尺度不一致）", attempt)
+    if occ_rate < MULTI_VIEW_MIN_KEEP_RATIO:
+        anchor = views_used[0]
+        return _fallback_single_multi(Path(views[anchor]), anchor, palette, cfg, warnings,
+                                      f"多视图轮廓交集占用率过低（{occ_rate:.0%} < "
+                                      f"{MULTI_VIEW_MIN_KEEP_RATIO:.0%}，可能方向不一致）", attempt)
+
+    # ── 每张视图颜色量化 → 项目色号表下标 ──
+    proj_colors = list(palette.get("colors") or [])
+    code_to_proj = {str(c.get("code", "")): i for i, c in enumerate(proj_colors)}
+    hex_to_proj = {str(c.get("hex", "")).upper(): i for i, c in enumerate(proj_colors)}
+
+    def _hex_rgb(hx: str) -> tuple[float, float, float]:
+        hx = str(hx or "").lstrip("#")
+        try:
+            return (float(int(hx[0:2], 16)), float(int(hx[2:4], 16)), float(int(hx[4:6], 16)))
+        except (ValueError, IndexError):
+            return (0.0, 0.0, 0.0)
+
+    def _nearest_proj(hx: str) -> int:
+        rgb = _hex_rgb(hx)
+        best_i, best_d = 0, float("inf")
+        for i, c in enumerate(proj_colors):
+            cr = _hex_rgb(str(c.get("hex", "")))
+            d = sum((a - b) ** 2 for a, b in zip(rgb, cr))
+            if d < best_d:
+                best_i, best_d = i, d
+        return best_i
+
+    view_index: dict[str, np.ndarray] = {}
+    for role in views_used:
+        q = quantize.quantize_grid(
+            color_grids[role], masks[role], palette,
+            max_colors=cfg["max_colors"], merge_delta=cfg["merge_delta"],
+        )
+        warnings.extend(q["warnings"])
+        idx_map = np.full(q["index"].shape, -1, dtype=np.int16)
+        for vi, entry in enumerate(q["palette"]):
+            code = str(entry.get("code") or "")
+            hx = str(entry.get("hex", "")).upper()
+            pidx = code_to_proj.get(code)
+            if pidx is None:
+                pidx = hex_to_proj.get(hx)
+            if pidx is None:  # 合并色不在项目色号表 → 最近色兜底
+                pidx = _nearest_proj(hx)
+            idx_map[q["index"] == vi] = pidx
+        view_index[role] = idx_map
+
+    # ── 生成体素颜色：每个可视外表面取对应视图颜色；内部隐藏层取最近主色 ──
+    vox_index = np.full((W, D, H), -1, dtype=np.int16)
+    face_order = ("front", "back", "left", "right", "top", "bottom")
+    for role in face_order:
+        if role not in view_index:
+            continue
+        # 该视图「可见外表面」的体素：每根投影线上最外侧的占用体素
+        if role in ("front", "back"):
+            for x in range(W):
+                for z in range(H):
+                    ys = np.flatnonzero(occ[x, :, z])
+                    if ys.size == 0:
+                        continue
+                    y_min = int(ys.min())
+                    y_max = int(ys.max())
+                    if role == "front":
+                        cc = int(view_index[role][H - 1 - z, x])
+                        if cc >= 0 and vox_index[x, y_min, z] < 0:
+                            vox_index[x, y_min, z] = cc
+                    else:
+                        cc = int(view_index[role][H - 1 - z, W - 1 - x])
+                        if cc >= 0 and vox_index[x, y_max, z] < 0:
+                            vox_index[x, y_max, z] = cc
+        elif role in ("left", "right"):
+            for y in range(D):
+                for z in range(H):
+                    xs = np.flatnonzero(occ[:, y, z])
+                    if xs.size == 0:
+                        continue
+                    x_min = int(xs.min())
+                    x_max = int(xs.max())
+                    if role == "right":
+                        cc = int(view_index[role][H - 1 - z, y])
+                        if cc >= 0 and vox_index[x_max, y, z] < 0:
+                            vox_index[x_max, y, z] = cc
+                    else:
+                        cc = int(view_index[role][H - 1 - z, D - 1 - y])
+                        if cc >= 0 and vox_index[x_min, y, z] < 0:
+                            vox_index[x_min, y, z] = cc
+        elif role in ("top", "bottom"):
+            for x in range(W):
+                for y in range(D):
+                    zs = np.flatnonzero(occ[x, y, :])
+                    if zs.size == 0:
+                        continue
+                    z_min = int(zs.min())
+                    z_max = int(zs.max())
+                    if role == "top":
+                        cc = int(view_index[role][D - 1 - y, x])
+                        if cc >= 0 and vox_index[x, y, z_max] < 0:
+                            vox_index[x, y, z_max] = cc
+                    else:
+                        cc = int(view_index[role][y, x])
+                        if cc >= 0 and vox_index[x, y, z_min] < 0:
+                            vox_index[x, y, z_min] = cc
+    # 内部隐藏层：BFS 最近有色体素（确定性 BFS，按 x,y,z 顺序）
+    missing = total - int((vox_index >= 0).sum())
+    if missing > 0:
+        from collections import deque as _deque
+        dq = _deque()
+        vox_occ = occ
+        for x in range(W):
+            for y in range(D):
+                for z in range(H):
+                    if vox_occ[x, y, z] and vox_index[x, y, z] >= 0:
+                        dq.append((x, y, z))
+        while dq:
+            cx, cy, cz = dq.popleft()
+            for dx, dy, dz in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
+                nx, ny, nz = cx + dx, cy + dy, cz + dz
+                if 0 <= nx < W and 0 <= ny < D and 0 <= nz < H and vox_occ[nx, ny, nz] \
+                        and vox_index[nx, ny, nz] < 0:
+                    vox_index[nx, ny, nz] = vox_index[cx, cy, cz]
+                    dq.append((nx, ny, nz))
+    # 兜底：仍未着色的隐藏格取最常见色
+    if (vox_index[occ] < 0).any():
+        vals = vox_index[occ][vox_index[occ] >= 0]
+        fallback_idx = int(np.bincount(vals).argmax()) if vals.size else 0
+        vox_index[occ & (vox_index < 0)] = fallback_idx
+
+    # ── 体素列表 / 前视格稿（色号压缩到 used_palette 下标，_finalize_model 要求）──
+    used_indices = sorted({int(v) for v in vox_index[occ].tolist() if int(v) >= 0})
+    remap = {old: new for new, old in enumerate(used_indices)}
+    voxels: list[tuple[int, int, int, int]] = []
+    front = [[-1] * W for _ in range(H)]
+    for x in range(W):
+        for y in range(D):
+            for z in range(H):
+                if not occ[x, y, z]:
+                    continue
+                raw = int(vox_index[x, y, z])
+                voxels.append((x, y, z, int(remap.get(raw, 0))))
+    for x in range(W):
+        for z in range(H):
+            ys = np.flatnonzero(occ[x, :, z])
+            if ys.size == 0:
+                continue
+            raw = int(vox_index[x, int(ys.min()), z])
+            front[H - 1 - z][x] = int(remap.get(raw, -1)) if raw >= 0 else -1
+    used_palette = [dict(palette["colors"][i]) for i in used_indices]
+
+    # ── 视图校验：投影 vs 输入掩码 + 颜色抽检 ──
+    view_checks = []
+    front_diff = None
+    for role in views_used:
+        proj = _projection_of_volume(role, occ, W, H, D)
+        mask = masks[role]
+        miss = int((mask & ~proj).sum())
+        extra = int((proj & ~mask).sum())
+        denom = max(1, int(mask.sum()))
+        diff_ratio = (miss + extra) / float(denom)
+        # 颜色抽检：该视图可见外表面颜色 vs 输入视图颜色
+        color_cells = 0
+        color_bad = 0
+        if role in ("front", "back"):
+            for x in range(W):
+                for z in range(H):
+                    ys = np.flatnonzero(occ[x, :, z])
+                    if ys.size == 0:
+                        continue
+                    y_outer = int(ys.min()) if role == "front" else int(ys.max())
+                    px = (H - 1 - z, x) if role == "front" else (H - 1 - z, W - 1 - x)
+                    if mask[px] and view_index[role][px] >= 0:
+                        color_cells += 1
+                        if int(vox_index[x, y_outer, z]) != int(view_index[role][px]):
+                            color_bad += 1
+        elif role in ("left", "right"):
+            for y in range(D):
+                for z in range(H):
+                    xs = np.flatnonzero(occ[:, y, z])
+                    if xs.size == 0:
+                        continue
+                    x_outer = int(xs.max()) if role == "right" else int(xs.min())
+                    px = (H - 1 - z, y) if role == "right" else (H - 1 - z, D - 1 - y)
+                    if mask[px] and view_index[role][px] >= 0:
+                        color_cells += 1
+                        if int(vox_index[x_outer, y, z]) != int(view_index[role][px]):
+                            color_bad += 1
+        else:
+            for x in range(W):
+                for y in range(D):
+                    zs = np.flatnonzero(occ[x, y, :])
+                    if zs.size == 0:
+                        continue
+                    z_outer = int(zs.max()) if role == "top" else int(zs.min())
+                    px = (D - 1 - y, x) if role == "top" else (y, x)
+                    if mask[px] and view_index[role][px] >= 0:
+                        color_cells += 1
+                        if int(vox_index[x, y, z_outer]) != int(view_index[role][px]):
+                            color_bad += 1
+        color_ratio = (1.0 - color_bad / float(color_cells)) if color_cells else 1.0
+        if role == "front":
+            front_diff = (miss, extra)
+        check = {"role": role, "mask_cells": denom, "projected_cells": int(proj.sum()),
+                 "missing": miss, "extra": extra, "diff_ratio": round(diff_ratio, 4),
+                 "color_cells": color_cells, "color_bad": color_bad,
+                 "color_match_ratio": round(color_ratio, 4)}
+        view_checks.append(check)
+        if role == "front" and (miss or extra):
+            warnings.append(f"正视投影与输入不一致：缺 {miss} 格、多 {extra} 格（多视图交集未覆盖全部正面轮廓）")
+        elif role != "front" and diff_ratio > 0.08:
+            warnings.append(f"{role} 视图投影与输入偏差 {diff_ratio:.0%}（>8%，可能视图方向/尺度不一致）")
+        if color_cells and color_ratio < 0.95:
+            warnings.append(f"{role} 视图颜色抽检一致率 {color_ratio:.0%}（<95%）")
+
+    info = {
+        "mode": "multi_view",
+        "settings": cfg,
+        "grid": [W, H, D],
+        "views": list(views_used),
+        "pixels": {r: [int(pix[r][0]), int(pix[r][1])] for r in views_used},
+        "dims": dims,
+        "occupancy_rate": round(occ_rate, 4),
+        "voxels": len(voxels),
+        "view_checks": view_checks,
+        "log_lines": [
+            f"多视图视觉外壳建模：views={views_used}",
+            f"画布像素 → 整数格：{ {r: pix[r] for r in views_used} } → W×H×D={W}×{H}×{D}"
+            f"（scale={dims['scale']:.4f}）",
+            f"交集占用率 {occ_rate:.0%}，体素 {len(voxels)} 颗",
+            "视图校验：" + "；".join(
+                f"{c['role']} 差 {c['diff_ratio']:.1%}/色 {c['color_match_ratio']:.0%}"
+                for c in view_checks),
+        ],
+    }
+    return {"voxels": voxels, "front": front, "used_palette": used_palette,
+            "size": (W, H, D), "warnings": warnings, "info": info,
+            "modeling_mode": "multi_view", "views_used": views_used,
+            "fallback": False, "fallback_reason": None,
+            "view_checks": view_checks}
+
 
 # ═══════════════════════════════════════════════ 统一收尾：重排/统计 ══
 def _finalize_model(parts: dict, palette: dict, cfg: dict, source_doc: dict,
@@ -712,6 +1207,8 @@ def _finalize_model(parts: dict, palette: dict, cfg: dict, source_doc: dict,
         "boards_estimate": int(boards_estimate),
         "bead_mm": float(cfg["bead_mm"]),
     }
+    if parts.get("view_checks"):
+        stats["view_checks"] = list(parts["view_checks"])
     # 镜像推定：当前只有右视槽（无左视槽）时，左侧按右视镜像推定
     inferred_views: list[str] = []
     if modeling_mode == "three_view":
@@ -755,6 +1252,38 @@ def build_model(source_path: Path, palette: dict, settings: dict | None = None,
     warnings = list(parts["warnings"])
     built = _finalize_model(parts, palette, cfg, source_doc, "single", ["front"], warnings)
     return built
+
+
+def build_model_multi_view(views: dict, palette: dict, settings: dict | None = None,
+                           sources_doc: dict | None = None) -> dict:
+    """纯函数：任意面多视图（≤6 视图）+ 色号表 + 设置 → model dict。
+
+    ``views`` 形如 ``{"front": Path, "left": Path, ...}``（front/back/left/right/top/bottom）。
+    视觉外壳交集退化时会自动回退单图浮雕（model.modeling.mode="single"，warnings 说明原因）。
+    """
+    cfg = normalize_settings(settings)
+    normalized: dict[str, Path] = {}
+    if isinstance(views, dict):
+        for role in MULTI_VIEW_ROLES:
+            v = views.get(role)
+            if v is None:
+                continue
+            vp = Path(v)
+            if vp.is_file():
+                normalized[role] = vp
+    if not normalized:
+        raise Step1Error("多视图模式没有可用视图文件（front/back/left/right/top/bottom 至少 1 张）")
+    parts = _build_multi_parts(normalized, palette, cfg)
+    anchor_role = parts["views_used"][0]
+    anchor_path = normalized[anchor_role]
+    cropped = dict(parts["info"].get("front_cropped")
+                   or parts["info"].get("cropped_source")
+                   or {"x": 0, "y": 0, "w": 1, "h": 1})
+    views_doc = dict(sources_doc or {r: normalized[r].name for r in parts["views_used"]})
+    source_doc = {"image": anchor_path.name, "cropped": cropped, "views": views_doc}
+    warnings = list(parts["warnings"])
+    return _finalize_model(parts, palette, cfg, source_doc,
+                           parts["modeling_mode"], parts["views_used"], warnings)
 
 
 def build_model_three_view(front_path: Path, right_path: Path | None,
@@ -873,37 +1402,59 @@ def run_step1(project_dir: Path, settings: dict) -> dict:
             raise Step1Error(f"项目目录不存在：{project_dir}")
         src = resolve_sources(project_dir)
         front = src["front"]
-        if front is None:
+        cfg = normalize_settings(settings)
+        views_available = [r for r in MULTI_VIEW_ROLES if src.get(r)]
+        extra_roles = [r for r in views_available if r not in THREE_VIEW_ROLES]
+        side_views = [r for r in ("right", "top") if src.get(r)]
+        # multi_view：显式模式；auto 且出现非 right/top 角色（back/left/bottom）或 ≥4 视图
+        use_multi = cfg["views_mode"] == "multi_view" or (
+            cfg["views_mode"] == "auto" and (bool(extra_roles) or len(views_available) >= 4)
+        )
+        use_three = (not use_multi) and cfg["views_mode"] != "single" and bool(side_views)
+        if not views_available:
+            raise Step1Error(
+                "缺少原图：至少需要 1 张视图（front/back/left/right/top/bottom，"
+                "正面 source_front.png/source.png 为默认；请先上传）"
+            )
+        if front is None and not use_multi:
             raise Step1Error(
                 "缺少原图 source_front.png/source.png（正面必填，请先上传正面原图）"
             )
+        anchor_role = front is not None and "front" or views_available[0]
+        anchor_path = src.get(anchor_role)
         palette, pal_warnings = palette_mod.resolve_palette(project_dir)
         warnings = list(src["warnings"]) + list(pal_warnings)
-
-        cfg = normalize_settings(settings)
-        views_available = [r for r in VIEW_ROLES if src.get(r)]
-        side_views = [r for r in ("right", "top") if src.get(r)]
-        use_three = cfg["views_mode"] != "single" and bool(side_views)
 
         logger.log("step1 开始")
         logger.log(f"项目：{project_dir.name}")
         logger.log("视图来源：" + json.dumps(src["files"], ensure_ascii=False))
         logger.log(f"色号表：{palette['name']}（{len(palette['colors'])} 色，{palette['file']}）")
         logger.log("设置：" + json.dumps(cfg, ensure_ascii=False, sort_keys=True))
-        logger.log(f"建模模式：{'three_view（三视图交集）' if use_three else 'single（单图浮雕）'}"
-                   f"；views_mode={cfg['views_mode']}，可用视图={views_available}")
+        mode_text = "multi_view（任意面多视图视觉外壳）" if use_multi else (
+            "three_view（三视图交集）" if use_three else "single（单图浮雕）")
+        logger.log(f"建模模式：{mode_text}；views_mode={cfg['views_mode']}，可用视图={views_available}")
         if cfg["views_mode"] == "three_view" and not side_views:
             warnings.append("views_mode=three_view 但只上传了正面图，已按单图浮雕模式运行")
-        if cfg["views_mode"] == "single" and side_views:
-            warnings.append(f"views_mode=single：已忽略 {'/'.join(side_views)} 视图，仅用正面图浮雕")
+        if use_three and extra_roles:
+            warnings.append(
+                f"views_mode=three_view：已忽略非三视图角色 {extra_roles}（只使用 front/right/top）")
+        if cfg["views_mode"] == "single" and views_available != ["front"]:
+            warnings.append(f"views_mode=single：忽略 {'/'.join(views_available)} 中的非正面视图，仅用正面图浮雕")
+        if use_multi and len(views_available) < 2:
+            warnings.append("multi_view：只有 1 张视图，立体形状无法推断，已回退单图浮雕")
 
-        if use_three:
+        if use_multi:
+            built = build_model_multi_view(
+                {r: src[r] for r in views_available}, palette, cfg,
+                sources_doc=src["files"],
+            )
+        elif use_three:
             built = build_model_three_view(
                 front, src.get("right"), src.get("top"), palette, cfg,
                 sources_doc=src["files"],
             )
         else:
-            built = build_model(front, palette, cfg, sources_doc=src["files"])
+            built = build_model(anchor_path, palette, cfg, sources_doc=src["files"])
         model = built["model"]
         info = built["info"]
         warnings.extend(built["warnings"])
@@ -986,8 +1537,11 @@ __all__ = [
     "THREE_VIEW_D_MAX",
     "THREE_VIEW_MIN_KEEP_RATIO",
     "THREE_VIEW_OCCUPANCY_THRESHOLD",
+    "MULTI_VIEW_ROLES",
+    "THREE_VIEW_ROLES",
     "VIEW_ROLES",
     "build_model",
+    "build_model_multi_view",
     "build_model_three_view",
     "depth_profile",
     "distance_to_background",

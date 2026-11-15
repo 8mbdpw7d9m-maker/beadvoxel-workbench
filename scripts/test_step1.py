@@ -18,6 +18,7 @@
       体素全整数在界内、无重复、颗数守恒、前视投影一致、
       .vox 独立解析器读回一致（SIZE/体素数/颜色数/坐标/颜色）、
       同输入两次运行 model.json 与 model.vox 字节级一致；
+  * 任意面多视图（六视图视觉外壳）：六视图 IoU、子集、单图回退、坏图不崩、mode/views 字段；
   * flat/relief 模式、rebuild、settings 裁剪、目录隔离、错误返回格式；
   * 产物 PNG 尺寸/可打开性；保留 sample front.png 供目视检查。
 
@@ -50,6 +51,7 @@ from pipeline import imageio, model_build, palette as palette_mod, vox as vox_mo
 FIXTURE_PALETTE = ROOT / "data" / "fixtures" / "palette_fixture.json"
 DEFAULT_SAMPLE = ROOT / "docs" / "reference" / "sample-character.png"
 THREE_VIEW_DIR = ROOT / "docs" / "fixtures" / "three-view"
+MULTI_VIEW_DIR = ROOT / "docs" / "fixtures" / "multi-view"
 LEGACY_SINGLE_DIR = ROOT / "data" / "fixtures" / "step1-legacy-single"
 WORK = ROOT / "data" / "fixtures" / "selftest"
 CELL_MARGIN = 12  # 与 imageio.render_front_png 的 _MARGIN 一致
@@ -1058,6 +1060,185 @@ def test_single_regression(r: TestRunner, tmp: Path, sample_snapshot: Path) -> N
     r.run("单图模式回归（与 task-3 输出逐字段一致）", t)
 
 
+# ══════════════════════════════════════════ 任意面多视图（视觉外壳）测试 ══
+def make_multi_project(base: Path, roles=("front", "back", "left", "right", "top", "bottom"),
+                       palette: Path | None = None) -> Path:
+    """用 docs/fixtures/multi-view 构造项目：source_<role>.png + meta.sources(六槽) + palette.json。"""
+    if base.exists():
+        shutil.rmtree(base)
+    base.mkdir(parents=True)
+    for role in roles:
+        shutil.copyfile(MULTI_VIEW_DIR / f"{role}.png", base / f"source_{role}.png")
+    shutil.copyfile(palette or palette_mod.DEFAULT_PALETTE_PATH, base / "palette.json")
+    meta = {"id": "p-test-" + base.name, "name": "多视图测试 " + base.name,
+            "sources": {r: {"file": f"source_{r}.png", "role": r} for r in roles}}
+    (base / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+    return base
+
+
+def load_multi_truth() -> dict:
+    return json.loads((MULTI_VIEW_DIR / "truth.json").read_text(encoding="utf-8"))
+
+
+def multi_views(roles) -> dict:
+    return {r: MULTI_VIEW_DIR / f"{r}.png" for r in roles}
+
+
+def test_multi_view(r: TestRunner, tmp: Path) -> None:
+    truth = load_multi_truth()
+    truth_set = truth_voxel_set(truth)
+    tW, tH, tD = truth["size"]["w"], truth["size"]["h"], truth["size"]["d"]
+    palette = json.loads(Path(palette_mod.DEFAULT_PALETTE_PATH).read_text(encoding="utf-8"))
+    all_roles = ("front", "back", "left", "right", "top", "bottom")
+
+    def t_six() -> None:
+        built = model_build.build_model_multi_view(
+            multi_views(all_roles), palette, {"views_mode": "multi_view", "max_grid": 28})
+        m = built["model"]
+        r.check_eq(m["modeling"]["mode"], "multi_view", "多视图: modeling.mode = multi_view")
+        r.check_eq(m["modeling"]["views"], list(all_roles), "多视图: modeling.views 六角色")
+        r.check_eq(m["size"], {"w": tW, "h": tH, "d": tD},
+                   f"多视图: size = 真值 {tW}×{tH}×{tD}")
+        got = model_voxel_set(m)
+        score = iou(got, truth_set)
+        r.check(score >= 0.9, f"多视图: 六视图 IoU(truth) ≥ 0.9", f"IoU={score:.4f}")
+        checks = m["stats"].get("view_checks") or []
+        r.check_eq([c["role"] for c in checks], list(all_roles), "多视图: stats.view_checks 六角色")
+        r.check(all(c["diff_ratio"] == 0 for c in checks), "多视图: 六视图投影与输入完全一致",
+                str([(c["role"], c["diff_ratio"]) for c in checks]))
+        front = next(c for c in checks if c["role"] == "front")
+        r.check_eq(front["diff_ratio"], 0, "多视图: 正视投影严格一致（diff=0）")
+        r.check(all(c["color_match_ratio"] >= 0.95 for c in checks),
+                "多视图: 各视图颜色抽检一致率 ≥95%",
+                str([(c["role"], c["color_match_ratio"]) for c in checks]))
+        # 正视投影集合与真值一致
+        proj = {(x, z) for x, y, z in got}
+        truth_proj = {(x, z) for x, y, z in truth_set}
+        r.check_eq(proj, truth_proj, "多视图: 正视投影集合 = 真值")
+        # source.views 记录全部来源
+        r.check_eq(sorted((m["source"].get("views") or {}).keys()), sorted(all_roles),
+                   "多视图: source.views 六角色全记录")
+        # 确定性
+        b2 = model_build.build_model_multi_view(
+            multi_views(all_roles), palette, {"views_mode": "multi_view", "max_grid": 28})
+        r.check_eq(json.dumps(built["model"], sort_keys=True, ensure_ascii=False),
+                   json.dumps(b2["model"], sort_keys=True, ensure_ascii=False),
+                   "多视图: 确定性（两次输出一致）")
+
+    r.run("任意面多视图: 六视图重建", t_six)
+
+    def t_run_step1() -> None:
+        proj = make_multi_project(tmp / "mv_six")
+        out = model_build.run_step1(proj, {"views_mode": "multi_view", "max_grid": 28})
+        r.check(out.get("ok") is True, "多视图 run_step1: ok=true", str(out.get("error")))
+        m = json.loads((proj / "step1" / "model.json").read_text(encoding="utf-8"))
+        r.check_eq(m["modeling"]["mode"], "multi_view", "多视图 run_step1: modeling.mode")
+        r.check_eq(m["size"], {"w": tW, "h": tH, "d": tD}, "多视图 run_step1: size=真值")
+        r.check(iou(model_voxel_set(m), truth_set) >= 0.9, "多视图 run_step1: IoU ≥0.9")
+        r.check(bool(m["stats"].get("view_checks")), "多视图 run_step1: stats.view_checks 已落盘")
+        vox = parse_vox_independent((proj / "step1" / "model.vox").read_bytes())
+        r.check_eq(tuple(vox["size"]), (tW, tD, tH), "多视图 run_step1: .vox SIZE=(W,D,H)")
+        r.check((proj / "step1" / "front.png").is_file(), "多视图 run_step1: front.png 已生成")
+        # auto 模式：出现 back/left/bottom 或 ≥4 视图 → 自动走 multi_view
+        out_auto = model_build.run_step1(proj, {"views_mode": "auto", "max_grid": 28})
+        m_auto = json.loads((proj / "step1" / "model.json").read_text(encoding="utf-8"))
+        r.check(out_auto.get("ok") and m_auto["modeling"]["mode"] == "multi_view",
+                "多视图: views_mode=auto 且 ≥4 视图 → 自动 multi_view")
+        # 显式 three_view：仍走旧三视图路径（忽略 back/left/bottom）
+        out3 = model_build.run_step1(proj, {"views_mode": "three_view", "max_grid": 28})
+        m3 = json.loads((proj / "step1" / "model.json").read_text(encoding="utf-8"))
+        r.check(out3.get("ok") is True, "多视图: views_mode=three_view 仍可运行")
+        r.check_eq(m3["modeling"]["mode"], "three_view",
+                   "多视图: views_mode=three_view 走旧三视图路径（不切 multi）")
+        r.check(list(m3["modeling"]["views"]) == ["front", "right", "top"],
+                "多视图: three_view 模式只用 front/right/top",
+                str(m3["modeling"]["views"]))
+        r.check(any("已忽略非三视图角色" in w for w in (m3.get("warnings") or [])),
+                "多视图: three_view 模式忽略多余角色有 warning",
+                str(m3.get("warnings") or [])[:3])
+        # resolve_sources：meta.sources 六槽全部解析
+        src = model_build.resolve_sources(proj)
+        r.check_eq(sorted(src["files"].keys()), sorted(all_roles),
+                   "多视图: resolve_sources 解析 meta.sources 六角色")
+        r.check(all(src.get(r) is not None for r in all_roles),
+                "多视图: resolve_sources 返回六个 Path")
+        # settings：multi_view 不再被吞
+        r.check_eq(model_build.normalize_settings({"views_mode": "multi_view"})["views_mode"],
+                   "multi_view", "多视图: normalize_settings 接受 multi_view")
+        # run_step1 确定性：同项目同等设置两次 model.json 字节一致
+        model_build.run_step1(proj, {"views_mode": "multi_view", "max_grid": 28})
+        b1 = (proj / "step1" / "model.json").read_bytes()
+        model_build.run_step1(proj, {"views_mode": "multi_view", "max_grid": 28})
+        b2 = (proj / "step1" / "model.json").read_bytes()
+        r.check(b1 == b2, "多视图: run_step1 两次 model.json 字节一致（确定性）")
+        # 仅 1 张视图 + multi_view → 回退单图（run_step1 路径）
+        one = make_multi_project(tmp / "mv_one", roles=("front",))
+        out_one = model_build.run_step1(one, {"views_mode": "multi_view", "max_grid": 28})
+        m_one = json.loads((one / "step1" / "model.json").read_text(encoding="utf-8"))
+        r.check(out_one.get("ok") is True and m_one["modeling"]["mode"] == "single",
+                "多视图: 仅 1 张 → run_step1 回退单图",
+                str(out_one.get("error")))
+        r.check(any("回退单图" in w for w in (out_one.get("warnings") or [])),
+                "多视图: 仅 1 张回退有 warning")
+
+    r.run("任意面多视图: run_step1 落盘/auto/旧路径回归", t_run_step1)
+
+    def t_subsets() -> None:
+        cases = {
+            "front+right+left": ("front", "right", "left"),
+            "front+top+bottom": ("front", "top", "bottom"),
+            "front+left+top+bottom": ("front", "left", "top", "bottom"),
+        }
+        for label, roles in cases.items():
+            built = model_build.build_model_multi_view(
+                multi_views(roles), palette, {"views_mode": "multi_view", "max_grid": 28})
+            m = built["model"]
+            r.check_eq(m["modeling"]["mode"], "multi_view", f"多视图子集 {label}: mode")
+            r.check_eq(sorted(m["modeling"]["views"]), sorted(roles), f"多视图子集 {label}: views")
+            r.check(len(m["voxels"]) > 0, f"多视图子集 {label}: 有体素")
+            front = next((c for c in (m["stats"].get("view_checks") or [])
+                          if c["role"] == "front"), None)
+            if front is not None:
+                r.check_eq(front["diff_ratio"], 0,
+                           f"多视图子集 {label}: 正视投影严格一致")
+            r.check(iou(model_voxel_set(m), truth_set) > 0.3,
+                    f"多视图子集 {label}: IoU>0.3（>=2 视图可用）",
+                    f"IoU={iou(model_voxel_set(m), truth_set):.3f}")
+        # 仅 front：multi_view 模式回退单图
+        b1 = model_build.build_model_multi_view(
+            multi_views(("front",)), palette, {"views_mode": "multi_view", "max_grid": 28})
+        r.check_eq(b1["model"]["modeling"]["mode"], "single",
+                   "多视图: 仅 1 张视图 → 回退单图（mode=single）")
+        r.check(any("回退单图" in w for w in (b1["model"].get("warnings") or [])),
+                "多视图: 仅 1 张回退有 warning")
+
+    r.run("任意面多视图: 子集(≥2 视图)与单图回退", t_subsets)
+
+    def t_bad_images() -> None:
+        proj = make_multi_project(tmp / "mv_bad", roles=("front", "left"))
+        (proj / "source_left.png").write_text("not an image", encoding="utf-8")
+        out = model_build.run_step1(proj, {"views_mode": "multi_view", "max_grid": 28})
+        r.check(out.get("ok") is True, "多视图坏图: 一侧坏图不崩、用有效视图回退",
+                str(out.get("error")))
+        r.check(any("读取失败" in w for w in (out.get("warnings") or [])),
+                "多视图坏图: 坏图有 warning")
+        # 全部坏图 → 可预期失败，不抛异常
+        proj2 = tmp / "mv_bad_all"
+        if proj2.exists():
+            shutil.rmtree(proj2)
+        proj2.mkdir(parents=True)
+        (proj2 / "meta.json").write_text(json.dumps(
+            {"sources": {r: {"file": f"source_{r}.png"} for r in ("front", "left")}}),
+            encoding="utf-8")
+        (proj2 / "source_front.png").write_text("bad", encoding="utf-8")
+        (proj2 / "source_left.png").write_text("bad", encoding="utf-8")
+        out2 = model_build.run_step1(proj2, {"views_mode": "multi_view", "max_grid": 28})
+        r.check(out2.get("ok") is False and bool(out2.get("error")),
+                "多视图坏图: 全部坏图 → ok=false + error（不抛异常）", str(out2))
+
+    r.run("任意面多视图: 坏图不崩", t_bad_images)
+
+
 def test_resolve_sources(r: TestRunner, tmp: Path) -> None:
     def t() -> None:
         # 1) meta.sources 优先；缺失 top 文件给 warning
@@ -1161,6 +1342,10 @@ def main() -> int:
     test_three_view_flip(r, tmp)
     test_three_view_fallback(r, tmp)
     test_three_view_single_mode(r, tmp)
+    if MULTI_VIEW_DIR.is_dir():
+        test_multi_view(r, tmp)
+    else:
+        print(f"[SKIP] 多视图 fixture 不存在：{MULTI_VIEW_DIR}")
     test_single_regression(r, tmp, sample_snapshot)
     test_resolve_sources(r, tmp)
 

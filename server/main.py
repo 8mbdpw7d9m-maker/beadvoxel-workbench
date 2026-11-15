@@ -239,7 +239,7 @@ def validate_settings(partial: dict, current: dict) -> dict:
         out["pin_count"] = pc if pc == "auto" else int(pc)
     if partial.get("render_engine") in ("builtin", "blender"):
         out["render_engine"] = partial["render_engine"]
-    if partial.get("views_mode") in ("auto", "three_view", "single"):
+    if partial.get("views_mode") in ("auto", "three_view", "single", "multi_view"):
         out["views_mode"] = partial["views_mode"]
     if "right_flip" in partial:
         out["right_flip"] = bool(partial["right_flip"])
@@ -357,8 +357,14 @@ def _gate(meta: dict, n: int) -> str | None:
     pdir = PROJECTS_DIR / meta["id"]
     if n == 1:
         sources = meta.get("sources") or {}
+        mode = str((meta.get("settings") or {}).get("views_mode") or "auto")
         front = sources.get("front") or meta.get("source") or {}
-        if not front.get("file") or not (pdir / front["file"]).is_file():
+        front_ok = bool(front.get("file")) and (pdir / front["file"]).is_file()
+        if mode == "multi_view":
+            any_ok = any(bool(v.get("file")) and (pdir / v["file"]).is_file() for v in sources.values())
+            if not any_ok:
+                return "请先上传至少一张视图（任意传图模式最多 6 张）"
+        elif not front_ok:
             return "请先上传正面原图"
         if not (pdir / "palette.json").is_file():
             return "色号表未就绪：请先导入或等待默认 MARD 291 色号表生成"
@@ -679,17 +685,20 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- handlers ----
     def _handle_upload(self, meta: dict, pdir: Path) -> None:
-        """上传/替换/删除单个视图：role = front（默认）| right | top。
+        """上传/替换/删除单个视图：role = front/back/left/right/top/bottom（默认 front）。
 
-        正面原图必填；右视/俯视可选（三视图交集建模，见 CONTRACT §3.2a）。
-        文件命名 source_<role>.<ext>；meta.sources 登记；任何变更清空四步状态。
+        三视图模式：正面必填，右视/俯视可选（见 CONTRACT §3.2a）；
+        任意传图模式（multi_view）：最多 6 张，每个方向唯一（见 CONTRACT §3.2b）。
+        文件命名 source_<role>.<ext>；meta.sources 登记；任何变更清空步骤状态。
         """
         data = self._body_json()
         role = str(data.get("role") or "front").strip().lower()
-        if role not in ("front", "right", "top"):
-            return self._err("role 只支持 front / right / top")
+        _roles = ("front", "back", "left", "right", "top", "bottom")
+        if role not in _roles:
+            return self._err("role 只支持 front/back/left/right/top/bottom")
         pid = meta["id"]
-        label = {"front": "正面原图", "right": "右视图", "top": "俯视图"}[role]
+        label = {"front": "正面图", "back": "背面图", "left": "左视图",
+                 "right": "右视图", "top": "俯视图", "bottom": "仰视图"}[role]
         with _project_lock(pid):
             meta = load_meta(pid) or meta
             # 删除该角色
@@ -764,9 +773,13 @@ class Handler(BaseHTTPRequestHandler):
         log(f"upload {label} {target.name} {dims[0]}x{dims[1]} -> {pid}")
         resp = {"ok": True, "role": role, "source": entry,
                 "sources": meta.get("sources") or {}, "project": meta}
-        views = [k for k in ("front", "right", "top") if (meta.get("sources") or {}).get(k)]
+        views = [k for k in ("front", "back", "left", "right", "top", "bottom")
+                 if (meta.get("sources") or {}).get(k)]
         resp["views"] = views
-        resp["mode_hint"] = "three_view" if len(views) >= 2 else "single"
+        if len(views) >= 4 or any(k in ("back", "left", "bottom") for k in views):
+            resp["mode_hint"] = "multi_view"
+        else:
+            resp["mode_hint"] = "three_view" if len(views) >= 2 else "single"
         return self._send_json(resp)
 
     def _serve_artifact(self, pid: str, relpath: str, download: bool = False) -> None:

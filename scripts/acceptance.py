@@ -84,6 +84,7 @@ def main() -> int:
     ap.add_argument("--depth", type=int, default=4)
     ap.add_argument("--keep", action="store_true", help="保留验收项目（默认保留，便于查看产物）")
     ap.add_argument("--three-view", action="store_true", help="额外跑三视图交集建模验收（docs/fixtures/three-view）")
+    ap.add_argument("--multi-view", action="store_true", help="额外跑任意传图 6 视图重建验收（docs/fixtures/multi-view）")
     args = ap.parse_args()
     API = f"http://127.0.0.1:{args.port}"
 
@@ -565,6 +566,46 @@ def main() -> int:
             st, raw42 = req("GET", f"/api/project/{pid2}/artifact/step5/final-sheet.pdf", raw=True)
             check("三视图总图 PDF 单页", st == 200 and pdf_pages(raw42) == 1, f"pages={pdf_pages(raw42) if st==200 else st}")
             print(f"   三视图项目：{pid2}（深度 {size2.get('d')} 层 vs 单图默认 4 层）")
+
+    # ---- 可选：任意传图（6 视图）多视图重建验收 ----
+    if args.multi_view:
+        print("\n  ... 任意传图验收（6 视图视觉外壳）")
+        mv_dir = ROOT / "docs" / "fixtures" / "multi-view"
+        truth_mv = json.loads((mv_dir / "truth.json").read_text(encoding="utf-8"))
+        roles = ("front", "back", "left", "right", "top", "bottom")
+        check("多视图 fixture 六张齐全", all((mv_dir / f"{r}.png").is_file() for r in roles))
+        st, c3 = req("POST", "/api/projects", {"name": "验收-任意传图-" + time.strftime("%H%M%S")})
+        pid3 = (c3.get("project") or {}).get("id")
+        check("多视图项目创建", bool(pid3), str(c3)[:200])
+        if pid3:
+            for role in roles:
+                b64v = base64.b64encode((mv_dir / f"{role}.png").read_bytes()).decode()
+                st, up3 = req("POST", f"/api/project/{pid3}/upload",
+                              {"filename": f"{role}.png", "data_base64": b64v, "role": role}, timeout=120)
+                check(f"多视图上传 {role}", st == 200 and up3.get("ok") is True, str(up3)[:160])
+            st, s3 = req("POST", f"/api/project/{pid3}/settings",
+                         {"settings": {"views_mode": "multi_view", "max_grid": 28}})
+            check("多视图参数设置", st == 200 and s3.get("ok") is True, str(s3)[:160])
+            st, run3 = req("POST", f"/api/project/{pid3}/run-all", {}, timeout=900)
+            check("多视图 run-all 成功", st == 200 and run3.get("ok") is True, str(run3)[:300])
+            st, md3 = req("GET", f"/api/project/{pid3}/model")
+            model3 = (md3 or {}).get("model") or {}
+            modeling3 = model3.get("modeling") or {}
+            size3 = model3.get("size") or {}
+            check("多视图建模模式 = multi_view", modeling3.get("mode") == "multi_view", str(modeling3))
+            used = set(modeling3.get("views") or [])
+            check("多视图用到全部六个方向", used >= set(roles), str(sorted(used)))
+            tsize = truth_mv["size"]
+            check("多视图尺寸 = fixture 尺寸", (size3.get("w"), size3.get("h"), size3.get("d")) ==
+                  (tsize["w"], tsize["h"], tsize["d"]), f"{size3} vs {tsize}")
+            rec3 = {(x, y, z) for x, y, z, pv in (model3.get("voxels") or [])}
+            tru3 = {(x, y, z) for x, y, z, pv in truth_mv["voxels"]}
+            iou3 = len(rec3 & tru3) / max(1, len(rec3 | tru3))
+            check("多视图重建 IoU >= 0.90", iou3 >= 0.90, f"IoU={iou3:.4f} rec={len(rec3)} truth={len(tru3)}")
+            st, raw53 = req("GET", f"/api/project/{pid3}/artifact/step5/final-sheet.pdf", raw=True)
+            check("多视图总图 PDF 单页", st == 200 and pdf_pages(raw53) == 1,
+                  f"pages={pdf_pages(raw53) if st == 200 else st}")
+            print(f"   多视图项目：{pid3}（{len(rec3)} 体素 / IoU {iou3:.3f}）")
 
     print(f"\n== 结果：{CHECKS - len(FAILS)}/{CHECKS} 通过，用时 {time.time() - t0:.1f}s（四步 {dur:.1f}s） ==")
     print(f"   项目：{pid}  （产物目录 data/projects/{pid}/）")

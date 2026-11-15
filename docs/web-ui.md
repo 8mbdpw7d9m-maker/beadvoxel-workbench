@@ -30,16 +30,18 @@ three.js 位于 `web/vendor/`（Lead 提供），`index.html` 用 importmap 映�
 - **顶栏**：品牌「BeadVoxel · 立体拼豆工作台」、项目下拉 + 新建 + **删除当前项目**（二次确认，运行/上传中禁用）、上传原图、色号表（含色数徽标）、
   Vengi / Blender 连接器徽标（绿=已安装、灰=未安装/降级、悬停显示路径/版本/原因）、下载菜单、运行全部。
 - **左侧栏**（flex：上方滚动区 + 底部固定「全流程」footer）：
-  - 原图卡片（**同栏三列紧凑布局**）：**正面原图（必填）/ 右视图（可选）/ 俯视图（可选）** 三个槽位同一行并排；
+  - 原图卡片顶部有**上传模式切换**：`三视图模式` / `任意传图模式（≤6张）`（写 `settings.views_mode = three_view|multi_view`；切换保留已传图并提示重跑步骤1）。
+  - **三视图模式**（**同栏三列紧凑布局**）：**正面原图（必填）/ 右视图（可选）/ 俯视图（可选）** 三个槽位同一行并排；
     每槽支持拖拽 + 点选、缩略图、文件名/尺寸、替换/删除；空槽显示方向提示与建议尺寸
     （右视「左=前脸 · 右=后脑」、俯视「上=后脑 · 下=前脸」，并提示与正面同高/同宽）；
     顶部模式提示：只有正面 →「单图模式：浮雕立体」，有右/俯视 →「三视图模式：交集体素，更立体」；
     步骤1 完成后显示 `model.modeling` 的实际模式与使用视图；整块约 220–260px，窄宽（≤760/≤520px）自动折成 2/1 列；
+  - **任意传图模式**：最多 6 张、方向唯一（正面/背面/左视/右视/俯视/仰视）；每张卡片有方向下拉（改方向=后端重新上传+删除旧 role，占用方向禁用）、缩略图/文件名/尺寸、替换/删除；不足 6 张时显示「添加一张」卡片（先选方向再点上传，默认未占用方向）；步骤1 门禁 ≥1 张可运行（≥2 张多视图重建、1 张提示单图浮雕）；
   - 五步导航：① 原图→3D ② 拆件/爆炸 ③ 拼接顺序图 ④ 零件排版图 ⑤ 标准拼豆总图；
     状态徽标（未运行 / 运行中 / 成功 / 失败+错误）、运行本步 / 预览、前置未完成时禁用并提示；
   - 步骤参数面板：按当前步骤显示参数（写回 `POST /settings`，防抖保存）；步骤1 额外提供
     「建模依据」`views_mode`（auto/三视图/单图）与「右视图翻转」`right_flip`、「俯视图翻转」`top_flip`；
-  - 底部**固定「全流程」footer**：不随上方滚动；含运行全部 5 步按钮、进度条、运行状态与日志（日志自身 max-height 120px 内部滚动）；
+  - 底部**固定「全流程」footer**：不随上方滚动；含运行全部 5 步按钮、进度条、运行状态与日志（日志默认折叠保持紧凑，点「日志」或运行开始时展开，展开后 max-height 120px 内部滚动）；
     上方「原图卡 + 五步导航 + 步骤参数」在 `.sidebar-scroll` 内独立滚动，窗口高度变化时 footer 始终可见。
 - **主区**：
   - 步骤1：three.js 体素 3D（OrbitControls 旋转/缩放/平移、整数格方块、无平滑、地面格网、坐标轴），
@@ -65,7 +67,7 @@ three.js 位于 `web/vendor/`（Lead 提供），`index.html` 用 importmap 映�
 1. 启动：`GET /api/health`、`/api/capabilities`、`/api/palettes/mard291`、`/api/projects`；
    默认项目优先级：URL `?project=` > localStorage 上次项目 > 第一个有原图的项目 > 列表第一个。
 2. 打开项目：`GET /api/project/<id>` → 写 `settings`、渲染五步状态 → 选第一个未完成步骤（全部完成时选步骤 1）。
-3. 上传：FileReader → base64 → `POST /upload`，body 带 `role: front|right|top`（默认 front；
+3. 上传：FileReader → base64 → `POST /upload`，body 带 `role: front|back|left|right|top|bottom`（默认 front；
    无项目时先 `POST /projects` 自动建项目）；删除视图用 `POST /upload {remove:true, role}`。
    响应 `{source, sources, views, mode_hint, project}`；任何上传/删除服务端都会清空五步状态，
    前端刷新 meta、提示「请重新运行步骤 1–5」，并清掉缓存的 model/parts/图片。
@@ -81,7 +83,8 @@ three.js 位于 `web/vendor/`（Lead 提供），`index.html` 用 importmap 映�
 ## 4. 步骤状态与门禁
 
 - 状态：`idle | running | done | error`（来自 `meta.steps[n].status`，5 步）；`error` 显示 `error` 文案，可重试。
-- 门禁：step1 需已上传**正面原图**（右/俯视可选）；step2←step1；step3←step2；step4←step3；step5←step4。不满足时按钮
+- 门禁：step1 在**三视图模式**需已上传正面原图（右/俯视可选），在**任意传图（multi_view）模式**至少 1 张任意方向即可；
+- `auto` 模式 UI 兼容：出现背面/左视/仰视或 ≥4 视图时，上传区自动切到任意传图布局并提示「多视图重建」（与后端 auto 行为一致），显式 three_view 不触发；step2←step1；step3←step2；step4←step3；step5←step4。不满足时按钮
   禁用并提示缺哪一步（服务端返回同类错误时也会展示）。
 - 上游重跑后，下游已完成步骤会标记「产物可能过时，建议重跑」；应用新色号表后所有已完成步骤同理。
 - 不伪造数据：所有数字来自 model/parts/layout/legend/meta；空态、加载中、错误态分别展示，不显示占位统计。
@@ -90,12 +93,16 @@ three.js 位于 `web/vendor/`（Lead 提供），`index.html` 用 importmap 映�
 
 - 数据坐标 `(x,y,z)`：x 右、y 前→后（深度）、z 上；渲染坐标 `(x, z, y)`（three 的 Y 轴向上），
   正视 = 从渲染 -Z 方向看。格心 = 整数 + 0.5，体素为 1×1×1 BoxGeometry，`flatShading`，无平滑/倒角。
-- 三视图来源：`meta.sources = {front,right,top}`，旧项目只有 `meta.source` 时按 front 兼容；
-  实际建模模式从 `model.modeling = {mode:"single|three_view", views:[...], grid:{w,h,d}}` 读取，
+- 上传来源：`meta.sources` 六槽 `{front,back,left,right,top,bottom}`（旧项目只有 `meta.source` 时按 front 兼容）；
+  实际建模模式从 `model.modeling = {mode:"single|three_view|multi_view", views:[...], grid:{w,h,d}}` 读取，
   在左侧原图卡片与步骤1 统计栏显示。原图卡片用状态机渲染：`loading`（正在读取模型信息）→
   `actual`（实际模式）；只有「模型已加载但确实没有 modeling 字段」才显示「旧版产物未标注」，
   `loadModelData()` 成功后会重绘原图卡片（避免先渲染时误报旧版）。三视图模式下会在参数面板提示
   「深度由右视图/俯视图决定；「深度层数」与「浮雕强度」仅用于单图浮雕模式」。
+  任意传图模式显示「多视图重建（multi_view）· 视图 正面+左视+俯视（3/6 面）」及缺失维度按视图比例推断的 warning；
+  步骤1 统计栏可选展示 `model.stats.view_checks`（各视图投影片差/颜色匹配率，原始值直出；未参与校验的已上传视图标「未使用」）；
+  三视图路径若只传右视（无左视）、后端做镜像推定时，展示「推定视图：左视←右视」徽标（`model.modeling.inferred_views`；
+  multi_view 不做推定，不显示）。
 - 方向提示（与 CONTRACT §3.2a 一致）：正面 左→右 = -X→+X；右视 左=前脸·右=后脑；
   俯视 上=后脑·下=前脸；方向相反时用 `right_flip`/`top_flip` 兜底（仅步骤1 生效，需重跑）。
 - 步骤2 拆件 v2（CONTRACT §3.5a）：`parts[].kind`（panel/tie/clip/edge/key）与中文标签在 `core.js`
@@ -126,7 +133,7 @@ node --check web/js/viewer3d.js
 node scripts/test_web.mjs
 ```
 
-`scripts/test_web.mjs` 覆盖 68 项：
+`scripts/test_web.mjs` 覆盖 73 项：
 - 静态资源/页面结构：`GET /`、关键 DOM id（含三视图三槽与方向提示）、importmap 指向本地 vendor、无外部 CDN、JS 语法；
 - `core.js` 纯逻辑：门禁（正面原图必填）、三视图来源归一化 `projectSources`、`sourceModeHint`
   （none/single/three_view/强制三视图缺失）、`modelingInfo`、色号表解析、体素→渲染坐标、
@@ -138,6 +145,10 @@ node scripts/test_web.mjs
   `dir_vec` 单位轴向校验，异常时前端提示「方向向量异常」）、
   阶段图与 sequence PNG/PDF 产物、artifacts 键归一化（后端 `json`/`sequence` 均可）、
   下载菜单含 sequence JSON/PDF/PNG；
+- 任意传图：`SOURCE_ROLES` 六方向标签、`uploadModeOf`、`projectSources` 六槽、`sourceModeHint`
+  0/1/≥2 张、`stepGate/runAllGate` multi_view 允许无正面（三视图模式仍要求正面）、`modelingInfo` multi_view；
+  mock 流程：设 multi_view → 只传 left 可跑 → 加 top → step1 `modeling.mode=multi_view/views=[left,top]`
+  → 六方向 role 上传互不覆盖 → 切回三视图删正面后门禁拒绝；
 - **iframe 面板铺满**：静态断言 `html/body → #app(100dvh,min-height:100%) → #workspace(flex:1,min-height:0)`
   高度链，以及 `lib/client.js` 用 ResizeObserver 量父容器 + iframe 100% 宽高；
 - 步骤2 v2：mock 输出混合 plane（XY/YZ/YROD）+ 五种 kind + 三维 offset + decomp + interlocks，
@@ -198,7 +209,8 @@ node scripts/test_web.mjs
 - `POST /upload`：`role` 默认 front；`remove:true` 删除；响应需含 `source/sources/project`，
   `views`、`mode_hint` 前端会直接用于模式提示（缺失时按 `sources` 自行推导）；上传/删除后清空五步状态。
 - `DELETE /api/project/<id>`：删除项目目录与全部产物，返回 `{ok:true}`；前端删除后刷新列表/空态。
-- `meta.sources = {front,right,top}`；`meta.source` 保持兼容（=front）；预览直接用
+- `meta.sources` 六槽 `{front,back,left,right,top,bottom}`；上传 role 支持六方向；`settings.views_mode` 支持 `multi_view`；
+  步骤1 multi_view 输出 `model.modeling={mode:"multi_view",views:[已用角色],grid:{w,h,d}}`。`meta.source` 保持兼容（=front）；预览直接用
   `meta.sources.<role>.file` 拼 `/artifact/...`。
 - `settings.views_mode/right_flip/top_flip` 通过 `POST /settings` 合并；前端参数面板已接入。
 - `model.modeling = {mode, views, grid}` 由 step1 输出；前端读取并在步骤1 统计栏/原图卡片展示。

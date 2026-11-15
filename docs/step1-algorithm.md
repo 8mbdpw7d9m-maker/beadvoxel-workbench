@@ -72,7 +72,7 @@ def resolve_sources(project_dir: Path) -> dict:
 
 ## 2. 总体流程
 
-**模式选择**（`settings.views_mode`）：`auto` = 有右视/俯视就走三视图交集，否则单图浮雕；
+**模式选择**（`settings.views_mode`）：`auto` = 出现 back/left/bottom 或 ≥4 视图时走多视图视觉外壳，否则有右视/俯视走三视图交集，再否则单图浮雕；`multi_view` 强制任意面多视图；
 `single` = 强制单图（忽略侧/俯视图）；`three_view` = 要求三视图（缺侧/俯视图时警告并回退单图）。
 
 单图浮雕（只有正面图 / `views_mode=single`）：
@@ -304,6 +304,76 @@ occupied(x, y, z) = F(x, z) AND (R(y, z) if right else True) AND (T(x, y) if top
              "views": ["front", "right", "top"],   // 实际参与建模的视图
              "grid": {"w": 24, "h": 30, "d": 10}}  // 实际网格（= model.size）
 ```
+
+## 5B. 任意面多视图视觉外壳（CONTRACT §3.2b，task-17）
+
+除固定三视图外，允许上传**任意面照片（最多 6 张：front/back/left/right/top/bottom）**，
+一起推断立体形状。上传模式由 `settings.views_mode` 区分：`three_view`（旧三视图，固定
+front/right/top）/ `multi_view`（任意面，≤6 张）；`auto` 时若出现 back/left/bottom 或
+视图数 ≥4 自动走 multi_view，否则维持旧三视图/单图逻辑。三视图旧路径**完全不变**。
+
+### 5B.1 投影约定（正交/近正交假设，与三视图一致）
+
+| 角色 | 投影约定 |
+|---|---|
+| front | 行 = H-1-z（上=头顶），列 = x |
+| back | 行 = H-1-z，列 ↔ x = W-1-col（背面镜像） |
+| right | 行 = H-1-z，列 ↔ y = col（左=前脸） |
+| left | 行 = H-1-z，列 ↔ y = D-1-col（左=后脑） |
+| top | 行 ↔ y = D-1-row（上=后脑），列 = x |
+| bottom | 行 ↔ y = row（上=前脸），列 = x |
+
+### 5B.2 尺寸推断与格网
+
+- W 取 front/back 宽度（像素中位），否则 top/bottom 宽度；
+- H 取 front/back 高度，否则 left/right 高度；
+- D 取 left/right 宽度，否则 top/bottom 高度；
+- 缺失维度按已有比例推定（W↔D、H=已知最大边 1:1、D=最大边×0.5）并写 warning；
+- 统一 scale = max_grid / max(W_px, H_px, D_px)，各维取整到整数格；`D ≤ 48` 防异常比例。
+- 每张视图按角色目标格网 (cols,rows) 做面积加权降采样（occupancy_threshold=0.5）。
+
+### 5B.3 占用与颜色
+
+1. **占用 = 各可用视图轮廓约束的交集**（正交视觉外壳）：每条视线上的体素必须同时满足所有
+   相关视图轮廓；交集为空或占用率（占包围盒体积）<30% → 回退单图浮雕 + warning。
+2. **颜色**：每个外表面取对应视图颜色（六面各取最外层）；一个体素被多个视图看到时按
+   front→back→left→right→top→bottom 优先级取首个可见色；内部隐藏层用 BFS 最近可见色
+   （等价“最近主色”）。每张视图颜色仍走项目色号表量化（`max_colors/merge_delta` 同旧逻辑，
+   合并色按色号 code → hex → 最近 RGB 兜底映射回项目色号表）。
+3. 色表按实际颗数重排、`.vox`/`front.png`/`stats` 落盘逻辑与旧路径一致。
+
+### 5B.4 校验与字段
+
+- `model.modeling = {"mode":"multi_view","views":[六角色...],"grid":{w,h,d}}`；
+  `model.source.views` 记录全部上传来源；`model.stats` 原有字段不变，**新增**
+  `stats.view_checks`：每个视图 `{role, mask_cells, projected_cells, missing, extra,
+  diff_ratio, color_cells, color_bad, color_match_ratio}`；
+- 校验口径：正视投影与输入掩码严格一致（diff=0）；其它视图格差 ≤8% 写 warning；
+  颜色抽检一致率 <95% 写 warning；所有统计由 `model.json` 可重算。
+- 回退：可用视图 <2、交集为空、占用率 <30% → 自动回退单图浮雕
+  （`modeling.mode="single"`，warnings 说明原因，`info.fallback_from_multi_view` 记录）。
+
+### 5B.5 实测（`docs/fixtures/multi-view`，MARD 291，max_grid=28）
+
+| 场景 | 结果 |
+|---|---|
+| 六视图 | size=22×28×9、**IoU(truth)=1.0**（2532/2532）、mode=multi_view、views 六角色、六视图投影 diff=0、颜色抽检 100% |
+| front+right+left | mode=multi_view、正视严格一致、IoU≈0.93（缺视图处拉伸近似） |
+| front+top+bottom | mode=multi_view、正视严格一致、IoU≈0.93 |
+| front+left+top+bottom | IoU=1.0 |
+| 仅 1 张（front） | 回退单图浮雕（warning「至少 2 张才能推断立体形状」） |
+| 坏图 / 全坏图 | 坏图被忽略并 warning（有有效图则继续）；全部坏图 → ok=false 可读错误，不抛异常 |
+
+### 5B.6 限制（如实记录）
+
+1. 正交/近正交假设：真实照片有透视、镜头畸变、拍摄距离不一致时轮廓会偏移 → 交集变薄或回退；
+   建议同相机/同距离/正对拍摄，或提供 `right_flip/top_flip` 类方向开关。
+2. 需要同一对象、单色/可去除背景；各视图画布应同尺度（尺度偏差 >15% warning）。
+3. 隐藏内部颜色不可见，仅按最近可见色填充（不影响外形与外观投影）。
+4. 子集（<6 视图）是欠约束的：缺失方向的轮廓按交集拉伸近似，IoU 会低于六视图。
+5. 任意面模式下 `settings.depth/relief/mode` 不参与几何（与三视图同理），深度来自视图比例。
+
+---
 
 ## 6. `model.json` 字段（CONTRACT §3.4）
 

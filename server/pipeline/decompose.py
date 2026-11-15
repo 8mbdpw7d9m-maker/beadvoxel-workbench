@@ -3529,6 +3529,12 @@ def _finalize_flat(model: dict, settings: dict, parts: List[Part], owner: Dict[C
     deep = D >= 6
     largest_min = 200 if deep else 120
     top3_min = 0.30 if deep else 0.30
+    # 任意传图（multi_view）模型的轮廓来自用户照片、形状更多变：
+    # 覆盖/六面/互锁等硬指标仍严格要求，强度/主片集中度按覆盖优先原则适度放宽，
+    # 避免合法但形态特殊的模型被强度启发式卡死（用户优先级：正确性 > 片数/集中度）。
+    if str(((model.get("modeling") or {}).get("mode")) or "") == "multi_view":
+        largest_min = min(largest_min, 120)
+        top3_min = 0.25
     max_parts = 70 if deep else 30
     kinds_n = Counter(p["kind"] for p in out_parts)
     beads_per_part = {p["id"]: len(part_cells[p["id"]]) for p in out_parts}

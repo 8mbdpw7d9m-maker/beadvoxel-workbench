@@ -13,16 +13,34 @@
  * 于是「正视」= 从渲染 -Z 方向看。
  */
 
-/** 三视图上传槽位：方向约定见 CONTRACT.md §3.2a。 */
+/** 上传视图角色：三视图用 front/right/top；任意传图模式用六方向（CONTRACT §3.2b）。 */
 export const SOURCE_ROLES = [
   {
     role: 'front',
     label: '正面原图',
     short: '正面',
-    required: true,
+    required: false,
     orientation: '左→右 = -X→+X · 上→下 = +Z→-Z',
-    tip: '必填：决定 W×H 与正面颜色',
+    tip: '决定 W×H 与正面颜色',
     suggestion: 'width',
+  },
+  {
+    role: 'back',
+    label: '背面原图',
+    short: '背面',
+    required: false,
+    orientation: '左→右 = +X→-X（镜像） · 上→下 = +Z→-Z',
+    tip: '决定背面颜色，纵深取 y 最大',
+    suggestion: 'width',
+  },
+  {
+    role: 'left',
+    label: '左视图',
+    short: '左视',
+    required: false,
+    orientation: '左 = 后脑 · 右 = 前脸 · 上→下 = +Z→-Z',
+    tip: '决定深度 D（左=后脑）',
+    suggestion: 'height',
   },
   {
     role: 'right',
@@ -30,7 +48,7 @@ export const SOURCE_ROLES = [
     short: '右视',
     required: false,
     orientation: '左 = 前脸 · 右 = 后脑 · 上→下 = +Z→-Z',
-    tip: '可选：决定深度 D（建议与正面同高）',
+    tip: '决定深度 D（右=后脑）',
     suggestion: 'height',
   },
   {
@@ -39,10 +57,34 @@ export const SOURCE_ROLES = [
     short: '俯视',
     required: false,
     orientation: '上 = 后脑 · 下 = 前脸 · 左→右 = -X→+X',
-    tip: '可选：决定深度 D（建议与正面同宽）',
+    tip: '决定深度 D（上=后脑）',
+    suggestion: 'width',
+  },
+  {
+    role: 'bottom',
+    label: '仰视图',
+    short: '仰视',
+    required: false,
+    orientation: '上 = 前脸 · 下 = 后脑 · 左→右 = -X→+X',
+    tip: '决定深度 D（上=前脸）',
     suggestion: 'width',
   },
 ];
+
+/** 三视图模式/任意传图模式的角色集合与顺序。 */
+export const THREE_VIEW_ROLES = ['front', 'right', 'top'];
+export const MULTI_VIEW_ROLES = ['front', 'back', 'left', 'right', 'top', 'bottom'];
+export const MULTI_VIEW_MAX = 6;
+
+export function sourceRoleLabel(role) {
+  const meta = SOURCE_ROLES.find((item) => item.role === role);
+  return meta ? meta.short : role || '—';
+}
+
+/** 当前上传模式：multi_view（任意传图）或 three_view（三视图，含 auto/single）。 */
+export function uploadModeOf(settings) {
+  return settings && settings.views_mode === 'multi_view' ? 'multi_view' : 'three_view';
+}
 
 export const SOURCE_ROLE_MAP = Object.fromEntries(SOURCE_ROLES.map((r) => [r.role, r]));
 
@@ -409,7 +451,7 @@ export function projectSources(meta) {
   const out = {};
   if (!meta) return out;
   const sources = meta.sources && typeof meta.sources === 'object' ? meta.sources : {};
-  for (const role of ['front', 'right', 'top']) {
+  for (const role of MULTI_VIEW_ROLES) {
     const entry = sources[role];
     if (entry && entry.file) out[role] = entry;
   }
@@ -422,19 +464,41 @@ export function projectSources(meta) {
  * 实际以 model.modeling 为准）。
  * intended: 'none' | 'single' | 'three_view' | 'three_view_missing'（强制三视图但缺右/俯视）
  */
+/** auto 模式下后端会自动切多视图的条件：出现 back/left/bottom 或 ≥4 个视图。 */
+export function autoMultiView(sources) {
+  const views = MULTI_VIEW_ROLES.filter((role) => sources && sources[role]);
+  return views.some((role) => role === 'back' || role === 'left' || role === 'bottom') || views.length >= 4;
+}
+
 export function sourceModeHint(meta, settings) {
   const sources = projectSources(meta);
-  const views = ['front', 'right', 'top'].filter((role) => Boolean(sources[role]));
+  const views = MULTI_VIEW_ROLES.filter((role) => Boolean(sources[role]));
   const hasFront = views.includes('front');
   const hasSide = views.includes('right') || views.includes('top');
   const viewsMode = settings && typeof settings.views_mode === 'string' ? settings.views_mode : 'auto';
+  const uploadMode = uploadModeOf(settings);
   let intended = 'none';
-  if (hasFront) {
-    if (viewsMode === 'single') intended = 'single';
-    else if (viewsMode === 'three_view') intended = hasSide ? 'three_view' : 'three_view_missing';
-    else intended = hasSide ? 'three_view' : 'single';
+  if (uploadMode === 'multi_view') {
+    // 任意传图：至少 1 张可运行；≥2 张走多视图重建
+    if (views.length === 0) intended = 'none';
+    else if (views.length >= 2) intended = 'multi_view';
+    else intended = 'multi_view_single';
+  } else if (views.length > 0) {
+    if (viewsMode === 'single') intended = hasFront ? 'single' : 'none';
+    else if (viewsMode === 'three_view') intended = hasFront ? (hasSide ? 'three_view' : 'three_view_missing') : 'none';
+    else if (autoMultiView(sources)) intended = 'multi_view';
+    else intended = hasFront ? (hasSide ? 'three_view' : 'single') : 'none';
   }
-  return { sources, views, intended, hasFront, hasSide, viewsMode };
+  return {
+    sources,
+    views,
+    viewCount: views.length,
+    intended,
+    hasFront,
+    hasSide,
+    viewsMode,
+    uploadMode,
+  };
 }
 
 /**
@@ -458,19 +522,31 @@ export function modelingDisplayState({ model, modelLoad, step1Done }) {
   return { kind: 'unloaded', info: null };
 }
 
+/** 推定视图（inferred_views）中文标签；未来新增取值时在此扩展。 */
+export const INFERRED_VIEW_LABELS = {
+  left_from_right: '左视←右视',
+};
+
+export function inferredViewLabel(value) {
+  return INFERRED_VIEW_LABELS[value] || String(value || '');
+}
+
 /** 归一化 model.modeling（旧产物可能没有该字段，返回 null）。 */
 export function modelingInfo(model) {
   const raw = model && model.modeling;
   if (!raw || typeof raw !== 'object') return null;
-  const mode = raw.mode === 'three_view' ? 'three_view' : raw.mode === 'single' ? 'single' : null;
+  const mode =
+    raw.mode === 'three_view' || raw.mode === 'multi_view' || raw.mode === 'single' ? raw.mode : null;
   if (!mode) return null;
-  const validViews = Array.isArray(raw.views)
-    ? raw.views.filter((v) => v === 'front' || v === 'right' || v === 'top')
-    : [];
+  const validViews = Array.isArray(raw.views) ? raw.views.filter((v) => MULTI_VIEW_ROLES.includes(v)) : [];
   const grid = raw.grid && typeof raw.grid === 'object' ? raw.grid : null;
+  const inferredViews = Array.isArray(raw.inferred_views)
+    ? raw.inferred_views.filter((value) => typeof value === 'string' && value)
+    : [];
   return {
     mode,
     views: validViews,
+    inferredViews,
     grid: grid
       ? {
           w: Number.isFinite(Number(grid.w)) ? Number(grid.w) : null,
@@ -489,7 +565,14 @@ export function stepGate(meta, n) {
   if (!meta) return { ok: false, reason: '尚未创建项目，请先上传原图', missingStep: null };
   const prereq = PREREQ[n];
   if (prereq == null) {
-    if (!projectSources(meta).front) {
+    const sources = projectSources(meta);
+    if (meta.settings && meta.settings.views_mode === 'multi_view') {
+      if (Object.keys(sources).length === 0) {
+        return { ok: false, reason: '请先上传至少 1 张原图（任意方向）', missingStep: null };
+      }
+      return { ok: true, reason: '', missingStep: null };
+    }
+    if (!sources.front) {
       return { ok: false, reason: '请先上传正面原图', missingStep: null };
     }
     return { ok: true, reason: '', missingStep: null };
@@ -507,8 +590,15 @@ export function stepGate(meta, n) {
 }
 
 export function runAllGate(meta) {
-  if (!meta) return { ok: false, reason: '尚未创建项目，请先上传正面原图', missingStep: null };
-  if (!projectSources(meta).front) return { ok: false, reason: '请先上传正面原图', missingStep: null };
+  if (!meta) return { ok: false, reason: '尚未创建项目，请先上传原图', missingStep: null };
+  const sources = projectSources(meta);
+  if (meta.settings && meta.settings.views_mode === 'multi_view') {
+    if (Object.keys(sources).length === 0) {
+      return { ok: false, reason: '请先上传至少 1 张原图（任意方向）', missingStep: null };
+    }
+    return { ok: true, reason: '', missingStep: null };
+  }
+  if (!sources.front) return { ok: false, reason: '请先上传正面原图', missingStep: null };
   return { ok: true, reason: '', missingStep: null };
 }
 

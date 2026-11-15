@@ -114,23 +114,27 @@
         <div id="sidebar-scroll" class="sidebar-scroll">
         <section id="source-card" class="card source-card">
           <div class="card-head">
-            <span class="card-title">原图 · 三视图</span>
+            <span class="card-title">原图 · 上传</span>
             <span id="source-badge" class="tag">未上传</span>
+          </div>
+          <div id="source-mode-switch" class="segmented mode-switch" role="group" aria-label="上传模式">
+            <button class="seg" type="button" data-upload-mode="three_view">三视图模式</button>
+            <button class="seg" type="button" data-upload-mode="multi_view">任意传图模式（≤6张）</button>
           </div>
           <div id="source-mode-hint" class="source-mode-hint" data-mode="none">
             <svg class="icon"><use href="#i-cube"></use></svg>
-            <span id="source-mode-text">请上传正面原图（必填）；右视/俯视为可选，补充后模型更立体。</span>
+            <span id="source-mode-text">三视图模式：正面（必填）+ 右视/俯视（可选），交集体素更立体。</span>
           </div>
           <div id="source-slots" class="source-slots">
-            <div class="source-slot" data-role="front" data-filled="false" tabindex="0" role="button" aria-label="上传正面原图（必填）">
+            <div class="source-slot" data-role="front" data-filled="false" tabindex="0" role="button" aria-label="上传正面原图（必填）" title="上传正面图（必填）· 画面左=角色右">
               <div class="slot-head">
-                <span class="slot-name">正面原图</span>
+                <span class="slot-name">正面图</span>
                 <span class="slot-req">必填</span>
               </div>
               <div class="slot-empty">
                 <svg class="icon"><use href="#i-image"></use></svg>
                 <p>点击上传</p>
-                <span class="slot-orient">左→右 = -X→+X</span>
+                <span class="slot-orient" hidden>左→右 = -X→+X</span>
               </div>
               <div class="slot-preview" hidden>
                 <img class="slot-thumb" id="slot-thumb-front" alt="正面原图缩略图">
@@ -148,7 +152,7 @@
                 </div>
               </div>
             </div>
-            <div class="source-slot" data-role="right" data-filled="false" tabindex="0" role="button" aria-label="上传右视图（可选）">
+            <div class="source-slot" data-role="right" data-filled="false" tabindex="0" role="button" aria-label="上传右视图（可选）" title="上传右视图（可选）· 画面左=前脸、右=后脑">
               <div class="slot-head">
                 <span class="slot-name">右视图</span>
                 <span class="slot-opt">可选</span>
@@ -156,7 +160,7 @@
               <div class="slot-empty">
                 <svg class="icon"><use href="#i-image"></use></svg>
                 <p>点击上传</p>
-                <span class="slot-orient">左=前脸 · 右=后脑</span>
+                <span class="slot-orient" hidden>左=前脸 · 右=后脑</span>
                 <span class="slot-suggest" id="slot-suggest-right"></span>
               </div>
               <div class="slot-preview" hidden>
@@ -175,7 +179,7 @@
                 </div>
               </div>
             </div>
-            <div class="source-slot" data-role="top" data-filled="false" tabindex="0" role="button" aria-label="上传俯视图（可选）">
+            <div class="source-slot" data-role="top" data-filled="false" tabindex="0" role="button" aria-label="上传俯视图（可选）" title="上传俯视图（可选）· 画面上=后脑、下=前脸">
               <div class="slot-head">
                 <span class="slot-name">俯视图</span>
                 <span class="slot-opt">可选</span>
@@ -183,7 +187,7 @@
               <div class="slot-empty">
                 <svg class="icon"><use href="#i-image"></use></svg>
                 <p>点击上传</p>
-                <span class="slot-orient">上=后脑 · 下=前脸</span>
+                <span class="slot-orient" hidden>上=后脑 · 下=前脸</span>
                 <span class="slot-suggest" id="slot-suggest-top"></span>
               </div>
               <div class="slot-preview" hidden>
@@ -203,6 +207,7 @@
               </div>
             </div>
           </div>
+          <div id="multi-slots" class="multi-slots" hidden></div>
           <div id="source-modeling" class="source-modeling" hidden></div>
           <p class="source-tip muted small">只传正面也能跑；补充右/俯视更立体（PNG/JPG/WEBP）</p>
         </section>
@@ -223,10 +228,8 @@
             <span class="card-title">全流程</span>
             <span id="run-state" class="tag">就绪</span>
           </div>
-          <div id="run-progress-wrap" class="progress" hidden><div id="run-progress-bar" class="progress-bar"></div></div>
-          <div id="run-log" class="run-log" aria-live="polite">
-            <p class="log-line muted">尚未运行。上传原图后点「运行全部」或左侧各步「运行本步」。</p>
-          </div>
+          <div id="run-progress-wrap" class="progress"><div id="run-progress-bar" class="progress-bar"></div></div>
+          <div id="run-log" class="run-log" aria-live="polite" hidden></div>
           <button id="btn-run-all-side" class="btn primary block" type="button">
             <svg class="icon"><use href="#i-play"></use></svg><span>运行全部 5 步</span>
           </button>

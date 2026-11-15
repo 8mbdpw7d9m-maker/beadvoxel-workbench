@@ -14,6 +14,13 @@ import {
   STEP_BY_N,
   SOURCE_ROLES,
   SOURCE_ROLE_MAP,
+  THREE_VIEW_ROLES,
+  MULTI_VIEW_ROLES,
+  MULTI_VIEW_MAX,
+  autoMultiView,
+  inferredViewLabel,
+  sourceRoleLabel,
+  uploadModeOf,
   DEFAULT_SETTINGS,
   artifactsForStep,
   artifactUrl,
@@ -163,6 +170,7 @@ const state = {
   legendDoc: null,
   sourcePreviewUrls: { front: null, right: null, top: null },
   uploadRole: 'front',
+  multiAddRole: 'front',
   uploadBusy: false,
   staleSteps: new Set(),
   errors: {}, // {[n]: {kind:'run'|'load', message}}
@@ -279,6 +287,7 @@ function resetProjectData() {
   state.legendFetching = false;
   state.sourcePreviewUrls = { front: null, right: null, top: null };
   state.uploadRole = 'front';
+  state.multiAddRole = 'front';
   state.uploadBusy = false;
   state.staleSteps = new Set();
   state.errors = {};
@@ -592,9 +601,20 @@ function sourceDimsText(source) {
 function modelingLabel(info) {
   if (!info) return null;
   const viewNames = info.views.map((role) => (SOURCE_ROLE_MAP[role] ? SOURCE_ROLE_MAP[role].short : role));
+  const modeText =
+    info.mode === 'three_view'
+      ? '三视图交集（three_view）'
+      : info.mode === 'multi_view'
+        ? '多视图重建（multi_view）'
+        : '单图浮雕（single）';
   return {
-    modeText: info.mode === 'three_view' ? '三视图交集（three_view）' : '单图浮雕（single）',
+    modeText,
     viewsText: viewNames.length ? viewNames.join(' + ') : '—',
+    countText: info.mode === 'multi_view' ? `（${info.views.length}/6 面）` : '',
+    inferredText:
+      info.mode === 'three_view' && Array.isArray(info.inferredViews) && info.inferredViews.length
+        ? `推定视图：${info.inferredViews.map((value) => inferredViewLabel(value)).join('、')}`
+        : '',
     gridText: info.grid && info.grid.w ? `${info.grid.w}×${info.grid.h}×${info.grid.d}` : '',
   };
 }
@@ -602,20 +622,39 @@ function modelingLabel(info) {
 function renderSourceCard() {
   const project = state.project;
   const sources = sourcesOfProject();
-  const front = sources.front || null;
-  const filledRoles = SOURCE_ROLES.filter((r) => sources[r.role]).map((r) => r.role);
   const modeInfo = sourceModeHint(project, state.settings);
+  const uploadMode = effectiveUploadMode(sources, state.settings);
+  const multiMode = uploadMode === 'multi_view';
+  const filledRoles = (multiMode ? MULTI_VIEW_ROLES : THREE_VIEW_ROLES).filter((role) => sources[role]);
+  const count = filledRoles.length;
+
+  // 上传模式切换按钮
+  qsa('#source-mode-switch [data-upload-mode]').forEach((btn) => {
+    const active = btn.dataset.uploadMode === uploadMode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  const threeSlots = el('source-slots');
+  const multiSlots = el('multi-slots');
+  if (threeSlots) threeSlots.hidden = multiMode;
+  if (multiSlots) multiSlots.hidden = !multiMode;
 
   const badge = el('source-badge');
   if (badge) {
     if (state.uploadBusy) {
       badge.textContent = '上传中…';
       badge.dataset.tone = 'busy';
-    } else if (!front) {
-      badge.textContent = filledRoles.length ? `${filledRoles.length}/3 视图` : '未上传';
+    } else if (!count) {
+      badge.textContent = '未上传';
       badge.dataset.tone = '';
-    } else if (filledRoles.length >= 2) {
-      badge.textContent = `三视图 · ${filledRoles.length}/3`;
+    } else if (multiMode) {
+      badge.textContent = `任意传图 · ${count}/${MULTI_VIEW_MAX}`;
+      badge.dataset.tone = 'ok';
+    } else if (!sources.front) {
+      badge.textContent = `${count}/3 视图`;
+      badge.dataset.tone = '';
+    } else if (count >= 2) {
+      badge.textContent = `三视图 · ${count}/3`;
       badge.dataset.tone = 'ok';
     } else {
       badge.textContent = '单图';
@@ -623,7 +662,10 @@ function renderSourceCard() {
     }
   }
 
-  for (const roleMeta of SOURCE_ROLES) {
+  // 三视图模式：固定 front/right/top 三列
+  for (const role of THREE_VIEW_ROLES) {
+    const roleMeta = SOURCE_ROLE_MAP[role];
+    if (!roleMeta) continue;
     const slot = qs(`.source-slot[data-role="${roleMeta.role}"]`);
     if (!slot) continue;
     const source = sources[roleMeta.role] || null;
@@ -648,9 +690,9 @@ function renderSourceCard() {
       const suggest = qs('.slot-suggest', slot);
       if (suggest) {
         if (roleMeta.role === 'right') {
-          suggest.textContent = front && front.h ? `建议与正面同高：${formatNumber(front.h)} px` : '建议与正面同高';
+          suggest.textContent = sources.front && sources.front.h ? `建议与正面同高：${formatNumber(sources.front.h)} px` : '建议与正面同高';
         } else if (roleMeta.role === 'top') {
-          suggest.textContent = front && front.w ? `建议与正面同宽：${formatNumber(front.w)} px` : '建议与正面同宽';
+          suggest.textContent = sources.front && sources.front.w ? `建议与正面同宽：${formatNumber(sources.front.w)} px` : '建议与正面同宽';
         } else {
           suggest.textContent = '';
         }
@@ -659,34 +701,33 @@ function renderSourceCard() {
     }
   }
 
+  // 任意传图模式：最多 6 张、方向唯一
+  if (multiMode) renderMultiSlots();
+
+  // 模式提示
   const hint = el('source-mode-hint');
   const hintText = el('source-mode-text');
   if (hint && hintText) {
     let mode = modeInfo.intended;
+    const names = filledRoles.map((role) => sourceRoleLabel(role)).join(' + ');
     let text = '';
     if (mode === 'none') {
-      text = '请上传正面原图（必填）；右视/俯视为可选，补充后模型更立体。';
+      text = multiMode
+        ? '任意传图模式：最多 6 张不同方向照片，至少 1 张即可运行（建议 ≥2 张，多视图重建更立体）。'
+        : '三视图模式：请上传正面原图（必填）；右视/俯视为可选，补充后模型更立体。';
+    } else if (mode === 'multi_view') {
+      text = `任意传图模式：${names} 共 ${count} 张 → 多视图重建（按所给面推断立体形状）。`;
+    } else if (mode === 'multi_view_single') {
+      text = `任意传图模式：仅 1 张（${names}）→ 单图浮雕；再补充其它方向可多视图重建，更立体。`;
     } else if (mode === 'single') {
       text = '单图模式：仅正面原图，浮雕立体。补充右视图 / 俯视图可改为三视图交集体素，更立体。';
     } else if (mode === 'three_view') {
-      const names = filledRoles.map((role) => (SOURCE_ROLE_MAP[role] ? SOURCE_ROLE_MAP[role].short : role)).join(' + ');
       text = `三视图模式：${names} 交集体素，更立体。`;
     } else {
       text = '已设置「强制三视图」，但当前缺少右视图 / 俯视图；运行步骤 1 时会回退为单图浮雕，并在 warnings 说明。';
     }
     hint.dataset.mode = mode;
     hintText.textContent = text;
-  }
-
-  const gridEl = el('source-grid');
-  if (gridEl) {
-    const step1 = getStep(project, 1);
-    const stats = (state.model && state.model.stats) || step1.stats || {};
-    const grid = stats.grid || null;
-    const depth = stats.depth != null ? stats.depth : null;
-    gridEl.textContent = grid
-      ? `上次 3D 网格：${formatNumber(grid.w)} × ${formatNumber(grid.h)}${depth != null ? ` · 深度 ${formatNumber(depth)}` : ''}`
-      : '';
   }
 
   const modelingEl = el('source-modeling');
@@ -697,7 +738,7 @@ function renderSourceCard() {
       const label = modelingLabel(display.info);
       modelingEl.hidden = false;
       modelingEl.dataset.mode = display.info.mode;
-      modelingEl.textContent = `实际建模：${label.modeText} · 视图 ${label.viewsText}${label.gridText ? ` · 网格 ${label.gridText}` : ''}`;
+      modelingEl.textContent = `实际建模：${label.modeText} · 视图 ${label.viewsText}${label.countText}${label.gridText ? ` · 网格 ${label.gridText}` : ''}${label.inferredText ? ` · ${label.inferredText}` : ''}`;
     } else if (display.kind === 'loading') {
       modelingEl.hidden = false;
       modelingEl.dataset.mode = 'loading';
@@ -720,6 +761,199 @@ function renderSourceCard() {
     }
   }
   updateDeleteProjectButton();
+}
+
+/** 任意传图模式：已上传视图卡片（方向可改）+ 「添加一张」卡片。 */
+function renderMultiSlots() {
+  const box = el('multi-slots');
+  if (!box) return;
+  clear(box);
+  const sources = sourcesOfProject();
+  const used = MULTI_VIEW_ROLES.filter((role) => sources[role]);
+
+  for (const role of used) {
+    const source = sources[role];
+    const card = h('div', 'multi-card');
+    card.dataset.filled = 'true';
+    card.dataset.role = role;
+
+    const head = h('div', 'multi-head');
+    const select = document.createElement('select');
+    select.className = 'multi-dir';
+    select.dataset.multiSelect = 'move';
+    select.dataset.fromRole = role;
+    select.setAttribute('aria-label', '选择该图方向');
+    for (const roleMeta of SOURCE_ROLES) {
+      const option = document.createElement('option');
+      option.value = roleMeta.role;
+      const occupiedByOther = roleMeta.role !== role && Boolean(sources[roleMeta.role]);
+      option.textContent = `${roleMeta.label}${occupiedByOther ? '（已占用）' : ''}`;
+      option.disabled = occupiedByOther;
+      if (roleMeta.role === role) option.selected = true;
+      select.appendChild(option);
+    }
+    head.appendChild(select);
+    card.appendChild(head);
+
+    const img = document.createElement('img');
+    img.className = 'multi-thumb';
+    img.alt = `${sourceRoleLabel(role)}缩略图`;
+    img.title = '点击替换这张图';
+    img.dataset.multiReplace = role;
+    setImageWithFallback(img, sourcePreviewUrlFor(role, source));
+    card.appendChild(img);
+
+    card.appendChild(h('div', 'multi-file', escapeHtml(source.filename || source.file || '')));
+    card.appendChild(h('div', 'multi-dims', escapeHtml(sourceDimsText(source))));
+    const actions = h('div', 'multi-actions');
+    actions.appendChild(
+      h(
+        'button',
+        'btn icon-only',
+        '<svg class="icon"><use href="#i-upload"></use></svg>',
+      ),
+    );
+    actions.lastElementChild.type = 'button';
+    actions.lastElementChild.dataset.multiReplace = role;
+    actions.lastElementChild.title = `替换${sourceRoleLabel(role)}图`;
+    actions.appendChild(
+      h(
+        'button',
+        'btn icon-only',
+        '<svg class="icon"><use href="#i-close"></use></svg>',
+      ),
+    );
+    actions.lastElementChild.type = 'button';
+    actions.lastElementChild.dataset.multiRemove = role;
+    actions.lastElementChild.title = `删除${sourceRoleLabel(role)}图`;
+    card.appendChild(actions);
+    box.appendChild(card);
+  }
+
+  if (used.length < MULTI_VIEW_MAX) {
+    const remaining = MULTI_VIEW_ROLES.filter((role) => !sources[role]);
+    const preferred = remaining.includes(state.multiAddRole) ? state.multiAddRole : remaining[0];
+    state.multiAddRole = preferred;
+    const card = h('div', 'multi-card multi-add');
+    card.dataset.filled = 'false';
+    const head = h('div', 'multi-head');
+    const select = document.createElement('select');
+    select.className = 'multi-dir';
+    select.dataset.multiSelect = 'add';
+    select.setAttribute('aria-label', '选择要添加的视图方向');
+    for (const roleMeta of SOURCE_ROLES) {
+      const option = document.createElement('option');
+      option.value = roleMeta.role;
+      const occupied = Boolean(sources[roleMeta.role]);
+      option.textContent = `${roleMeta.label}${occupied ? '（已占用）' : ''}`;
+      option.disabled = occupied;
+      if (roleMeta.role === preferred) option.selected = true;
+      select.appendChild(option);
+    }
+    head.appendChild(select);
+    card.appendChild(head);
+    card.appendChild(
+      h(
+        'div',
+        'multi-empty',
+        `<svg class="icon"><use href="#i-plus"></use></svg><p>点击上传</p><span>${escapeHtml(sourceRoleLabel(preferred))} · 剩余 ${MULTI_VIEW_MAX - used.length} 个方向</span>`,
+      ),
+    );
+    box.appendChild(card);
+  }
+}
+
+/** 上传模式切换：three_view / multi_view（保留已上传图，提示重跑步骤1）。 */
+function setUploadMode(mode) {
+  const next = mode === 'multi_view' ? 'multi_view' : 'three_view';
+  if (state.settings.views_mode === next) return;
+  if (state.running) {
+    toast('正在运行，请等待完成后再切换上传模式', 'warn');
+    return;
+  }
+  if (state.uploadBusy) {
+    toast('正在上传，请稍候再切换上传模式', 'warn');
+    return;
+  }
+  state.settings.views_mode = next;
+  if (state.project) {
+    state.project.settings = { ...(state.project.settings || {}), views_mode: next };
+  }
+  saveSetting('views_mode', next);
+  renderSourceCard();
+  renderParamPanel();
+  // 已完成的步骤会被新模式影响 → 标记过时，提示重跑
+  const doneSteps = state.project ? STEPS.filter((step) => getStatus(state.project, step.n) === 'done') : [];
+  for (const step of doneSteps) state.staleSteps.add(step.n);
+  renderStepNav();
+  const msg =
+    next === 'multi_view'
+      ? '已切换为任意传图模式（最多 6 张），请重跑步骤 1'
+      : '已切换为三视图模式（front/right/top），请重跑步骤 1';
+  toast(msg, 'ok', 6500);
+  logLine(msg, 'warn');
+  if (state.selectedStep === 1 && state.project && getStatus(state.project, 1) !== 'done') renderEmptyState(1);
+}
+
+async function blobToBase64(blob) {
+  const buffer = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < buffer.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, buffer.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+/** UI 有效上传模式：显式 multi_view，或 auto 下出现 back/left/bottom/≥4 视图时自动走多视图。 */
+function effectiveUploadMode(sources = sourcesOfProject(), settings = state.settings) {
+  if (uploadModeOf(settings) === 'multi_view') return 'multi_view';
+  if (settings && settings.views_mode === 'auto' && autoMultiView(sources)) return 'multi_view';
+  return 'three_view';
+}
+
+function preferredUploadRole() {
+  if (effectiveUploadMode() !== 'multi_view') return 'front';
+  const sources = sourcesOfProject();
+  return MULTI_VIEW_ROLES.find((role) => !sources[role]) || 'front';
+}
+
+/** 任意传图：把一张已上传图从一个方向移动到另一个未占用方向（后端无 rename，重新上传+删除）。 */
+async function moveSourceRole(fromRole, toRole) {
+  if (!state.projectId || !state.project) return;
+  if (fromRole === toRole) return;
+  if (state.running || state.uploadBusy) {
+    toast('正在运行/上传，请稍后再调整方向', 'warn');
+    renderSourceCard();
+    return;
+  }
+  const sources = sourcesOfProject();
+  const source = sources[fromRole];
+  if (!source) return;
+  if (sources[toRole]) {
+    toast(`方向「${sourceRoleLabel(toRole)}」已被占用，请先删除或替换那张图`, 'warn');
+    renderSourceCard();
+    return;
+  }
+  state.uploadBusy = true;
+  state.uploadRole = toRole;
+  setStatus(`正在调整方向：${sourceRoleLabel(fromRole)} → ${sourceRoleLabel(toRole)}…`, 'busy');
+  renderSourceCard();
+  try {
+    const blob = await api.downloadArtifact(state.projectId, source.file);
+    const base64 = await blobToBase64(blob);
+    await api.uploadSource(state.projectId, source.filename || source.file, base64, { role: toRole });
+    await api.removeSource(state.projectId, fromRole);
+    await afterSourceChanged(`已将「${sourceRoleLabel(fromRole)}」图调整为${sourceRoleLabel(toRole)}`);
+  } catch (err) {
+    toast(`调整方向失败：${errText(err)}`, 'error', 7000);
+    setStatus('调整方向失败', 'error');
+  } finally {
+    state.uploadBusy = false;
+    renderSourceCard();
+    renderStepNav();
+    updateRunControls();
+  }
 }
 
 function openUploadPicker(role = 'front') {
@@ -783,7 +1017,50 @@ function bindSourceSlot(roleMeta) {
 
 function setupUpload() {
   const input = el('file-input');
-  el('btn-upload').addEventListener('click', () => openUploadPicker('front'));
+  el('btn-upload').addEventListener('click', () => openUploadPicker(preferredUploadRole()));
+
+  // 上传模式切换（三视图 / 任意传图）
+  qsa('#source-mode-switch [data-upload-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => setUploadMode(btn.dataset.uploadMode));
+  });
+
+  // 任意传图六方向卡片：方向切换 / 上传 / 替换 / 删除（动态 DOM 用委托）
+  const multiBox = el('multi-slots');
+  if (multiBox) {
+    multiBox.addEventListener('change', (event) => {
+      const select = event.target.closest('[data-multi-select]');
+      if (!select) return;
+      const role = select.value;
+      if (select.dataset.multiSelect === 'add') {
+        state.multiAddRole = role;
+        renderMultiSlots();
+        return;
+      }
+      const fromRole = select.dataset.fromRole;
+      if (!fromRole || fromRole === role) return;
+      moveSourceRole(fromRole, role);
+    });
+    multiBox.addEventListener('click', (event) => {
+      if (event.target instanceof Element && event.target.closest('select')) return;
+      const replaceBtn = event.target.closest('[data-multi-replace]');
+      if (replaceBtn) {
+        event.stopPropagation();
+        openUploadPicker(replaceBtn.dataset.multiReplace);
+        return;
+      }
+      const removeBtn = event.target.closest('[data-multi-remove]');
+      if (removeBtn) {
+        event.stopPropagation();
+        removeSource(removeBtn.dataset.multiRemove);
+        return;
+      }
+      const card = event.target.closest('.multi-card');
+      if (!card || card.dataset.filled === 'true') return;
+      const select = card.querySelector('[data-multi-select]');
+      const role = select ? select.value : state.multiAddRole;
+      openUploadPicker(role);
+    });
+  }
   input.addEventListener('change', (event) => {
     const file = event.target.files && event.target.files[0];
     const role = state.uploadRole || 'front';
@@ -881,13 +1158,24 @@ async function handleUploadFile(file, role = 'front') {
     const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : '';
     if (!base64) throw new Error('无法读取图片内容');
 
-    // 没有项目时先创建（名字取文件名）
+    // 没有项目时先创建（名字取文件名）；若当前处于任意传图模式，创建后立即落 settings
     if (!state.projectId) {
       const fallback = (file.name || '角色原图').replace(/\.[^.]+$/, '') || '角色原图';
       const project = await createProject(fallback);
       state.projectId = project.id;
       state.project = project;
       rememberProject(project.id);
+      if (uploadModeOf(state.settings) === 'multi_view') {
+        try {
+          const settingsRes = await api.updateSettings(project.id, { views_mode: 'multi_view' });
+          if (settingsRes && settingsRes.settings) {
+            project.settings = settingsRes.settings;
+            state.settings = { ...DEFAULT_SETTINGS, ...settingsRes.settings };
+          }
+        } catch {
+          /* 设置失败不阻塞上传，步骤1 会按后端实际设置执行并展示 */
+        }
+      }
     }
 
     const res = await api.uploadSource(state.projectId, file.name || `${roleMeta.role}.png`, base64, { role: roleMeta.role });
@@ -1211,6 +1499,9 @@ function saveSetting(key, value) {
     try {
       const res = await api.updateSettings(state.projectId, { [key]: value });
       if (res && res.settings) state.settings = { ...DEFAULT_SETTINGS, ...res.settings };
+      if (state.project) {
+        state.project.settings = { ...(state.project.settings || {}), [key]: state.settings[key] };
+      }
       if (key === 'views_mode' || key === 'right_flip' || key === 'top_flip') {
         renderSourceCard();
         if (state.selectedStep === 1 && state.project && getStatus(state.project, 1) !== 'done') {
@@ -1354,6 +1645,7 @@ function renderParamPanel() {
           { value: 'auto', label: '自动（有右/俯视则三视图）' },
           { value: 'three_view', label: '三视图（交集体素）' },
           { value: 'single', label: '单图（浮雕立体）' },
+          { value: 'multi_view', label: '任意传图（多视图重建，≤6张）' },
         ],
       }),
       fieldToggle({ key: 'right_flip', label: '右视图左右翻转（左=后脸 · 右=前脸）' }),
@@ -1366,6 +1658,14 @@ function renderParamPanel() {
     const modeling = modelingInfo(state.model);
     if (modeInfo.intended === 'three_view_missing') {
       form.appendChild(fieldNote('当前设置为「三视图」但缺少右视图/俯视图；运行步骤 1 会回退单图并在 warnings 说明。'));
+    }
+    if (modeInfo.intended === 'multi_view' || modeInfo.intended === 'multi_view_single' || (modeling && modeling.mode === 'multi_view')) {
+      const viewNames = modeInfo.views.map((role) => sourceRoleLabel(role)).join(' + ') || '—';
+      form.appendChild(
+        fieldNote(
+          `任意传图模式：按所给 ${viewNames} 做多视图视觉外壳交集；缺失维度按已有视图比例推断并写入 warnings。至少 1 张可运行，建议 ≥2 张。`,
+        ),
+      );
     }
     if (modeInfo.intended === 'three_view' || (modeling && modeling.mode === 'three_view')) {
       const modelDepth =
@@ -1758,32 +2058,43 @@ function renderEmptyState(n) {
   const project = state.project;
   if (n === 1) {
     const sources = sourcesOfProject();
-    const hasFront = Boolean(sources.front && sources.front.file);
+    const hasAny = Object.keys(sources).length > 0;
+    const multiMode = effectiveUploadMode(sources, state.settings) === 'multi_view';
     if (!project) {
       setEmptyState(1, {
         title: '上传角色原画开始',
-        text: '上传正面原图（必填）；右视图 / 俯视图可选，补充后模型更立体。没有项目时会自动创建。',
-        actionLabel: '上传正面原图',
-        action: { icon: 'i-upload', handler: () => openUploadPicker('front') },
+        text: multiMode
+          ? '任意传图模式：最多 6 张不同方向照片，至少 1 张即可运行。没有项目时会自动创建。'
+          : '三视图模式：上传正面原图（必填）；右视图 / 俯视图可选，补充后模型更立体。没有项目时会自动创建。',
+        actionLabel: multiMode ? '上传第 1 张' : '上传正面原图',
+        action: { icon: 'i-upload', handler: () => openUploadPicker(preferredUploadRole()) },
       });
-    } else if (!hasFront) {
+    } else if (!hasAny) {
       setEmptyState(1, {
-        title: '还没有上传正面原图',
-        text: '步骤 1 需要正面原图（必填，PNG / JPG / WEBP）；右视图 / 俯视图可选。',
-        actionLabel: '上传正面原图',
-        action: { icon: 'i-upload', handler: () => openUploadPicker('front') },
+        title: multiMode ? '还没有上传任何视图' : '还没有上传正面原图',
+        text: multiMode
+          ? '任意传图模式至少上传 1 张任意方向照片即可运行；≥2 张会按多视图重建，更立体。'
+          : '三视图模式需要正面原图（必填，PNG / JPG / WEBP）；右视图 / 俯视图可选。',
+        actionLabel: multiMode ? '上传第 1 张' : '上传正面原图',
+        action: { icon: 'i-upload', handler: () => openUploadPicker(preferredUploadRole()) },
       });
     } else if (state.running) {
       setEmptyState(1, { title: '正在运行步骤 1…', loading: true });
     } else {
       const gate = stepGate(project, 1);
       const modeInfo = sourceModeHint(project, state.settings);
-      const sideText =
-        modeInfo.intended === 'three_view'
-          ? `将按三视图交集体素建模（${modeInfo.views.map((r) => (SOURCE_ROLE_MAP[r] ? SOURCE_ROLE_MAP[r].short : r)).join(' + ')}）。`
-          : modeInfo.intended === 'three_view_missing'
-            ? '设置为强制三视图但缺少右/俯视图，运行时会回退单图（以实际产物为准）。'
-            : '当前只有正面原图：按单图浮雕建模；在左侧补充右视图/俯视图可更立体。';
+      const relevantRoles = modeInfo.uploadMode === 'multi_view' ? modeInfo.views : modeInfo.views.filter((role) => THREE_VIEW_ROLES.includes(role));
+      const viewsText = relevantRoles.map((role) => sourceRoleLabel(role)).join(' + ') || '—';
+      let sideText = '当前只有正面原图：按单图浮雕建模；在左侧补充右视图/俯视图可更立体。';
+      if (modeInfo.intended === 'multi_view') {
+        sideText = `将按多视图重建（${viewsText}），更立体。`;
+      } else if (modeInfo.intended === 'multi_view_single') {
+        sideText = `目前只有 1 张（${viewsText}）：按单图浮雕建模；再补充其它方向可多视图重建。`;
+      } else if (modeInfo.intended === 'three_view') {
+        sideText = `将按三视图交集体素建模（${viewsText}）。`;
+      } else if (modeInfo.intended === 'three_view_missing') {
+        sideText = '设置为强制三视图但缺少右/俯视图，运行时会回退单图（以实际产物为准）。';
+      }
       setEmptyState(1, {
         title: getStatus(project, 1) === 'error' ? '步骤 1 运行失败' : '原图已就绪，等待生成模型',
         text: gate.ok ? `运行步骤 1 生成整数体素 3D 模型。${sideText}` : gate.reason,
@@ -2210,7 +2521,30 @@ function renderStep1Rail(extraWarnings = []) {
         ? modeling.views.map((role) => (SOURCE_ROLE_MAP[role] ? SOURCE_ROLE_MAP[role].short : role)).join(' + ')
         : '—',
     ),
+    ...(modeling && modeling.mode === 'three_view' && modeling.inferredViews.length
+      ? [statRow('推定视图', modeling.inferredViews.map((value) => inferredViewLabel(value)).join('、'))]
+      : []),
     statRow('体素总数', stats.beads_total != null ? formatNumber(stats.beads_total) : formatNumber((state.model.voxels || []).length)),
+    ...(Array.isArray(stats.view_checks) && stats.view_checks.length
+      ? [
+          statRow(
+            '视图校验',
+            (() => {
+              const checked = stats.view_checks
+                .map((item) => {
+                  const role = item && item.role ? sourceRoleLabel(item.role) : '?';
+                  const diff = Number.isFinite(Number(item && item.diff_ratio)) ? `${(Number(item.diff_ratio) * 100).toFixed(1)}%` : '—';
+                  const color = Number.isFinite(Number(item && item.color_match_ratio)) ? `${(Number(item.color_match_ratio) * 100).toFixed(0)}%色` : '';
+                  return `${role}${diff}${color ? `/${color}` : ''}`;
+                })
+                .join(' · ');
+              const checkedRoles = stats.view_checks.map((item) => item && item.role).filter(Boolean);
+              const unused = Object.keys(sourcesOfProject(project)).filter((role) => !checkedRoles.includes(role));
+              return `${checked}${unused.length ? ` · 未使用：${unused.map((role) => sourceRoleLabel(role)).join('、')}` : ''}`;
+            })(),
+          ),
+        ]
+      : []),
     statRow('尺寸 W×H×D', `${formatNumber(size.w)} × ${formatNumber(size.h)} × ${formatNumber(size.d)}`),
     statRow('目标格数', grid.max_grid != null ? `${formatNumber(grid.max_grid)} 格` : '—'),
     statRow('建模模式', grid.mode === 'flat' ? '平板' : grid.mode === 'relief' ? '浮雕' : '—'),
@@ -3303,7 +3637,8 @@ function updateProgress(ratio, visible) {
   const global = el('global-progress');
   const globalBar = el('global-progress-bar');
   const value = Math.max(0, Math.min(1, Number(ratio) || 0));
-  if (wrap) wrap.hidden = !visible;
+  // 全流程底栏只保留一条进度条：不管是否在运行都展示（0% 也可见）
+  if (wrap) wrap.hidden = false;
   if (bar) bar.style.width = `${value * 100}%`;
   if (global) global.hidden = !visible;
   if (globalBar) globalBar.style.width = `${value * 100}%`;

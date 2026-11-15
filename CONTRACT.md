@@ -134,10 +134,10 @@ Python：`/Users/bytedance/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/py
 - `bead_mm` 2.6/5/10（MARD 常见 midi 5mm）；`paper` = `A4|A3|A2|A1|custom`；`dpi` 150/200/300；
 - `render_engine` = `builtin|blender`（blender 缺失自动降级 builtin 并写 warning）；
 - `pin_count` = `auto|1|2|3`；
-- `views_mode` = `auto|three_view|single`：auto = 有右视/俯视就走三视图交集，否则单图浮雕；single 强制单图；
+- `views_mode` = `auto|three_view|single|multi_view`：auto = 有右视/俯视就走三视图交集，否则单图浮雕；three_view = 固定 front/right/top（缺左视按右视镜像）；single 强制单图；**multi_view = 任意传图模式（最多 6 张：front/back/left/right/top/bottom）**，按提供的面做视觉外壳交集；
 - `right_flip` / `top_flip`：右视图/俯视图左右或上下方向与默认约定相反时置 true。
 
-### 3.2a 三视图建模（步骤1 新行为）
+### 3.2a 三视图 / 任意传图建模（步骤1）
 
 上传区允许 **正面原图（必填）+ 右视图（可选）+ 俯视图（可选）** 三张图，存为 `source_front.*` / `source_right.*` / `source_top.*`，并登记在 meta.sources。**只上传一张也能跑（当前单图浮雕逻辑保持不变）**。
 
@@ -249,6 +249,24 @@ occupied(x,y,z) = F(x,z) AND (R(y,z) if right else True) AND (T(x,y) if top else
 - 颜色：所有层保留各自原色；销件颜色优先取挖孔处层颜色的主色，或调色板中已用的支撑色。
 - `stats.by_color` = 全部件+销逐色合计（含不可见支撑件），按 count 降序。
 - 同目录 `parts-preview.png`（所有件缩略网格拼图，预览用）、`step2.log`。
+
+### 3.2b 任意传图模式（multi_view，最多 6 视图）
+
+上传 `role ∈ {front, back, left, right, top, bottom}`（每个方向一张，meta.sources 六槽，文件名 `source_<role>.*`）。步骤1 按正交/近正交假定做**多视图视觉外壳交集**：
+
+方向/投影约定（与三视图一致，图像 row0 = 上）：
+- front：行 = H-1-z，列 = x；颜色取该列最前（y 最小）；
+- back：行 = H-1-z，列 ↔ x = W-1-col；颜色取 y 最大；
+- right：行 = H-1-z，列 = y（左=前脸）；颜色取 x 最大；
+- left：行 = H-1-z，列 ↔ y = D-1-col（左=后脑）；颜色取 x 最小；
+- top：行 ↔ y = D-1-row（上=后脑），列 = x；颜色取 z 最大；
+- bottom：行 ↔ y = row（上=前脸），列 = x；颜色取 z 最小。
+
+尺寸推断：W 优先 front/back 宽、否则 top/bottom 宽；H 优先 front/back 高、否则 left/right 高；D 优先 left/right 宽、否则 top/bottom 高；缺失维度按已有视图比例推（warning）。统一缩放到 `max_grid` 整数格。
+
+占用：对所有已提供视图的轮廓约束取交集（视觉外壳）；交集为空或占用率 <30% → 回退单图浮雕并 warning。颜色：每个外表面取对应视图颜色（六面各自最外层），内部隐藏层取最近主色；量化仍用项目色号表。
+
+`model.modeling = {"mode":"multi_view","views":[已用角色...],"grid":{w,h,d}}`；`source.views` 记录全部来源；校验每个提供视图的投影（front 严格、其它 ≤8% 格差）写入 stats/warnings。**至少 1 张可运行（1 张即单图浮雕），建议 ≥2 张；最多 6 张（每方向唯一）。**
 
 ### 3.5a 步骤2 v2：盒式壳体拆件（**当前实现目标**，取代 v1 逐层切片）
 
@@ -409,7 +427,7 @@ occupied(x,y,z) = F(x,z) AND (R(y,z) if right else True) AND (T(x,y) if top else
 | GET | `/api/projects` | `{"ok":true,"projects":[meta概要...]}` |
 | POST | `/api/projects` | body `{"name":"角色 A"}` → `{"ok":true,"project":{meta}}` |
 | GET | `/api/project/<id>` | `{"ok":true,"project":{meta}}`（含 steps 状态与产物路径） |
-| POST | `/api/project/<id>/upload` | body `{"filename":"a.png","data_base64":"...","role":"front\|right\|top"}` → `{"ok":true,"source":{...},"sources":{...},"project":{meta}}`；角色默认 `front`；图片存 `source_<role>.<ext>`；`{"remove":true,"role":"right"}` 删除该视图。任何上传/删除都会清空步骤状态 |
+| POST | `/api/project/<id>/upload` | body `{"filename":"a.png","data_base64":"...","role":"front\|back\|left\|right\|top\|bottom"}` → `{"ok":true,"source":{...},"sources":{...},"project":{meta}}`；角色默认 `front`；图片存 `source_<role>.<ext>`；`{"remove":true,"role":"right"}` 删除该视图。任何上传/删除都会清空步骤状态 |
 | POST | `/api/project/<id>/settings` | body `{"settings":{...partial}}` → `{"ok":true,"settings":{merged}}` |
 | POST | `/api/project/<id>/palette` | body `{"name":"自定义","colors":[{"code","hex"}]}` → `{"ok":true,"palette_used":{...}}`；写 `palette.json` |
 | POST | `/api/project/<id>/step/1..4` | 运行该步 → 步骤结果（见下） |

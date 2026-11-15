@@ -1515,28 +1515,45 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   margin-bottom: 5px;
+  min-width: 0;
 }
 .slot-name {
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 600;
+  min-width: 0;
+  flex: 1 1 auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .slot-req {
-  font-size: 11px;
-  line-height: 1.65;
+  font-size: 9px;
+  line-height: 1.5;
   color: var(--accent);
   border: 1px solid rgba(255, 138, 42, 0.4);
   border-radius: 999px;
-  padding: 0 6px;
+  padding: 0 3px;
+  flex: none;
+  white-space: nowrap;
 }
 .slot-opt {
-  font-size: 11px;
-  line-height: 1.65;
+  font-size: 9px;
+  line-height: 1.5;
   color: var(--text-dim);
   border: 1px solid var(--border);
   border-radius: 999px;
-  padding: 0 6px;
+  padding: 0 3px;
+  flex: none;
+  white-space: nowrap;
+}
+.source-orient-hint {
+  margin-top: 6px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--text-dim);
+  text-align: center;
 }
 .slot-empty {
   display: flex;
@@ -1666,13 +1683,13 @@ code {
   gap: 3px;
 }
 .slot-name {
-  font-size: 12px;
+  font-size: 11px;
 }
 .slot-req,
 .slot-opt {
-  font-size: 10px;
-  line-height: 1.5;
-  padding: 0 4px;
+  font-size: 8.5px;
+  line-height: 1.4;
+  padding: 0 3px;
 }
 .slot-empty {
   padding: 2px 0 1px;
@@ -1684,13 +1701,12 @@ code {
 }
 .slot-empty p {
   font-size: 11px;
-  line-height: 1.35;
+  line-height: 1.3;
   margin: 0;
+  white-space: nowrap;
 }
 .slot-orient {
-  font-size: 10px;
-  line-height: 1.3;
-  text-align: center;
+  display: none;
 }
 .slot-suggest {
   display: none;
@@ -1748,6 +1764,116 @@ code {
   margin: 5px 0 0;
   font-size: 11px;
   line-height: 1.35;
+}
+
+/* 上传模式切换 / 任意传图六方向 ------------------------------------ */
+
+.mode-switch {
+  display: flex;
+  width: 100%;
+  margin-bottom: 6px;
+}
+.mode-switch .seg {
+  flex: 1;
+  padding: 3px 4px;
+  font-size: 11px;
+  text-align: center;
+  white-space: nowrap;
+}
+.multi-slots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.multi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #11151c;
+}
+.multi-card[data-filled="false"] {
+  border-style: dashed;
+  cursor: pointer;
+}
+.multi-card:hover {
+  border-color: var(--accent);
+}
+.multi-head {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.multi-dir {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: #12161d;
+  color: var(--text);
+  font-size: 11px;
+}
+.multi-thumb {
+  width: 100%;
+  height: 46px;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: #0a0d11;
+  cursor: pointer;
+}
+.multi-file {
+  font-size: 10.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.multi-dims {
+  font-size: 10px;
+  color: var(--text-dim);
+}
+.multi-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 3px;
+}
+.multi-actions .btn {
+  width: 20px;
+  height: 20px;
+  padding: 2px;
+}
+.multi-actions .icon {
+  width: 12px;
+  height: 12px;
+}
+.multi-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 78px;
+  color: var(--text-muted);
+  text-align: center;
+  font-size: 11px;
+}
+.multi-empty .icon {
+  width: 16px;
+  height: 16px;
+  color: #4a5464;
+}
+.multi-empty p {
+  margin: 0;
+}
+.multi-add {
+  border-color: rgba(255, 138, 42, 0.35);
+}
+.multi-add .multi-empty {
+  color: var(--accent-strong);
 }
 
 /* 步骤导航 ---------------------------------------------------------- */
@@ -1993,7 +2119,7 @@ code {
   border-bottom: 0;
   border-top: 1px solid var(--border);
   background: #10141b;
-  padding: 8px 10px 9px;
+  padding: 7px 10px 9px;
   box-shadow: 0 -10px 24px rgba(0, 0, 0, 0.28);
 }
 .run-panel .card-head {
@@ -2014,17 +2140,7 @@ code {
   transition: width 0.3s ease;
 }
 .run-log {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  max-height: 120px;
-  overflow-y: auto;
-  font-size: 12px;
-  margin-bottom: 7px;
-  padding: 6px;
-  border-radius: 7px;
-  background: #0c1015;
-  border: 1px solid var(--border);
+  display: none !important;
 }
 .log-line {
   margin: 0;
