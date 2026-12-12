@@ -497,7 +497,7 @@ step3/step4 单页 PDF 均正常）。
 ## 9. 自测
 
 ```bash
-PY=/Users/bytedance/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/bin/python3
+PY=$(command -v python3)        # 需已安装 Pillow + numpy
 $PY scripts/test_step1.py           # 全量，约 5s
 $PY scripts/test_step1.py --quick   # 跳过 depth=6（更快）
 ```

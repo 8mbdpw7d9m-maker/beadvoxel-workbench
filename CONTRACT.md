@@ -2,7 +2,7 @@
 
 > DSH 插件工作台：角色原画 → 整数体素 3D 模型 → 深度拆件/爆炸图 → 零件排版图 → 标准拼豆总图。
 > 本文件是各模块并行开发的唯一接口依据。**先读本文件再写代码；数据结构/接口如需变更，先通知 Lead。**
-> 参考手册：`/Users/bytedance/Documents/ChatGPT/开个店吧/output/pdf/角色原画到立体拼豆图纸-Agent操作手册.pdf`（文本已抽到 `/tmp/manual.txt`）
+> 参考手册：《角色原画到立体拼豆图纸 · Agent 操作手册》（设计依据，原文不在仓库内）
 > 参考图：`docs/reference/mard-291-color-chart.png`（MARD 291 色号表）、`docs/reference/pattern-layout-example.png`（图纸排版示例）
 
 ---
@@ -56,7 +56,7 @@ hobby/
 ```
 
 端口：**8892**（env `BEADVOXEL_PORT` 可覆盖；只监听 127.0.0.1）。版本：`0.1.0`。
-Python：`/Users/bytedance/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/bin/python3`（**必须有 Pillow+numpy**，系统 python3 没有）。纯标准库 HTTP；pipeline 模块可用 Pillow/numpy。
+Python：`~/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/bin/python3`（**必须有 Pillow+numpy**，系统 python3 没有）。纯标准库 HTTP；pipeline 模块可用 Pillow/numpy。
 
 ---
 

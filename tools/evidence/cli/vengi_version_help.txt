@@ -1,21 +1,21 @@
 ## vengi --version
-$ /Users/bytedance/Documents/deepseek-harness/hobby/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/MacOS/vengi-voxconvert --version
-2026-11-14 19:29:59.458 vengi-voxconvert[81271:4579149] ERROR: Failed to mkdir /Users/bytedance/Library/Application Support/vengi: Operation not permitted
-2026-11-14 19:29:59.459 vengi-voxconvert[81271:4579149] ERROR: Failed to mkdir /Users/bytedance/Library/Application Support/vengi/voxconvert: No such file or directory
-2026-11-14 19:29:59.459 vengi-voxconvert[81271:4579149] ERROR: Could not create home dir at: /Users/bytedance/Library/Application Support/vengi/voxconvert/
+$ ~/beadvoxel/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/MacOS/vengi-voxconvert --version
+2026-11-14 19:29:59.458 vengi-voxconvert[81271:4579149] ERROR: Failed to mkdir ~/Library/Application Support/vengi: Operation not permitted
+2026-11-14 19:29:59.459 vengi-voxconvert[81271:4579149] ERROR: Failed to mkdir ~/Library/Application Support/vengi/voxconvert: No such file or directory
+2026-11-14 19:29:59.459 vengi-voxconvert[81271:4579149] ERROR: Could not create home dir at: ~/Library/Application Support/vengi/voxconvert/
 2026-11-14 19:29:59.459 vengi-voxconvert[81271:4579149] WARNING: Failed to initialize the filesystem
-2026-11-14 19:29:59.461 vengi-voxconvert[81271:4579149] ERROR: [31mFailed to mkdir /Users/bytedance/Library/Application Support/vengi: Operation not permitted[00m
-2026-11-14 19:29:59.461 vengi-voxconvert[81271:4579149] ERROR: [31mFailed to mkdir /Users/bytedance/Library/Application Support/vengi/voxconvert: No such file or directory[00m
+2026-11-14 19:29:59.461 vengi-voxconvert[81271:4579149] ERROR: [31mFailed to mkdir ~/Library/Application Support/vengi: Operation not permitted[00m
+2026-11-14 19:29:59.461 vengi-voxconvert[81271:4579149] ERROR: [31mFailed to mkdir ~/Library/Application Support/vengi/voxconvert: No such file or directory[00m
 2026-11-14 19:29:59.461 vengi-voxconvert[81271:4579149] [32mvoxconvert 0.6.0.0[00m
 exit=0
 
 ## vengi --help (head)
-ERROR: Failed to mkdir /Users/bytedance/Library/Application Support/vengi: Operation not permitted
-ERROR: Failed to mkdir /Users/bytedance/Library/Application Support/vengi/voxconvert: No such file or directory
-ERROR: Could not create home dir at: /Users/bytedance/Library/Application Support/vengi/voxconvert/
+ERROR: Failed to mkdir ~/Library/Application Support/vengi: Operation not permitted
+ERROR: Failed to mkdir ~/Library/Application Support/vengi/voxconvert: No such file or directory
+ERROR: Could not create home dir at: ~/Library/Application Support/vengi/voxconvert/
 WARNING: Failed to initialize the filesystem
-ERROR: Failed to mkdir /Users/bytedance/Library/Application Support/vengi: Operation not permitted
-ERROR: Failed to mkdir /Users/bytedance/Library/Application Support/vengi/voxconvert: No such file or directory
+ERROR: Failed to mkdir ~/Library/Application Support/vengi: Operation not permitted
+ERROR: Failed to mkdir ~/Library/Application Support/vengi/voxconvert: No such file or directory
 Version 0.6.0.0
 Git commit e8d0947 - Sat Sep 19 07:20:18 2026 +0200
 Usage: vengi-voxconvert [--help] [--version] [-set configvar value] [-commandname] 

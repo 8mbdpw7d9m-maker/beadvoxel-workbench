@@ -1,0 +1,19 @@
+{
+ "id": "p-demo-threeview",
+ "name": "三视图 demo",
+ "sources": {
+  "front": {
+   "file": "source_front.png"
+  },
+  "right": {
+   "file": "source_right.png"
+  },
+  "top": {
+   "file": "source_top.png"
+  }
+ },
+ "settings": {
+  "max_grid": 30,
+  "views_mode": "auto"
+ }
+}

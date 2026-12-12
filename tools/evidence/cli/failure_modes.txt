@@ -1,13 +1,13 @@
 # 失败路径/边界行为实测（vengi-voxconvert 0.6.0.0 / Blender 4.5.9 LTS，macOS arm64）
 
 ## 1) 输出已存在且不加 --force（vengi 拒绝覆盖）
-$ vengi-voxconvert --input /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/model_lua.vox --output /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/model_lua.vox
-ERROR: Given output file '/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/model_lua.vox' already exists
+$ vengi-voxconvert --input ~/beadvoxel/tools/evidence/sample_8x6x4/vengi/model_lua.vox --output ~/beadvoxel/tools/evidence/sample_8x6x4/vengi/model_lua.vox
+ERROR: Given output file '~/beadvoxel/tools/evidence/sample_8x6x4/vengi/model_lua.vox' already exists
 exit=1
 
 ## 2) 输入文件不存在
 $ vengi-voxconvert --input nope.vox --output /tmp/nope.vox
-ERROR: Could not open file /Users/bytedance/Documents/deepseek-harness/hobby/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/Resources/nope.vox for reading: Couldn't open /Users/bytedance/Documents/deepseek-harness/hobby/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/Resources/nope.vox: No such file or directory
+ERROR: Could not open file ~/beadvoxel/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/Resources/nope.vox for reading: Couldn't open ~/beadvoxel/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/Resources/nope.vox: No such file or directory
 WARNING: Failed to open file at nope.vox
 -- current input file: nope.vox
 ERROR: Given input file 'nope.vox' does not exist
@@ -36,10 +36,10 @@ ERROR: Failed to write to output file '/tmp/nolua.vox'
 exit=1
 
 ## 6) Blender 未知 engine（--python-exit-code 1 → 退出码 1）
-$ Blender -b --factory-startup --python-exit-code 1 --python tools/blender/render_views.py -- --model /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/model.json --out /tmp/blbad --engine BOGUS --views front
+$ Blender -b --factory-startup --python-exit-code 1 --python tools/blender/render_views.py -- --model ~/beadvoxel/tools/evidence/sample_8x6x4/model.json --out /tmp/blbad --engine BOGUS --views front
     engine_used = setup_scene(args.engine)
                   ^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/Users/bytedance/Documents/deepseek-harness/hobby/tools/blender/render_views.py", line 288, in setup_scene
+  File "~/beadvoxel/tools/blender/render_views.py", line 288, in setup_scene
     raise ValueError(f"不支持的 engine: {engine_key}（可选 EEVEE/WORKBENCH/CYCLES）")
 ValueError: 不支持的 engine: BOGUS（可选 EEVEE/WORKBENCH/CYCLES）
 Blender 4.5.9 LTS (hash 8bf95cbd38d1 built 2026-04-21 01:30:46)
@@ -48,7 +48,7 @@ exit=1
 ## 7) Blender 渲染但 model.json 不存在
 $ Blender -b --factory-startup --python-exit-code 1 --python tools/blender/render_views.py -- --model /tmp/no_such_model.json --out /tmp/blbad2 --views front
             ^^^^^^^^^^^^^^^^^^^^^
-  File "/Users/bytedance/Documents/deepseek-harness/hobby/tools/blender/render_views.py", line 108, in load_json
+  File "~/beadvoxel/tools/blender/render_views.py", line 108, in load_json
     with open(path, "r", encoding="utf-8") as handle:
          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 FileNotFoundError: [Errno 2] No such file or directory: '/tmp/no_such_model.json'

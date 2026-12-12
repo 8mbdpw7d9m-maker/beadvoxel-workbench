@@ -5,35 +5,35 @@
  "engine_used": "BLENDER_EEVEE_NEXT",
  "views": {
   "front": {
-   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/front.png",
+   "path": "~/beadvoxel/tools/evidence/sample_v2_box_shell/render/front.png",
    "width": 403,
    "height": 331,
    "ms": 3307,
    "voxels": 292
   },
   "right": {
-   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/right.png",
+   "path": "~/beadvoxel/tools/evidence/sample_v2_box_shell/render/right.png",
    "width": 259,
    "height": 331,
    "ms": 62,
    "voxels": 292
   },
   "top": {
-   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/top.png",
+   "path": "~/beadvoxel/tools/evidence/sample_v2_box_shell/render/top.png",
    "width": 403,
    "height": 259,
    "ms": 49,
    "voxels": 292
   },
   "iso": {
-   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/iso.png",
+   "path": "~/beadvoxel/tools/evidence/sample_v2_box_shell/render/iso.png",
    "width": 450,
    "height": 505,
    "ms": 52,
    "voxels": 292
   },
   "exploded": {
-   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/exploded.png",
+   "path": "~/beadvoxel/tools/evidence/sample_v2_box_shell/render/exploded.png",
    "width": 1159,
    "height": 1022,
    "ms": 84,

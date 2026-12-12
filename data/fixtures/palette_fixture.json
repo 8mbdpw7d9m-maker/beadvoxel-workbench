@@ -1,0 +1,24 @@
+{
+  "name": "DEV-FIXTURE 18（临时自测色号，非 MARD）",
+  "source": "data/fixtures/palette_fixture.json（仅步骤1自测与兜底，正式色号为 server/palettes/mard291.json）",
+  "colors": [
+    {"code": "FX01", "hex": "#1A1A1A", "rgb": [26, 26, 26]},
+    {"code": "FX02", "hex": "#3A3A3A", "rgb": [58, 58, 58]},
+    {"code": "FX03", "hex": "#6B6B6B", "rgb": [107, 107, 107]},
+    {"code": "FX04", "hex": "#B8B8B8", "rgb": [184, 184, 184]},
+    {"code": "FX05", "hex": "#F2F2F2", "rgb": [242, 242, 242]},
+    {"code": "FX06", "hex": "#F5D8C4", "rgb": [245, 216, 196]},
+    {"code": "FX07", "hex": "#E8B48C", "rgb": [232, 180, 140]},
+    {"code": "FX08", "hex": "#C98A63", "rgb": [201, 138, 99]},
+    {"code": "FX09", "hex": "#F8CBD8", "rgb": [248, 203, 216]},
+    {"code": "FX10", "hex": "#EFA7C0", "rgb": [239, 167, 192]},
+    {"code": "FX11", "hex": "#D8789A", "rgb": [216, 120, 154]},
+    {"code": "FX12", "hex": "#E8402C", "rgb": [232, 64, 44]},
+    {"code": "FX13", "hex": "#A81818", "rgb": [168, 24, 24]},
+    {"code": "FX14", "hex": "#F26A1E", "rgb": [242, 106, 30]},
+    {"code": "FX15", "hex": "#F7A21D", "rgb": [247, 162, 29]},
+    {"code": "FX16", "hex": "#F7D43B", "rgb": [247, 212, 59]},
+    {"code": "FX17", "hex": "#8A3B12", "rgb": [138, 59, 18]},
+    {"code": "FX18", "hex": "#7A2E1E", "rgb": [122, 46, 30]}
+  ]
+}

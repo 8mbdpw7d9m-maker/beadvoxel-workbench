@@ -1,7 +1,7 @@
 [install_vengi] version=0.6.0
 [install_vengi] url=https://github.com/vengi-voxel/vengi/releases/download/v0.6.0/mac-voxconvert.zip
-[install_vengi] sha256: 895b1abe57f8fb9bd2125778c4eb3c38068e0d1905e14aba7803e6d1336d83c0  (/Users/bytedance/Documents/deepseek-harness/hobby/.cache/downloads/mac-voxconvert-v0.6.0.zip)
+[install_vengi] sha256: 895b1abe57f8fb9bd2125778c4eb3c38068e0d1905e14aba7803e6d1336d83c0  (~/beadvoxel/.cache/downloads/mac-voxconvert-v0.6.0.zip)
 [install_vengi] verify:
 2026-11-14 19:30:57.600 vengi-voxconvert[81857:4585036] [32mvoxconvert 0.6.0.0[00m
-[install_vengi] done. bin=/Users/bytedance/Documents/deepseek-harness/hobby/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/MacOS/vengi-voxconvert
+[install_vengi] done. bin=~/beadvoxel/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/MacOS/vengi-voxconvert
 vengi_install_exit=0

@@ -1,7 +1,7 @@
 {
  "generated_at": "2026-11-14T22:36:06+0800",
- "root": "/Users/bytedance/Documents/deepseek-harness/hobby",
- "out_dir": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4",
+ "root": "~/beadvoxel",
+ "out_dir": "~/beadvoxel/tools/evidence/sample_8x6x4",
  "fixture": {
   "size": {
    "w": 8,
@@ -35,7 +35,7 @@
  "vengi": {
   "probe": {
    "found": true,
-   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/MacOS/vengi-voxconvert",
+   "path": "~/beadvoxel/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/MacOS/vengi-voxconvert",
    "version": "0.6.0.0",
    "formats": [
     "vengi",
@@ -142,7 +142,7 @@
   ],
   "generate_lua": {
    "ok": true,
-   "out": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/model_lua.vox",
+   "out": "~/beadvoxel/tools/evidence/sample_8x6x4/vengi/model_lua.vox",
    "method": "lua",
    "verified": true,
    "voxels": 72,
@@ -155,7 +155,7 @@
   },
   "generate_python": {
    "ok": true,
-   "out": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/model_py.vox",
+   "out": "~/beadvoxel/tools/evidence/sample_8x6x4/vengi/model_py.vox",
    "method": "python-stdlib",
    "verified": true,
    "voxels": 72,
@@ -214,7 +214,7 @@
    "palette_colors": 3,
    "palette_slots_nonempty": 256,
    "version": 150,
-   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/model_lua.vox",
+   "path": "~/beadvoxel/tools/evidence/sample_8x6x4/vengi/model_lua.vox",
    "backend": "python-stdlib+voxconvert-readback",
    "error": null,
    "voxconvert": {
@@ -262,7 +262,7 @@
   },
   "roundtrip": {
    "ok": true,
-   "source": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/model_lua.vox",
+   "source": "~/beadvoxel/tools/evidence/sample_8x6x4/vengi/model_lua.vox",
    "original": {
     "size": [
      8,
@@ -275,14 +275,14 @@
     {
      "format": "obj",
      "ok": true,
-     "out": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/roundtrip/roundtrip.obj",
+     "out": "~/beadvoxel/tools/evidence/sample_8x6x4/vengi/roundtrip/roundtrip.obj",
      "bytes": 24709,
      "error": null
     },
     {
      "format": "gltf",
      "ok": true,
-     "out": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/roundtrip/roundtrip.gltf",
+     "out": "~/beadvoxel/tools/evidence/sample_8x6x4/vengi/roundtrip/roundtrip.gltf",
      "bytes": 76258,
      "error": null,
      "gltf_meshes": 1,
@@ -291,7 +291,7 @@
    ],
    "back_to_vox": {
     "ok": true,
-    "out": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/vengi/roundtrip/roundtrip_back.vox",
+    "out": "~/beadvoxel/tools/evidence/sample_8x6x4/vengi/roundtrip/roundtrip_back.vox",
     "size": [
      9,
      7,
@@ -315,20 +315,20 @@
  "blender": {
   "probe": {
    "found": true,
-   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/blender/Blender.app/Contents/MacOS/Blender",
+   "path": "~/beadvoxel/tools/blender/Blender.app/Contents/MacOS/Blender",
    "version": "4.5.9 LTS",
-   "render_script": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/blender/render_views.py",
+   "render_script": "~/beadvoxel/tools/blender/render_views.py",
    "error": null,
    "probe_ms": 151
   },
   "render": {
    "ok": true,
    "outputs": {
-    "front": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/front.png",
-    "right": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/right.png",
-    "top": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/top.png",
-    "iso": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/iso.png",
-    "exploded": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/exploded.png"
+    "front": "~/beadvoxel/tools/evidence/sample_8x6x4/render/front.png",
+    "right": "~/beadvoxel/tools/evidence/sample_8x6x4/render/right.png",
+    "top": "~/beadvoxel/tools/evidence/sample_8x6x4/render/top.png",
+    "iso": "~/beadvoxel/tools/evidence/sample_8x6x4/render/iso.png",
+    "exploded": "~/beadvoxel/tools/evidence/sample_8x6x4/render/exploded.png"
    },
    "duration_ms": 4245,
    "engine_requested": "EEVEE",
@@ -337,19 +337,19 @@
    "voxels": 72,
    "faces": 176,
    "warnings": [],
-   "report": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/render_report.json",
+   "report": "~/beadvoxel/tools/evidence/sample_8x6x4/render/render_report.json",
    "log_tail": [
     "Fra:1 Mem:42.42M (Peak 42.42M) | Time:00:00.00 | Rendering 1 / 16 samples",
     "Fra:1 Mem:42.42M (Peak 42.42M) | Time:00:00.00 | Rendering 16 / 16 samples",
-    "Saved: '/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/iso.png'",
+    "Saved: '~/beadvoxel/tools/evidence/sample_8x6x4/render/iso.png'",
     "Time: 00:00.04 (Saving: 00:00.00)",
-    "VIEW_OK iso /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/iso.png 298x321 47ms",
+    "VIEW_OK iso ~/beadvoxel/tools/evidence/sample_8x6x4/render/iso.png 298x321 47ms",
     "Fra:1 Mem:43.36M (Peak 43.36M) | Time:00:00.00 | Rendering 1 / 16 samples",
     "Fra:1 Mem:43.36M (Peak 43.36M) | Time:00:00.00 | Rendering 16 / 16 samples",
-    "Saved: '/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/exploded.png'",
+    "Saved: '~/beadvoxel/tools/evidence/sample_8x6x4/render/exploded.png'",
     "Time: 00:00.04 (Saving: 00:00.00)",
-    "VIEW_OK exploded /Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/exploded.png 453x334 45ms",
-    "RENDER_DONE {\"ok\": true, \"blender_version\": \"4.5.9 LTS\", \"engine_requested\": \"EEVEE\", \"engine_used\": \"BLENDER_EEVEE_NEXT\", \"views\": {\"front\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/front.png\", \"width\": 331, \"height\": 259, \"ms\": 3364, \"voxels\": 72}, \"right\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/right.png\", \"width\": 187, \"height\": 259, \"ms\": 61, \"voxels\": 72}, \"top\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/top.png\", \"width\": 331, \"height\": 187, \"ms\": 45, \"voxels\": 72}, \"iso\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/iso.png\", \"width\": 298, \"height\": 321, \"ms\": 47, \"voxels\": 72}, \"exploded\": {\"path\": \"/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render/exploded.png\", \"width\": 453, \"height\": 334, \"ms\": 45, \"voxels\": 72}}, \"warnings\": [], \"errors\": [], \"parts_color_mapping\": {\"grid_value_semantics\": \"model.palette index (globally, -1=empty)\", \"cells_total\": 72, \"fallback_parts_localpalette\": [], \"out_of_range_cells\": [], \"unsupported_planes\": [], \"vs_model_color_mismatch\": {}, \"model_palette_colors\": 3}, \"parts_planes\": {\"XZ\": 4, \"YROD\": 1}, \"supported_planes\": [\"XZ\", \"YZ\", \"XY\", \"YROD\"], \"exploded_offsets\": {\"P01\": [0.0, -6.0, 0.0], \"P02\": [0.0, -4.0, 0.0], \"P03\": [0.0, -2.0, 0.0], \"P04\": [0.0, -0.0, 0.0], \"N1\": [0.0, 0.0, 0.0]}, \"exploded_offset_axes\": [\"y\"], \"faces\": 176, \"voxels\": 72, \"duration_ms\": 3667}",
+    "VIEW_OK exploded ~/beadvoxel/tools/evidence/sample_8x6x4/render/exploded.png 453x334 45ms",
+    "RENDER_DONE {\"ok\": true, \"blender_version\": \"4.5.9 LTS\", \"engine_requested\": \"EEVEE\", \"engine_used\": \"BLENDER_EEVEE_NEXT\", \"views\": {\"front\": {\"path\": \"~/beadvoxel/tools/evidence/sample_8x6x4/render/front.png\", \"width\": 331, \"height\": 259, \"ms\": 3364, \"voxels\": 72}, \"right\": {\"path\": \"~/beadvoxel/tools/evidence/sample_8x6x4/render/right.png\", \"width\": 187, \"height\": 259, \"ms\": 61, \"voxels\": 72}, \"top\": {\"path\": \"~/beadvoxel/tools/evidence/sample_8x6x4/render/top.png\", \"width\": 331, \"height\": 187, \"ms\": 45, \"voxels\": 72}, \"iso\": {\"path\": \"~/beadvoxel/tools/evidence/sample_8x6x4/render/iso.png\", \"width\": 298, \"height\": 321, \"ms\": 47, \"voxels\": 72}, \"exploded\": {\"path\": \"~/beadvoxel/tools/evidence/sample_8x6x4/render/exploded.png\", \"width\": 453, \"height\": 334, \"ms\": 45, \"voxels\": 72}}, \"warnings\": [], \"errors\": [], \"parts_color_mapping\": {\"grid_value_semantics\": \"model.palette index (globally, -1=empty)\", \"cells_total\": 72, \"fallback_parts_localpalette\": [], \"out_of_range_cells\": [], \"unsupported_planes\": [], \"vs_model_color_mismatch\": {}, \"model_palette_colors\": 3}, \"parts_planes\": {\"XZ\": 4, \"YROD\": 1}, \"supported_planes\": [\"XZ\", \"YZ\", \"XY\", \"YROD\"], \"exploded_offsets\": {\"P01\": [0.0, -6.0, 0.0], \"P02\": [0.0, -4.0, 0.0], \"P03\": [0.0, -2.0, 0.0], \"P04\": [0.0, -0.0, 0.0], \"N1\": [0.0, 0.0, 0.0]}, \"exploded_offset_axes\": [\"y\"], \"faces\": 176, \"voxels\": 72, \"duration_ms\": 3667}",
     "Blender quit"
    ]
   },
@@ -378,8 +378,8 @@
   "render_workbench": {
    "ok": true,
    "outputs": {
-    "front": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render_workbench/front.png",
-    "iso": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render_workbench/iso.png"
+    "front": "~/beadvoxel/tools/evidence/sample_8x6x4/render_workbench/front.png",
+    "iso": "~/beadvoxel/tools/evidence/sample_8x6x4/render_workbench/iso.png"
    },
    "duration_ms": 2055,
    "engine_requested": "WORKBENCH",
@@ -388,12 +388,12 @@
    "voxels": 72,
    "faces": 176,
    "warnings": [],
-   "report": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render_workbench/render_report.json"
+   "report": "~/beadvoxel/tools/evidence/sample_8x6x4/render_workbench/render_report.json"
   },
   "render_cycles": {
    "ok": true,
    "outputs": {
-    "front": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render_cycles/front.png"
+    "front": "~/beadvoxel/tools/evidence/sample_8x6x4/render_cycles/front.png"
    },
    "duration_ms": 720,
    "engine_requested": "CYCLES",
@@ -402,7 +402,7 @@
    "voxels": 72,
    "faces": 176,
    "warnings": [],
-   "report": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render_cycles/render_report.json"
+   "report": "~/beadvoxel/tools/evidence/sample_8x6x4/render_cycles/render_report.json"
   },
   "bad_engine": {
    "ok": false,
@@ -505,17 +505,17 @@
   }
  },
  "v2_render": {
-  "render_dir": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render",
+  "render_dir": "~/beadvoxel/tools/evidence/sample_v2_box_shell/render",
   "engine": "EEVEE",
   "ok": true,
   "duration_ms": 4279,
   "engine_used": "BLENDER_EEVEE_NEXT",
   "outputs": {
-   "front": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/front.png",
-   "right": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/right.png",
-   "top": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/top.png",
-   "iso": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/iso.png",
-   "exploded": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_v2_box_shell/render/exploded.png"
+   "front": "~/beadvoxel/tools/evidence/sample_v2_box_shell/render/front.png",
+   "right": "~/beadvoxel/tools/evidence/sample_v2_box_shell/render/right.png",
+   "top": "~/beadvoxel/tools/evidence/sample_v2_box_shell/render/top.png",
+   "iso": "~/beadvoxel/tools/evidence/sample_v2_box_shell/render/iso.png",
+   "exploded": "~/beadvoxel/tools/evidence/sample_v2_box_shell/render/exploded.png"
   },
   "warnings": [],
   "png_sizes": {
@@ -617,7 +617,7 @@
   {
    "name": "vengi.probe.found",
    "ok": true,
-   "detail": "version=0.6.0.0 path=/Users/bytedance/Documents/deepseek-harness/hobby/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/MacOS/vengi-voxconvert",
+   "detail": "version=0.6.0.0 path=~/beadvoxel/tools/vengi/voxconvert/vengi-voxconvert.app/Contents/MacOS/vengi-voxconvert",
    "critical": true
   },
   {
@@ -689,7 +689,7 @@
   {
    "name": "blender.probe.found",
    "ok": true,
-   "detail": "version=4.5.9 LTS path=/Users/bytedance/Documents/deepseek-harness/hobby/tools/blender/Blender.app/Contents/MacOS/Blender",
+   "detail": "version=4.5.9 LTS path=~/beadvoxel/tools/blender/Blender.app/Contents/MacOS/Blender",
    "critical": true
   },
   {

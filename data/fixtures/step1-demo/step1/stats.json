@@ -1,0 +1,144 @@
+{
+  "version": 1,
+  "size": {
+    "w": 27,
+    "h": 29,
+    "d": 4
+  },
+  "axis": {
+    "x": "right",
+    "y": "front→back",
+    "z": "up"
+  },
+  "beads_total": 846,
+  "colors_used": 24,
+  "by_color": [
+    {
+      "code": "G20",
+      "hex": "#A94023",
+      "count": 185
+    },
+    {
+      "code": "F23",
+      "hex": "#F67E66",
+      "count": 143
+    },
+    {
+      "code": "P21",
+      "hex": "#ECBEBF",
+      "count": 108
+    },
+    {
+      "code": "H16",
+      "hex": "#1D1414",
+      "count": 66
+    },
+    {
+      "code": "F18",
+      "hex": "#D37C46",
+      "count": 60
+    },
+    {
+      "code": "H13",
+      "hex": "#F5ECD2",
+      "count": 34
+    },
+    {
+      "code": "G3",
+      "hex": "#F4C3A5",
+      "count": 33
+    },
+    {
+      "code": "R22",
+      "hex": "#6C372F",
+      "count": 26
+    },
+    {
+      "code": "M4",
+      "hex": "#E3D2BC",
+      "count": 25
+    },
+    {
+      "code": "H8",
+      "hex": "#E7D6DB",
+      "count": 22
+    },
+    {
+      "code": "Q2",
+      "hex": "#E9EC91",
+      "count": 20
+    },
+    {
+      "code": "A10",
+      "hex": "#F77C31",
+      "count": 18
+    },
+    {
+      "code": "G5",
+      "hex": "#EDB045",
+      "count": 16
+    },
+    {
+      "code": "F9",
+      "hex": "#E2677A",
+      "count": 13
+    },
+    {
+      "code": "A20",
+      "hex": "#FFD568",
+      "count": 10
+    },
+    {
+      "code": "A23",
+      "hex": "#E6C9B7",
+      "count": 10
+    },
+    {
+      "code": "A22",
+      "hex": "#F4F57D",
+      "count": 9
+    },
+    {
+      "code": "P8",
+      "hex": "#F0D958",
+      "count": 9
+    },
+    {
+      "code": "F10",
+      "hex": "#8A4526",
+      "count": 8
+    },
+    {
+      "code": "P11",
+      "hex": "#F3ECC9",
+      "count": 8
+    },
+    {
+      "code": "M13",
+      "hex": "#D19066",
+      "count": 7
+    },
+    {
+      "code": "F6",
+      "hex": "#943630",
+      "count": 6
+    },
+    {
+      "code": "F17",
+      "hex": "#E69C79",
+      "count": 5
+    },
+    {
+      "code": "P7",
+      "hex": "#EB9270",
+      "count": 5
+    }
+  ],
+  "grid": {
+    "w": 27,
+    "h": 29
+  },
+  "depth": 4,
+  "boards_estimate": 1,
+  "bead_mm": 5.0
+}

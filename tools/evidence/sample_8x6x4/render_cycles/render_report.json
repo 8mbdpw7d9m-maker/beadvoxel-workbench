@@ -5,7 +5,7 @@
  "engine_used": "CYCLES",
  "views": {
   "front": {
-   "path": "/Users/bytedance/Documents/deepseek-harness/hobby/tools/evidence/sample_8x6x4/render_cycles/front.png",
+   "path": "~/beadvoxel/tools/evidence/sample_8x6x4/render_cycles/front.png",
    "width": 331,
    "height": 259,
    "ms": 23,

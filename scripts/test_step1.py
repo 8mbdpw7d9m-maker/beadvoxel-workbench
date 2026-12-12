@@ -5,7 +5,7 @@
 
 用法（必须用带 Pillow/numpy 的解释器）::
 
-    PY=/Users/bytedance/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/bin/python3
+    PY=$(command -v python3)        # 需已安装 Pillow + numpy
     $PY scripts/test_step1.py            # 全量（默认原图 docs/reference/sample-character.png）
     $PY scripts/test_step1.py --quick    # 跳过 9 组尺寸/深度矩阵中的深度 6（更快）
     $PY scripts/test_step1.py --sample <path> [--keep]

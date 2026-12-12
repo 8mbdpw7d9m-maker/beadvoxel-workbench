@@ -1,5 +1,15 @@
 # 运行时数据（项目、日志、测试产物），本地生成、不入库
-data/
+data/*
+# 但测试所需的 fixture 要入库（自测/验收脚本直接读它们）
+!data/fixtures/
+data/fixtures/*
+!data/fixtures/palette_fixture.json
+!data/fixtures/build_fixture.py
+!data/fixtures/cube-model.json
+!data/fixtures/fixture-model.json
+!data/fixtures/step1-demo/
+!data/fixtures/step1-demo-threeview/
+!data/fixtures/step1-legacy-single/
 # 交付产物（本地生成，体积大，不入库）
 output/
 # downloaded binaries / large tools

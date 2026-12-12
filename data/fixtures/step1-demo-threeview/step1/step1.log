@@ -1,0 +1,20 @@
+[2026-11-14T20:02:41+08:00] step1 开始
+[2026-11-14T20:02:41+08:00] 项目：step1-demo-threeview
+[2026-11-14T20:02:41+08:00] 视图来源：{"front": "source_front.png", "right": "source_right.png", "top": "source_top.png"}
+[2026-11-14T20:02:41+08:00] 色号表：MARD 291（291 色，data/fixtures/step1-demo-threeview/palette.json）
+[2026-11-14T20:02:41+08:00] 设置：{"bead_mm": 5.0, "bg_mode": "auto", "bg_tolerance": 28, "board_cols": 29, "board_rows": 29, "depth": 4, "max_colors": 24, "max_grid": 30, "merge_delta": 12.0, "mode": "relief", "relief": 0.6, "right_flip": false, "top_flip": false, "trim": true, "views_mode": "auto"}
+[2026-11-14T20:02:41+08:00] 建模模式：three_view（三视图交集）；views_mode=auto，可用视图=['front', 'right', 'top']
+[2026-11-14T20:02:41+08:00] 三视图交集建模：views=['front', 'right', 'top']
+[2026-11-14T20:02:41+08:00] 正面画布 288×360px → 整数格 24×30（12.00px/格）
+[2026-11-14T20:02:41+08:00] 右视图 → D_right=10（source_right.png）；俯视图 → D_top=10（source_top.png）
+[2026-11-14T20:02:41+08:00] 深度 D=10（上限 24；settings.depth=4 仅用于单图浮雕）
+[2026-11-14T20:02:41+08:00] 交集占用列 372/372（100%），体素 2924 颗
+[2026-11-14T20:02:41+08:00] 产物：modeling=three_view size={'w': 24, 'h': 30, 'd': 10} 体素=2924 色数=6
+[2026-11-14T20:02:41+08:00]   色号 F20 #CD9391：1364 颗
+[2026-11-14T20:02:41+08:00]   色号 H13 #F5ECD2：1088 颗
+[2026-11-14T20:02:41+08:00]   色号 A10 #F77C31：280 颗
+[2026-11-14T20:02:41+08:00]   色号 F23 #F67E66：156 颗
+[2026-11-14T20:02:41+08:00]   色号 H7 #000000：18 颗
+[2026-11-14T20:02:41+08:00]   色号 H8 #E7D6DB：18 颗
+[2026-11-14T20:02:41+08:00] 产物：model.json 36412B、front.png 528×654px、model.vox 12792B（2924 体素 / 6 色）
+[2026-11-14T20:02:41+08:00] 完成，用时 323ms

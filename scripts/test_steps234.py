@@ -14,7 +14,7 @@
 - 真实项目 model.json（两个）+ HTTP 项目回归。
 
 用法：
-    PY=/Users/bytedance/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/bin/python3
+    PY=$(command -v python3)        # 需已安装 Pillow + numpy
     $PY scripts/test_steps234.py              # 全量
     $PY scripts/test_steps234.py --no-http    # 跳过 HTTP 段
     $PY scripts/test_steps234.py --blender    # 额外用 render_engine=blender 跑一次 step4

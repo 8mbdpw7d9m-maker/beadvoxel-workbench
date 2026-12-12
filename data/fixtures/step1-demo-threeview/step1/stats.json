@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "size": {
+    "w": 24,
+    "h": 30,
+    "d": 10
+  },
+  "axis": {
+    "x": "right",
+    "y": "front→back",
+    "z": "up"
+  },
+  "beads_total": 2924,
+  "colors_used": 6,
+  "by_color": [
+    {
+      "code": "F20",
+      "hex": "#CD9391",
+      "count": 1364
+    },
+    {
+      "code": "H13",
+      "hex": "#F5ECD2",
+      "count": 1088
+    },
+    {
+      "code": "A10",
+      "hex": "#F77C31",
+      "count": 280
+    },
+    {
+      "code": "F23",
+      "hex": "#F67E66",
+      "count": 156
+    },
+    {
+      "code": "H7",
+      "hex": "#000000",
+      "count": 18
+    },
+    {
+      "code": "H8",
+      "hex": "#E7D6DB",
+      "count": 18
+    }
+  ],
+  "grid": {
+    "w": 24,
+    "h": 30
+  },
+  "depth": 10,
+  "boards_estimate": 2,
+  "bead_mm": 5.0
+}

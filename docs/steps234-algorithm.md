@@ -344,7 +344,7 @@ step3/step4 需要 `step2/parts.json`，缺失时返回人类可读的 `"需要�
 ## 6. 自测
 
 ```bash
-PY=/Users/bytedance/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/bin/python3
+PY=$(command -v python3)        # 需已安装 Pillow + numpy
 $PY scripts/test_steps234.py            # fixture + 真实 projects/*/step1/model.json
 $PY scripts/test_steps234.py --blender  # 额外用 render_engine=blender 跑一次 step4（可选）
 ```

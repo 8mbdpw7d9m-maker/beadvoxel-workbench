@@ -3,7 +3,7 @@
 
 用法::
 
-    PY=/Users/bytedance/.dsh/dsh-runtimes/dsh-primary-runtime/dependencies/python/bin/python3
+    PY=$(command -v python3)        # 需已安装 Pillow + numpy
     $PY scripts/test_decompose.py
 
 两个真实 fixture：
