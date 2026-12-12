@@ -53,7 +53,7 @@
 </td>
 <td width="50%" valign="top">
   <img src="docs/showcase/03-model-3d.png" width="100%" alt="整数体素 3D 模型">
-  <br><sub><b>② 整数体素模型</b> — 23×28×7 格 / 1,707 颗 / 10 色，可旋转、可导出 .vox</sub>
+  <br><sub><b>② 整数体素模型</b> — 16×16×15 格 / 1,711 颗 / 5 色（示例 D「摸摸」），可旋转、可导出 .vox</sub>
 </td>
 </tr>
 <tr>
