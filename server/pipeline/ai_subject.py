@@ -250,18 +250,22 @@ def _run_codex(project_dir: Path, subjects: dict[str, Path], reference: Path | N
             "未找到 Codex CLI。请安装/确认 ChatGPT.app（自带 "
             f"Contents/Resources/codex-cli/bin/codex）或设置 settings.ai_cli。当前：{cli}")
     timeout = int(settings.get("ai_timeout") or 1200)
+    model = str(settings.get("ai_model") or "").strip()
     ai_dir = ai_dir
     views_dir = ai_dir / "views"
     views_dir.mkdir(parents=True, exist_ok=True)
     prompt = _build_prompt(subjects, reference, ai_dir)
     (ai_dir / "prompt.txt").write_text(prompt, encoding="utf-8")
     images = list(subjects.values()) + ([reference] if reference is not None else [])
-    cmd = [cli, "exec", "--enable", "image_generation", "--skip-git-repo-check",
-           "--sandbox", "workspace-write"]
+    cmd = [cli, "exec"]
+    if model:
+        cmd += ["-m", model]
+    cmd += ["--enable", "image_generation", "--skip-git-repo-check",
+            "--sandbox", "workspace-write"]
     for image in images:
         cmd += ["-i", str(image)]
     cmd += ["--", prompt]
-    log_lines.append(f"[{_now()}] 调用 Codex CLI：{cli} exec --enable image_generation ...")
+    log_lines.append(f"[{_now()}] 调用 Codex CLI：{cli} exec -m {model or '(默认)'} --enable image_generation ...")
     log_lines.append(f"[{_now()}] 主体照片：{list(subjects.keys())}；参考成品图：{reference is not None}；"
                      f"超时 {timeout}s；工作目录：{ai_dir}")
     t0 = time.time()
@@ -328,6 +332,7 @@ def _run_codex(project_dir: Path, subjects: dict[str, Path], reference: Path | N
         warnings.append("Codex 未写 analysis.json，已使用兜底分析")
     analysis = _normalize_analysis(raw, " + ".join(p.name for p in subjects.values()))
     analysis["provider"] = "codex"
+    analysis["model"] = model or "(cli-default)"
     analysis["photos"] = {r: str(p) for r, p in subjects.items()}
     analysis["reference_photo"] = reference.name if reference else None
     return analysis, found, warnings

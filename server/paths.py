@@ -51,6 +51,8 @@ DEFAULT_SETTINGS = {
     "views_mode": "auto",
     "ai_provider": "codex",
     "ai_cli": "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
+    # AI 主体解析用的模型（Codex CLI -m）；默认走当前 GPT-6.3
+    "ai_model": "gpt-6.3-astra",
     "ai_timeout": 1200,
     "ai_mock_dir": "",
     "model_mode": "auto",

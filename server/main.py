@@ -245,6 +245,8 @@ def validate_settings(partial: dict, current: dict) -> dict:
         out["ai_provider"] = partial["ai_provider"]
     if isinstance(partial.get("ai_cli"), str) and partial.get("ai_cli").strip():
         out["ai_cli"] = partial["ai_cli"].strip()
+    if isinstance(partial.get("ai_model"), str) and partial.get("ai_model").strip():
+        out["ai_model"] = partial["ai_model"].strip()[:64]
     if "ai_timeout" in partial:
         out["ai_timeout"] = _clamp(partial["ai_timeout"], 60, 3600, int)
     if isinstance(partial.get("ai_mock_dir"), str):
