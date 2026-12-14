@@ -1513,10 +1513,276 @@ def _build_from_toy_template(project_dir: Path, settings: dict, palette: dict,
     return built
 
 
+# ══════════════════════════════════════════════════════════════════════════
+# 混合模式（spec）：AI 的 voxel_spec.parts 决定体块，模板只提供格数框架
+# ══════════════════════════════════════════════════════════════════════════
+_SPEC_SOLID_P = {
+    "stepped cuboid": 6.0, "rounded cuboid": 6.0, "cuboid": 6.0,
+    "stepped oval": 3.2, "folded oval": 2.4, "oval": 2.0,
+    "short column": 8.0, "column": 8.0,
+    "hanging slab": 4.0, "slab": 4.0,
+    "flattened puff": 2.2, "puff": 2.2, "cap": 4.0,
+}
+_SPEC_PATCH_HINT = ("patch", "inlay", "toe", "fork", "rim", "stripe", "dot", "mark")
+
+
+def _spec_shape_p(shape: str, default: float = 3.0) -> float:
+    s = str(shape or "").strip().lower()
+    for key in sorted(_SPEC_SOLID_P, key=len, reverse=True):
+        if key in s:
+            return _SPEC_SOLID_P[key]
+    return default
+
+
+def _spec_role_hex(analysis: dict) -> dict:
+    out = {}
+    for entry in analysis.get("palette") or []:
+        if isinstance(entry, dict) and entry.get("hex"):
+            role = str(entry.get("role") or "").strip().lower()
+            if role:
+                out[role] = str(entry["hex"])
+    return out
+
+
+def _spec_color_roles(analysis: dict, colors: list) -> tuple[dict, list, dict]:
+    """角色 → MARD 色号下标；返回 (role→新下标, used_palette, role→旧下标)。"""
+    role_hex = _spec_role_hex(analysis)
+    fallback = {"fur": "#B7834D", "ear": "#95643E", "light_fur": "#E0B27D", "cream": "#F7E4C7",
+                "tail": "#FBF6EC", "eye": "#211712", "nose": "#654633", "dark": "#6B4A32",
+                "main": "#B7834D", "light": "#E8D9BA"}
+    raw = {}
+    for role in sorted(set(list(role_hex) + list(fallback))):
+        hx = role_hex.get(role) or fallback.get(role) or "#B7834D"
+        raw[role] = _nearest_palette_index(hx, colors)
+    used: list[int] = []
+    for role in sorted(raw):
+        if raw[role] not in used:
+            used.append(raw[role])
+    remap = {old: new for new, old in enumerate(used)}
+    used_palette = [dict(colors[i]) for i in used]
+    role_idx = {role: remap[i] for role, i in raw.items()}
+    return role_idx, used_palette, raw
+
+
+def _build_from_voxel_spec(project_dir: Path, settings: dict, palette: dict,
+                           analysis: dict, source_doc: dict, warnings: list[str]) -> dict:
+    """用 AI 给出的 voxel_spec.parts 直接堆体块：每件的归一化中心/尺寸/形状/圆角都来自模型，
+    模板只贡献「多少格高」这个框架（H=part_height，W/D 按 spec 的宽高比推）。"""
+    spec = analysis.get("voxel_spec") if isinstance(analysis.get("voxel_spec"), dict) else {}
+    raw_parts = [x for x in (spec.get("parts") or []) if isinstance(x, dict)]
+    if not raw_parts:
+        raise Step1Error("AI 分析里没有 voxel_spec.parts，无法按部件规格搭模")
+    cfg = normalize_settings(settings)
+    colors = list(palette.get("colors") or [])
+    H = max(10, min(int(settings.get("part_height") or 16), int(cfg["max_grid"])))
+    try:
+        th = float(spec.get("target_height_cells") or 22) or 22.0
+        tw = float(spec.get("target_width_cells") or 20) or 20.0
+        td = float(spec.get("target_depth_cells") or 18) or 18.0
+    except Exception:
+        th, tw, td = 22.0, 20.0, 18.0
+    W = max(6, min(int(round(H * tw / th)), int(cfg["max_grid"])))
+    D = max(6, min(int(round(H * td / th)), int(cfg["max_grid"])))
+
+    role_idx, used_palette, _raw = _spec_color_roles(analysis, colors)
+
+    def _role_of(part: dict) -> int:
+        role = str(part.get("role_color") or "fur").strip().lower()
+        if role in role_idx:
+            return role_idx[role]
+        for key, val in role_idx.items():
+            if key and (key in role or role in key):
+                return val
+        return role_idx.get("fur", 0)
+
+    def _num(seq, i, default=0.0):
+        try:
+            return float(seq[i])
+        except Exception:
+            return default
+
+    solids, patches = [], []
+    for part in raw_parts:
+        shape = str(part.get("shape") or "").lower()
+        (patches if any(h in shape for h in _SPEC_PATCH_HINT) else solids).append(part)
+
+    def _vol(part):
+        s = part.get("size") or [0, 0, 0]
+        return abs(_num(s, 0)) * abs(_num(s, 1)) * abs(_num(s, 2))
+
+    solids.sort(key=_vol, reverse=True)
+    patches.sort(key=_vol, reverse=True)
+
+    vox: dict[tuple[int, int, int], int] = {}
+
+    for part in solids:
+        c = part.get("center") or [0, 0, 0]
+        s = part.get("size") or [0, 0, 0]
+        cx = (_num(c, 0) + 0.5) * W
+        cy = _num(c, 1) * D
+        cz = _num(c, 2) * H
+        hw = max(0.55, abs(_num(s, 0)) * W / 2.0)
+        hd = max(0.55, abs(_num(s, 1)) * D / 2.0)
+        hh = max(0.55, abs(_num(s, 2)) * H / 2.0)
+        shape_low = str(part.get("shape") or "").lower()
+        p = _spec_shape_p(part.get("shape"))
+        try:
+            radius = float(part.get("rounded") or 0)
+        except Exception:
+            radius = 0.0
+        # 方盒类（cuboid/column/slab/cap）用圆角盒 SDF：spec 的 rounded 就是倒角格数
+        box_like = any(k in shape_low for k in ("cuboid", "column", "slab", "cap", "box"))
+        rr = min(radius, min(hw, hd, hh) * 0.9) if box_like else 0.0
+        ci = _role_of(part)
+        for z in range(max(0, int(cz - hh - 1)), min(H, int(cz + hh + 2))):
+            dz = abs(z + 0.5 - cz)
+            for y in range(max(0, int(cy - hd - 1)), min(D, int(cy + hd + 2))):
+                dy = abs(y + 0.5 - cy)
+                for x in range(max(0, int(cx - hw - 1)), min(W, int(cx + hw + 2))):
+                    dx = abs(x + 0.5 - cx)
+                    if rr > 0.01:
+                        qx = max(dx - (hw - rr), 0.0)
+                        qy = max(dy - (hd - rr), 0.0)
+                        qz = max(dz - (hh - rr), 0.0)
+                        inside = (qx * qx + qy * qy + qz * qz) <= rr * rr
+                    else:
+                        inside = (dx / hw) ** p + (dy / hd) ** p + (dz / hh) ** p <= 1.0
+                    if inside:
+                        vox[(x, y, z)] = ci
+
+    # 贴片/嵌色：画在正面（y 最小）表面上
+    for part in patches:
+        c = part.get("center") or [0, 0, 0]
+        s = part.get("size") or [0, 0, 0]
+        cx = (_num(c, 0) + 0.5) * W
+        cz = _num(c, 2) * H
+        hw = max(0.5, abs(_num(s, 0)) * W / 2.0)
+        hh = max(0.5, abs(_num(s, 2)) * H / 2.0)
+        p = _spec_shape_p(part.get("shape"), 2.0)
+        ci = _role_of(part)
+        for z in range(max(0, int(cz - hh - 1)), min(H, int(cz + hh + 2))):
+            dz = abs(z + 0.5 - cz) / hh
+            for x in range(max(0, int(cx - hw - 1)), min(W, int(cx + hw + 2))):
+                dx = abs(x + 0.5 - cx) / hw
+                if dx ** p + dz ** p > 1.0:
+                    continue
+                ys = [yy for (xx, yy, zz) in vox if xx == x and zz == z]
+                if ys:
+                    vox[(x, min(ys), z)] = ci
+
+    if not vox:
+        raise Step1Error("按 AI 部件规格没有生成任何体块（parts 全为空）")
+
+    # 补小凹坑（≥5 邻域被占的孔）
+    for _ in range(2):
+        add = {}
+        for (x, y, z) in list(vox):
+            for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
+                n = (x + d[0], y + d[1], z + d[2])
+                if n in vox or n in add:
+                    continue
+                votes = {}
+                for e in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
+                    v = vox.get((n[0] + e[0], n[1] + e[1], n[2] + e[2]))
+                    if v is not None:
+                        votes[v] = votes.get(v, 0) + 1
+                if sum(votes.values()) >= 5:
+                    add[n] = max(votes, key=votes.get)
+        if not add:
+            break
+        vox.update(add)
+
+    # 连通性：保留最大块，其余用最短直线桥接到主体（耳朵/前肢挂在头上）
+    def _components():
+        seen = set()
+        comps = []
+        for cell in vox:
+            if cell in seen:
+                continue
+            stack = [cell]
+            seen.add(cell)
+            comp = []
+            while stack:
+                cur = stack.pop()
+                comp.append(cur)
+                for d in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)):
+                    n = (cur[0] + d[0], cur[1] + d[1], cur[2] + d[2])
+                    if n in vox and n not in seen:
+                        seen.add(n)
+                        stack.append(n)
+            comps.append(comp)
+        return comps
+
+    comps = _components()
+    bridged = 0
+    if len(comps) > 1:
+        comps.sort(key=len, reverse=True)
+        main = set(comps[0])
+        for comp in comps[1:]:
+            best = None
+            probe_main = list(main)[:1200]
+            for a in comp[:300]:
+                for b in probe_main:
+                    d = abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2])
+                    if best is None or d < best[0]:
+                        best = (d, a, b)
+            if not best:
+                continue
+            _d, a, b = best
+            steps = max(abs(b[0] - a[0]), abs(b[1] - a[1]), abs(b[2] - a[2])) or 1
+            color = vox.get(a, 0)
+            for i in range(steps + 1):
+                x = int(round(a[0] + (b[0] - a[0]) * i / steps))
+                y = int(round(a[1] + (b[1] - a[1]) * i / steps))
+                z = int(round(a[2] + (b[2] - a[2]) * i / steps))
+                vox.setdefault((x, y, z), color)
+                main.add((x, y, z))
+            bridged += 1
+
+    xs = [k[0] for k in vox]
+    zs = [k[2] for k in vox]
+    ys = [k[1] for k in vox]
+    x0, y0, z0 = min(xs), min(ys), min(zs)
+    vox = {(x - x0, y - y0, z - z0): c for (x, y, z), c in vox.items()}
+    W2 = max(xs) - x0 + 1
+    H2 = max(zs) - z0 + 1
+    D2 = max(ys) - y0 + 1
+
+    front = [[-1] * W2 for _ in range(H2)]
+    for x in range(W2):
+        for z in range(H2):
+            ys_row = [y for (xx, y, zz) in vox if xx == x and zz == z]
+            if ys_row:
+                front[H2 - 1 - z][x] = int(vox[(x, min(ys_row), z)])
+
+    log = [f"AI 部件规格建模：{W2}×{H2}×{D2}，体素 {len(vox)} 颗，"
+           f"solid {len(solids)} 件 / patch {len(patches)} 件，桥接 {bridged} 处"]
+    if bridged:
+        warnings.append(f"部件间有 {bridged} 处原本不相连，已用最短直线补 1 格宽的桥（成品可拆的前提下）")
+    parts_doc = {
+        "voxels": [(x, y, z, c) for (x, y, z), c in sorted(vox.items())],
+        "front": front, "used_palette": used_palette, "size": (W2, H2, D2),
+        "warnings": warnings,
+        "info": {"mode": "partwise", "part_height": H2, "source": "ai_voxel_spec",
+                 "log_lines": log},
+    }
+    built = _finalize_model(parts_doc, palette, cfg, source_doc, "partwise", [], warnings)
+    model = built["model"]
+    model["modeling"] = {"mode": "partwise", "views": [], "grid": {"w": W2, "h": H2, "d": D2},
+                         "source": "ai_voxel_spec", "part_height": H2,
+                         "spec_parts": len(raw_parts)}
+    model["stats"]["model_mode"] = "partwise"
+    model["stats"]["model_template"] = "ai_voxel_spec"
+    return built
+
+
 def build_model_partwise(project_dir: Path, settings: dict, palette: dict,
                          analysis: dict, source_doc: dict,
                          warnings: list[str]) -> dict:
     """部件化搭模：从分析 JSON + 参考成品图比例生成“拼豆摆件”体素模型。"""
+    if str(settings.get("model_mode") or "") == "spec":
+        return _build_from_voxel_spec(project_dir, settings, palette, analysis,
+                                      source_doc, warnings)
     cfg = normalize_settings(settings)
     colors = list(palette.get("colors") or [])
     if not colors:
@@ -1979,7 +2245,7 @@ def run_step2(project_dir: Path, settings: dict) -> dict:
         analysis = _read_ai_analysis(project_dir)
         model_mode = str(settings.get("model_mode") or "auto")
         part_built = None
-        if model_mode in ("auto", "part"):
+        if model_mode in ("auto", "part", "spec"):
             if analysis and (analysis.get("parts") or analysis.get("voxel_spec")):
                 try:
                     part_built = build_model_partwise(
@@ -1988,9 +2254,12 @@ def run_step2(project_dir: Path, settings: dict) -> dict:
                         warnings)
                     warnings.extend(part_built.get("warnings") or [])
                     warnings = [w for w in warnings if "使用步骤1 AI 生成的六视图" not in str(w)]
-                    warnings.append("建模图源：步骤1 AI 主体分析" +
-                                    (" + 参考成品摆件模板" if (part_built.get("model", {}).get("modeling") or {}).get("source") == "toy_reference_template" else "（部件化）"))
-                    logger.log("建模模式：partwise（按步骤1部件分析 + 参考成品图比例搭模）")
+                    _src = (part_built.get("model", {}).get("modeling") or {}).get("source")
+                    warnings.append("建模图源：步骤1 AI 主体分析" + (
+                        " + 参考成品摆件模板" if _src == "toy_reference_template"
+                        else ("（按 AI 部件规格）" if _src == "ai_voxel_spec" else "（部件化）")))
+                    logger.log("建模模式：partwise（按步骤1部件分析"
+                               + ("+ AI 部件规格" if _src == "ai_voxel_spec" else " + 参考成品图比例") + "搭模）")
                 except Exception as e:
                     warnings.append(f"部件化建模失败（{type(e).__name__}: {e}），回退六视图/单图")
                     logger.warn(f"partwise failed: {type(e).__name__}: {e}")

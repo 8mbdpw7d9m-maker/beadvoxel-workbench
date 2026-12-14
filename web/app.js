@@ -1656,6 +1656,7 @@ function renderParamPanel() {
         options: [
           { value: 'auto', label: '自动（有 AI 分析 → 部件化建模）' },
           { value: 'part', label: '部件化建模（推荐：先搭头/身/耳/脚，再拼豆）' },
+          { value: 'spec', label: 'AI 部件规格（6.x 的 voxel_spec 直接决定体块）' },
           { value: 'hull', label: '六视图交集（旧版）' },
         ],
       }),

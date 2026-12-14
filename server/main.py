@@ -251,7 +251,7 @@ def validate_settings(partial: dict, current: dict) -> dict:
         out["ai_timeout"] = _clamp(partial["ai_timeout"], 60, 3600, int)
     if isinstance(partial.get("ai_mock_dir"), str):
         out["ai_mock_dir"] = partial["ai_mock_dir"].strip()
-    if partial.get("model_mode") in ("auto", "part", "hull"):
+    if partial.get("model_mode") in ("auto", "part", "hull", "spec"):
         out["model_mode"] = partial["model_mode"]
     if "part_height" in partial:
         out["part_height"] = _clamp(partial["part_height"], 10, 40, int)
